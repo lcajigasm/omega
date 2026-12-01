@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"runtime"
 	"strconv"
@@ -53,6 +54,7 @@ func macCmd() *cobra.Command {
 		section("shortcuts", "cmd.mac_shortcuts", macShortcuts, "shortcuts"),
 		section("permissions", "cmd.mac_permissions", macPermissions, "permissions"),
 		section("apps", "cmd.mac_apps", macApps, "apps"),
+		macAccessCmd(),
 		macPolicyCmd(), macUndoCmd(), macOpCmd(),
 	)
 	macOnly(c)
@@ -126,14 +128,17 @@ func loadInventory(sections ...string) (*macos.Inventory, error) {
 
 // macNotice writes a sentence of omega mac with its mark in front, wrapped
 // under itself to the terminal.
-func macNotice(r *ui.Report, m ui.Mark, text string) {
+func macNotice(r *ui.Report, m ui.Mark, text string) { macNoticeTo(os.Stdout, r, m, text) }
+
+// macNoticeTo is macNotice on another writer.
+func macNoticeTo(w io.Writer, r *ui.Report, m ui.Mark, text string) {
 	lines := strings.Split(lipgloss.NewStyle().Width(r.Width()-2).Render(text), "\n")
 	for i, l := range lines {
 		lead := "  "
 		if i == 0 {
 			lead = r.Glyph(m) + " "
 		}
-		fmt.Println(lead + strings.TrimRight(l, " "))
+		fmt.Fprintln(w, lead+strings.TrimRight(l, " "))
 	}
 }
 

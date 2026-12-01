@@ -62,6 +62,9 @@ every step and every setting.
   System Settings → Privacy & Security keeps for binaries whose path no longer
   exists (every update of a bundled `node` leaves another one) and for apps that
   are gone, and removes the ones you pick.
+- **omega's own permissions** (`omega mac access`): checks that the terminal or
+  app running omega, omega's window and the scheduled job have Full Disk Access,
+  Automation and App Management, and sets up what macOS lets a program set up.
 - **Apps and leftovers** (`omega mac apps`): apps you have not opened in months,
   apps still built only for Intel, and what removed apps left in `~/Library`.
   Removals go to the Trash and can be undone.

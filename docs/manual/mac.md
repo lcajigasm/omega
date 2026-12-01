@@ -23,6 +23,7 @@ omega mac menubar       # menu bar apps: quit, stop at login, hide
 omega mac dock          # unpin apps that are gone or unused, Dock settings
 omega mac shortcuts     # who keeps each contested shortcut
 omega mac permissions   # privacy entries of binaries and apps that are gone
+omega mac access        # the macOS permissions omega itself needs, and their setup
 omega mac apps          # unused apps, Intel-only apps and leftovers
 omega mac policy        # your rules and omega's defaults (policy edit to change them)
 omega mac undo          # revert any change
@@ -174,6 +175,59 @@ blocked, omega says so instead of asking twice. Without anybody to answer (a
 scheduled run) nothing is opened, and the summary says which permission was
 missing. `omega mac permissions` and the other `omega mac` commands offer to
 open the Full Disk Access pane too when they cannot read your list.
+
+### The permissions omega needs for itself
+
+```bash
+omega mac access            # report, then help with what is missing
+omega mac access --check    # report only; exit status 1 when something omega needs is missing
+omega mac access --json     # the same checks as JSON
+```
+
+macOS gives each permission to a process, not to omega: the app omega runs in
+holds it. A binary such as Homebrew's `omega` has none of its own and inherits
+those of the terminal (Terminal, iTerm, Ghostty, Warp, VS Code, Claude) or of
+omega's window. The scheduled maintenance is a launchd job with no app above
+it, so macOS asks about the `omega` binary itself. `omega mac access` checks each
+of these separately: the app running this omega, omega's window when it is
+installed, and the scheduled job when there is one.
+
+| Permission | What fails without it | Who needs it |
+|---|---|---|
+| Full Disk Access | reading the privacy database (`omega mac permissions`), Mail's and Safari's caches, `~/Library/Containers` | every holder |
+| Automation → System Events | listing and removing login items | the terminal and omega's window |
+| App Management | moving another developer's app to the Trash, Homebrew updating or removing casks | the terminal and omega's window |
+| Developer Tools | nothing: macOS skips its malware scan of what the terminal runs, so updates and builds are faster | the terminal (optional) |
+
+Each one shows **on**, **missing** or **cannot tell**. Every check only reads:
+for the process running omega, Full Disk Access is tested by opening your
+privacy database, the file only that permission opens; the rest comes from the
+privacy databases. Your own database (where Automation is kept) is readable only
+with Full Disk Access, so without it Automation shows *cannot tell*. When System
+Settings lists Full Disk Access as on yet omega is still blocked, omega says the
+app has to be quit and opened again, or that something (an AI agent's sandbox,
+for example) runs omega in a sandbox no permission lifts.
+
+In a terminal, omega then goes through what is missing, one permission at a
+time, and asks before each:
+
+- **Automation** has a dialog of its own. omega sends System Events a harmless
+  Apple event (it asks its name) so macOS shows the dialog for the app running
+  omega. When you refused it before, macOS does not ask again: omega offers to
+  forget that app's Automation answers with `tccutil reset AppleEvents <app>`
+  first.
+- **Full Disk Access, App Management and Developer Tools** can only be turned
+  on by hand. omega opens System Settings on that list and shows the app (or the
+  `omega` binary, for the scheduled job) in Finder, ready to drag into the list;
+  it waits for Enter and checks again. Full Disk Access reaches a running app
+  only after it is quit and opened again, so omega tells you to reopen it and
+  run `omega mac access` again.
+
+omega never writes a permission into `TCC.db`: macOS does not allow it, and
+omega's safety rules block any command that tries. A Homebrew binary is
+recorded by its path, which changes with every `brew upgrade omega`: give the
+scheduled job its permission again after an upgrade. `omega doctor` shows one
+line with what the app running it lacks.
 
 ### Apps and what they leave behind
 

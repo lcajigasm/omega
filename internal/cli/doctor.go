@@ -186,6 +186,7 @@ func doctorCheck(w io.Writer, withSteps bool) (doctorFacts, error) {
 	var facts doctorFacts
 	problems := 0
 	doctorVersion(w)
+	doctorMacAccess(w)
 	cfg, err := config.Load()
 	if err != nil {
 		facts.configErr = err.Error()
