@@ -70,6 +70,7 @@ asks you on cards and applies only what you pick. The subcommands do the same fo
   omega mac dock          the Dock
   omega mac shortcuts     who keeps each contested keyboard shortcut
   omega mac permissions   privacy entries left by binaries and apps that are gone
+  omega mac access        the macOS permissions omega itself needs, and their setup
   omega mac apps          apps you no longer open, Intel-only apps and leftovers
   omega mac policy        your rules and omega's defaults
   omega mac undo          revert changes`,
@@ -84,6 +85,7 @@ te pregunta con tarjetas y aplica solo lo que elijas. Los subcomandos hacen lo m
   omega mac dock          el Dock
   omega mac shortcuts     quién se queda cada atajo de teclado en conflicto
   omega mac permissions   permisos de privacidad de binarios y apps que ya no existen
+  omega mac access        los permisos de macOS que necesita omega, y su configuración
   omega mac apps          apps que ya no abres, apps solo Intel y restos
   omega mac policy        tus reglas y los valores por defecto de omega
   omega mac undo          deshacer cambios`,
@@ -98,6 +100,7 @@ vous demande sur des cartes et n'applique que ce que vous choisissez. Les sous-c
   omega mac dock          le Dock
   omega mac shortcuts     qui garde chaque raccourci clavier en conflit
   omega mac permissions   autorisations laissées par des binaires et apps disparus
+  omega mac access        les autorisations macOS dont omega a besoin, et leur réglage
   omega mac apps          apps que vous n'ouvrez plus, apps Intel et restes
   omega mac policy        vos règles et les valeurs par défaut d'omega
   omega mac undo          annuler des changements`,
@@ -112,6 +115,7 @@ fragt dich über Karten und wendet nur an, was du auswählst. Die Unterbefehle t
   omega mac dock          das Dock
   omega mac shortcuts     wer welches umkämpfte Tastenkürzel behält
   omega mac permissions   Berechtigungen verschwundener Programme und Apps
+  omega mac access        die macOS-Berechtigungen, die omega braucht, und ihre Einrichtung
   omega mac apps          ungenutzte Apps, reine Intel-Apps und Reste
   omega mac policy        deine Regeln und omegas Standardwerte
   omega mac undo          Änderungen rückgängig machen`,
@@ -126,6 +130,7 @@ pergunta-te com cartões e aplica só o que escolheres. Os subcomandos fazem o m
   omega mac dock          o Dock
   omega mac shortcuts     quem fica com cada atalho de teclado em conflito
   omega mac permissions   permissões de binários e apps que já não existem
+  omega mac access        as permissões do macOS de que o omega precisa, e a sua configuração
   omega mac apps          apps que já não abres, apps só Intel e restos
   omega mac policy        as tuas regras e os valores por omissão do omega
   omega mac undo          desfazer alterações`,

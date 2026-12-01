@@ -247,6 +247,7 @@ The run without AI speaks your language, its summary included. The JSON report k
 | `omega unattended [--only a,b] [--skip a,b]` | `omega full --unattended`: upkeep only (checks, updates, caches) with no questions, the sudo password asked once and every approval answered yes; it never changes how you set up the machine |
 | `omega mac [status\|login\|background\|menubar\|dock\|shortcuts]` | review what runs at login and in the background, the menu bar, the Dock and shortcut conflicts (AI-guided without a subcommand) |
 | `omega mac permissions` | remove privacy entries of binaries and apps that are gone |
+| `omega mac access [--check] [--json]` | check the macOS permissions omega needs (Full Disk Access, Automation, App Management, Developer Tools) for the app running it, omega's window and the scheduled job, and help set up what is missing ([more](mac.md#the-permissions-omega-needs-for-itself)) |
 | `omega mac apps` | unused apps, Intel-only apps and leftovers of removed apps |
 | `omega dev [status\|install [tool…]\|activate]` | review, install and activate languages and developer tools (AI-guided without a subcommand) |
 | `omega mac policy [edit]` | your rules (`mac.toml`) and omega's defaults |
@@ -266,7 +267,7 @@ The run without AI speaks your language, its summary included. The JSON report k
 | `omega pending dismiss\|snooze <id> <3d\|2w\|1m>\|reopen\|done <id>` | stop runs from repeating an item, postpone it, bring it back or mark it done |
 | `omega logs [-n N] [--task t] [--failed] [--json]` | list run transcripts, newest first |
 | `omega logs view [n\|file] [--tools]` | print one transcript (the latest if omitted); `--tools` keeps only the tool calls and what they returned |
-| `omega doctor [--json]` | check config, key shape, provider, the configured model, your own steps and installed steps; no chat, no tokens |
+| `omega doctor [--json]` | check config, key shape, provider, the configured model, your own steps and installed steps, and on macOS the permissions of the app running omega; no chat, no tokens |
 | `omega completion zsh\|bash\|fish\|powershell\|install` | completion script, with a description for every command, and automatic installer (`install` reads `$SHELL`; on Windows it writes the PowerShell script and prints the line for your profile). Values complete too: `--provider`, `--effort`, `--format`, `--model` (from the stored catalogue, never the network), `schedule install --task/--interval`, the ids of `pending`, `steps run`, `steps show` and `custom`, and the numbers of `logs view` |
 | `omega quick` | the short safe round: with `--no-ai` or no API key it empties the Trash and two caches (asking first), shows the battery and the free disk space and counts pending updates |
 | `omega net flush\|ping\|ports\|kill\|audit` | network, DNS cache flush, registry ping, port conflict hunter and hosts audit |
