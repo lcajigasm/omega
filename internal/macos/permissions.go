@@ -37,6 +37,7 @@ type Permission struct {
 const (
 	WhyGone         = "gone"          // the binary's path no longer exists
 	WhyNotInstalled = "not-installed" // no app with that bundle id was found
+	WhyOlder        = "older"         // a newer version of the same binary has the permission too
 )
 
 // tccDBs are the privacy databases: the user's, then the system-wide one.
@@ -151,14 +152,76 @@ func binaryName(path string) string {
 			name += " (" + app + ")"
 		}
 	}
-	// The folder closest to the binary names its version: python@3.13/3.13.2/bin.
+	if _, v := pathVersionAt(path); v != "" {
+		return name + " " + v
+	}
+	return name
+}
+
+// pathVersionAt finds the folder closest to the binary that names its
+// version (python@3.13/3.13.2/bin) and returns its index among the path's
+// folders and the version. The version is empty when no folder names one.
+func pathVersionAt(path string) (int, string) {
 	parts := strings.Split(posix.Dir(path), "/")
 	for i := len(parts) - 1; i >= 0; i-- {
 		if m := pathVersion.FindStringSubmatch(parts[i]); m != nil {
-			return name + " " + m[1]
+			return i, m[1]
 		}
 	}
-	return name
+	return -1, ""
+}
+
+// versionFamily is the binary's path with its version folder left out: the
+// copies one installer leaves, one per version, share it
+// (~/.nvm/versions/node/v20.1.0/bin/node and v22.3.0). ok is false when the
+// path names no version.
+func versionFamily(path string) (family, version string, ok bool) {
+	i, v := pathVersionAt(path)
+	if v == "" {
+		return "", "", false
+	}
+	parts := strings.Split(posix.Dir(path), "/")
+	m := pathVersion.FindStringSubmatchIndex(parts[i])
+	parts[i] = parts[i][:m[2]] + "*" // node@24.1 → node@*, v20.1.0 → *
+	return strings.Join(parts, "/") + "/" + posix.Base(path), v, true
+}
+
+// newerVersion reports whether version a is later than b: 2.0.31 > 2.0.9.
+func newerVersion(a, b string) bool {
+	as, bs := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < len(as) || i < len(bs); i++ {
+		var x, y int
+		if i < len(as) {
+			x, _ = strconv.Atoi(as[i])
+		}
+		if i < len(bs) {
+			y, _ = strconv.Atoi(bs[i])
+		}
+		if x != y {
+			return x > y
+		}
+	}
+	return false
+}
+
+// newestCopies maps each permission and version family of the binaries that
+// still exist to its latest version. The older copies are what is left when
+// an installer keeps past versions next to the new one (nvm, Claude Code's
+// bundled node): each asked for the permission on its own.
+func newestCopies(perms []Permission) map[string]string {
+	newest := map[string]string{}
+	for _, x := range perms {
+		if !x.IsPath || !pathExists(x.Client) {
+			continue
+		}
+		if fam, v, ok := versionFamily(x.Client); ok {
+			k := x.Service + "\x00" + fam
+			if cur, seen := newest[k]; !seen || newerVersion(v, cur) {
+				newest[k] = v
+			}
+		}
+	}
+	return newest
 }
 
 // Permissions reads the privacy databases and marks what is left over: a
@@ -178,6 +241,7 @@ func Permissions(p *UserPolicy, apps map[string]App) (perms []Permission, noAcce
 
 func judgePermissions(p *UserPolicy, perms []Permission, apps map[string]App) []Permission {
 	found := map[string]bool{}
+	newest := newestCopies(perms)
 	copies := map[string]int{}
 	for _, x := range perms {
 		if x.IsPath {
@@ -192,6 +256,9 @@ func judgePermissions(p *UserPolicy, perms []Permission, apps map[string]App) []
 			x.Copies = copies[x.Service+"\x00"+filepath.Base(x.Client)]
 			if !pathExists(x.Client) {
 				x.Missing, x.Verdict, x.Why = true, Disable, WhyGone
+			} else if fam, v, ok := versionFamily(x.Client); ok && newerVersion(newest[x.Service+"\x00"+fam], v) {
+				// Still on disk, so it may still run: for review, not preselected.
+				x.Verdict, x.Why = Review, WhyOlder
 			}
 		} else {
 			x.Name = x.Client

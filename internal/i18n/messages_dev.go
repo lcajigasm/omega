@@ -40,8 +40,9 @@ var devMessages = map[string][]string{
 		"%d Einträge, %d davon übrig geblieben",
 		"%d entradas, %d a mais",
 	},
-	"mac.perm_gone": {"the binary no longer exists", "el binario ya no existe", "le binaire n'existe plus", "Programm existiert nicht mehr", "o binário já não existe"},
-	"mac.intel":     {"Intel only (Rosetta)", "solo Intel (Rosetta)", "Intel uniquement (Rosetta)", "nur Intel (Rosetta)", "só Intel (Rosetta)"},
+	"mac.perm_gone":  {"the binary no longer exists", "el binario ya no existe", "le binaire n'existe plus", "Programm existiert nicht mehr", "o binário já não existe"},
+	"mac.perm_older": {"a newer version has it too", "una versión más nueva también lo tiene", "une version plus récente l'a aussi", "eine neuere Version hat es auch", "uma versão mais recente também o tem"},
+	"mac.intel":      {"Intel only (Rosetta)", "solo Intel (Rosetta)", "Intel uniquement (Rosetta)", "nur Intel (Rosetta)", "só Intel (Rosetta)"},
 	"mac.pick.permissions": {
 		"Which privacy entries should be removed?",
 		"¿Qué entradas de privacidad se quitan?",

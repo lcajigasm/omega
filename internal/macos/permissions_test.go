@@ -135,6 +135,69 @@ func TestPermissionRulesKeep(t *testing.T) {
 	}
 }
 
+// Installers that keep past versions next to the new one (nvm, Claude Code's
+// bundled node) leave one entry per version. The older copies that still
+// exist are offered for review, not preselected; the newest one stays, and
+// so do copies of other families and of other permissions.
+func TestOlderCopiesAreForReview(t *testing.T) {
+	cc := "/Users/me/Library/Application Support/Claude/claude-code/"
+	nvm := "/Users/me/.nvm/versions/node/"
+	docs := "kTCCServiceSystemPolicyDocumentsFolder"
+	user := row(docs, cc+"2.0.9/node", "1", "2", "UNUSED", "0") +
+		row(docs, cc+"2.0.31/node", "1", "2", "UNUSED", "0") +
+		row(docs, cc+"2.0.8/node", "1", "2", "UNUSED", "0") + // gone
+		row(docs, nvm+"v20.11.1/bin/node", "1", "2", "UNUSED", "0") +
+		row(docs, nvm+"v22.3.0/bin/node", "1", "2", "UNUSED", "0") +
+		row(docs, "/opt/homebrew/Cellar/node/24.1.0/bin/node", "1", "2", "UNUSED", "0") +
+		row("kTCCServiceSystemPolicyDesktopFolder", cc+"2.0.9/node", "1", "2", "UNUSED", "0") +
+		row(docs, "/usr/local/bin/node", "1", "2", "UNUSED", "0")
+	fakeTCC(t, user, "", nil)
+	pathExists = func(p string) bool { return !strings.Contains(p, "2.0.8") }
+
+	perms, _ := Permissions(&UserPolicy{}, nil)
+	got := map[string]string{}
+	for _, p := range perms {
+		got[ShortService(p.Service)+" "+p.Client] = p.Verdict + "/" + p.Why
+	}
+	want := map[string]string{
+		"SystemPolicyDocumentsFolder " + cc + "2.0.9/node":                      Review + "/" + WhyOlder,
+		"SystemPolicyDocumentsFolder " + cc + "2.0.31/node":                     Keep + "/",
+		"SystemPolicyDocumentsFolder " + cc + "2.0.8/node":                      Disable + "/" + WhyGone,
+		"SystemPolicyDocumentsFolder " + nvm + "v20.11.1/bin/node":              Review + "/" + WhyOlder,
+		"SystemPolicyDocumentsFolder " + nvm + "v22.3.0/bin/node":               Keep + "/",
+		"SystemPolicyDocumentsFolder /opt/homebrew/Cellar/node/24.1.0/bin/node": Keep + "/",
+		"SystemPolicyDesktopFolder " + cc + "2.0.9/node":                        Keep + "/",
+		"SystemPolicyDocumentsFolder /usr/local/bin/node":                       Keep + "/",
+	}
+	for k, w := range want {
+		if got[k] != w {
+			t.Errorf("%s: got %s, want %s", k, got[k], w)
+		}
+	}
+
+	p := &UserPolicy{}
+	if err := p.AddRule("permission-keep", "node"); err != nil {
+		t.Fatal(err)
+	}
+	perms, _ = Permissions(p, nil)
+	for _, x := range perms {
+		if x.Why == WhyOlder {
+			t.Errorf("the user's rule keeps older copies: %+v", x)
+		}
+	}
+}
+
+func TestNewerVersion(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{{"2.0.31", "2.0.9", true}, {"2.0.9", "2.0.31", false}, {"1.2", "1.2.0", false}, {"1.2.1", "1.2", true}, {"3", "", true}} {
+		if got := newerVersion(c.a, c.b); got != c.want {
+			t.Errorf("newerVersion(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
+		}
+	}
+}
+
 func TestBinaryName(t *testing.T) {
 	for path, want := range map[string]string{
 		"/Users/me/.nvm/versions/node/v20.11.1/bin/node":               "node 20.11.1",

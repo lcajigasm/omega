@@ -444,8 +444,11 @@ func (inv *Inventory) reportPermissions(b *strings.Builder) {
 	fmt.Fprintf(b, "%d entries, %d left over.\n", len(inv.Permissions), len(stale))
 	for _, x := range stale {
 		what := "binary whose path no longer exists"
-		if x.Why == WhyNotInstalled {
+		switch x.Why {
+		case WhyNotInstalled:
 			what = "no installed app has this bundle id (Spotlight found none either)"
+		case WhyOlder:
+			what = "an older version of a binary that still exists; a newer version of it has this permission too, so this copy is likely unused"
 		}
 		copies := ""
 		if x.Copies > 1 {
