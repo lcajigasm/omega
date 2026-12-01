@@ -226,9 +226,11 @@ func TestKill(t *testing.T) {
 	go cmd.Wait() // reap it, or it stays a zombie that looks alive
 	pid := cmd.Process.Pid
 	var seen string
-	// Until exec the child still shows the test binary's command line.
-	wait(func() bool { seen = commandOf(pid); return strings.Contains(seen, "sleep") }, 2*time.Second)
-	if !strings.Contains(seen, "sleep") {
+	// Until exec the child still shows the test binary's command line, and
+	// during it Linux has no command line yet, so commandOf falls back to
+	// "[sleep]": wait for the one sleep runs with.
+	wait(func() bool { seen = commandOf(pid); return seen == "sleep 30" }, 2*time.Second)
+	if seen != "sleep 30" {
 		t.Fatal("the test process cannot be read")
 	}
 
