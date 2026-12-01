@@ -309,8 +309,11 @@ func printStatus(inv *macos.Inventory) {
 }
 
 func permWhy(x macos.Permission) string {
-	if x.Why == macos.WhyNotInstalled {
+	switch x.Why {
+	case macos.WhyNotInstalled:
 		return i18n.T("mac.not_installed")
+	case macos.WhyOlder:
+		return i18n.T("mac.perm_older")
 	}
 	return i18n.T("mac.perm_gone")
 }

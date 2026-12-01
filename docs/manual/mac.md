@@ -124,7 +124,8 @@ found in its path (`node 2.0.14`), and marks:
 |---|---|
 | a binary whose path no longer exists | remove (ticked) |
 | a bundle id with no app in `/Applications`, inside another app, in Application Support or known to Spotlight | review (not ticked) |
-| Apple's own entries, and anything that still exists | keep |
+| an older version of a binary that still exists, when a newer version in the same place has the same permission (`claude-code/2.0.9/node` next to `2.0.31/node`, or two nvm versions) | review (not ticked) |
+| Apple's own entries, the newest version of each binary, and anything else that still exists | keep |
 
 Removing an entry cannot be undone, and it is harmless: whatever needs the
 permission asks again. For each entry you pick, omega:
