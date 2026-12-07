@@ -189,7 +189,11 @@ func (inv *Inventory) matchItems(op, arg string) []Item {
 // Resolve turns a change id from the report (e.g. "disable:com.google.keystone.agent",
 // "hotkey-set:sys:64=ctrl+opt+space") into the change to run.
 func (inv *Inventory) Resolve(id string) (Change, error) {
-	op, arg, _ := strings.Cut(strings.TrimSpace(id), ":")
+	trimmed := strings.TrimSpace(id)
+	if trimmed == "perm-prune" {
+		return PruneChange(), nil
+	}
+	op, arg, _ := strings.Cut(trimmed, ":")
 	if arg == "" {
 		return Change{}, fmt.Errorf("change ids look like op:target, e.g. disable:com.google.keystone.agent")
 	}
@@ -239,6 +243,8 @@ func (inv *Inventory) Resolve(id string) (Change, error) {
 			return Change{}, fmt.Errorf("dock-set needs key=value, e.g. dock-set:autohide=true")
 		}
 		return inv.Dock.SettingChange(key, val)
+	case "perm-prune":
+		return PruneChange(), nil
 	case "perm-reset":
 		for _, x := range inv.Permissions {
 			if x.ID() == arg {
@@ -442,6 +448,9 @@ func (inv *Inventory) reportPermissions(b *strings.Builder) {
 	}
 	stale := inv.StalePermissions()
 	fmt.Fprintf(b, "%d entries, %d left over.\n", len(inv.Permissions), len(stale))
+	var autoGone int
+	manualByService := map[string][]Permission{}
+	var manualOrder []string
 	for _, x := range stale {
 		what := "binary whose path no longer exists"
 		switch x.Why {
@@ -454,11 +463,36 @@ func (inv *Inventory) reportPermissions(b *strings.Builder) {
 		if x.Copies > 1 {
 			copies = fmt.Sprintf(", one of %d entries named %s", x.Copies, filepath.Base(x.Client))
 		}
-		how := "change"
 		if x.ManualOnly() {
-			how = "MANUAL ONLY (system-wide list, only System Settings can edit it): the change opens the pane and names the entry"
+			s := ShortService(x.Service)
+			if len(manualByService[s]) == 0 {
+				manualOrder = append(manualOrder, s)
+			}
+			manualByService[s] = append(manualByService[s], x)
+			continue
 		}
-		fmt.Fprintf(b, "- %s — %s [%s] verdict=%s (%s%s) — %s: perm-reset:%s\n", ServiceName(x.Service), x.Name, x.Client, x.Verdict, what, copies, how, x.ID())
+		if x.Verdict == Disable && x.Why == WhyGone {
+			autoGone++
+		}
+		fmt.Fprintf(b, "- %s — %s [%s] verdict=%s (%s%s) — change: perm-reset:%s\n", ServiceName(x.Service), x.Name, x.Client, x.Verdict, what, copies, x.ID())
+	}
+	if autoGone > 1 {
+		fmt.Fprintf(b, "- Batch shortcut: change perm-prune removes all %d dead binary entries from the user database in one pass.\n", autoGone)
+	}
+	for _, s := range manualOrder {
+		list := manualByService[s]
+		var names []string
+		for _, x := range list {
+			names = append(names, x.Name)
+		}
+		active := ActiveAppsInService(inv.Permissions, s)
+		activeNote := "no other active apps"
+		if len(active) > 0 {
+			activeNote = "active apps that also have it: " + strings.Join(active, ", ")
+		}
+		fmt.Fprintf(b, "- %s — %d SIP-protected system entries (%s) — MANUAL ONLY (System Settings → Privacy & Security → %s; %s). "+
+			"Guide the user with `omega mac permissions`, or open the pane once (%s), or offer perm-reset-all:%s ONLY if the user agrees to re-grant the active apps.\n",
+			ServiceName(s), len(list), strings.Join(names, ", "), ServiceName(s), activeNote, PrivacyPane(s), s)
 	}
 	// Binaries that exist, grouped: several live copies under one name are
 	// worth explaining even though none is removed.

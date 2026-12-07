@@ -216,3 +216,25 @@ func TestAskAutomation(t *testing.T) {
 		t.Error("a bad bundle id must not reach tccutil")
 	}
 }
+
+func TestHostAppFallbacks(t *testing.T) {
+	oldAnc := hostAncestor
+	t.Cleanup(func() { hostAncestor = oldAnc })
+	hostAncestor = func() (string, string, string) { return "", "", "" }
+
+	t.Setenv("__CFBundleIdentifier", "")
+	t.Setenv("TERM_PROGRAM", "ghostty")
+	b, n := HostApp()
+	if b != "com.mitchellh.ghostty" || n != "Ghostty" {
+		t.Fatalf("ghostty fallback: got (%q, %q)", b, n)
+	}
+
+	t.Setenv("TERM_PROGRAM", "")
+	hostAncestor = func() (string, string, string) {
+		return "com.googlecode.iterm2", "iTerm2", "/Applications/iTerm.app"
+	}
+	b, n = HostApp()
+	if b != "com.googlecode.iterm2" || n != "iTerm2" {
+		t.Fatalf("ancestor fallback: got (%q, %q)", b, n)
+	}
+}

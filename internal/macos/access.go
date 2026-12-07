@@ -79,6 +79,89 @@ func AsksItself(service string) bool {
 
 var bundleID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.\-]*$`)
 
+// termProgramBundles maps common TERM_PROGRAM values to their macOS bundle IDs
+// and display names when __CFBundleIdentifier is unset (e.g. inside tmux or
+// terminals that do not export it).
+var termProgramBundles = map[string]struct{ bundle, name string }{
+	"Apple_Terminal": {"com.apple.Terminal", "Terminal"},
+	"iTerm.app":      {"com.googlecode.iterm2", "iTerm"},
+	"ghostty":        {"com.mitchellh.ghostty", "Ghostty"},
+	"WarpTerminal":   {"dev.warp.Warp-Stable", "Warp"},
+	"WezTerm":        {"com.github.wez.wezterm", "WezTerm"},
+	"vscode":         {"com.microsoft.VSCode", "Visual Studio Code"},
+	"Cursor":         {"com.todesktop.230313mzl4w4u92", "Cursor"},
+	"Hyper":          {"co.zeit.hyper", "Hyper"},
+	"kitty":          {"net.kovidgoyal.kitty", "kitty"},
+	"Alacritty":      {"org.alacritty", "Alacritty"},
+	"zed":            {"dev.zed.Zed", "Zed"},
+}
+
+// hostAncestor walks parent processes to find the enclosing .app bundle when
+// environment variables do not identify the host app. Tests may replace it.
+var hostAncestor = defaultHostAncestor
+
+func defaultHostAncestor() (bundle, name, appBundlePath string) {
+	pid := os.Getpid()
+	for i := 0; i < 16 && pid > 1; i++ {
+		out, err := Output("ps", "-o", "ppid=,comm=", "-p", strings.TrimSpace(itoa(pid)))
+		if err != nil {
+			return "", "", ""
+		}
+		line := strings.TrimSpace(string(out))
+		sp := strings.IndexAny(line, " \t")
+		if sp <= 0 {
+			return "", "", ""
+		}
+		ppid := atoi(strings.TrimSpace(line[:sp]))
+		comm := strings.TrimSpace(line[sp:])
+		if idx := strings.Index(comm, ".app/"); idx > 0 {
+			appBundlePath = comm[:idx+4]
+			plist := readPlist(appBundlePath + "/Contents/Info.plist")
+			b := asString(plist["CFBundleIdentifier"])
+			n := asString(plist["CFBundleDisplayName"])
+			if n == "" {
+				n = asString(plist["CFBundleName"])
+			}
+			if n == "" {
+				n = strings.TrimSuffix(posix.Base(appBundlePath), ".app")
+			}
+			if bundleID.MatchString(b) {
+				return b, n, appBundlePath
+			}
+		}
+		if ppid <= 1 || ppid == pid {
+			break
+		}
+		pid = ppid
+	}
+	return "", "", ""
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(buf[i:])
+}
+
+func atoi(s string) int {
+	n := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return 0
+		}
+		n = n*10 + int(s[i]-'0')
+	}
+	return n
+}
+
 // HostApp is the app macOS holds responsible for what omega does, the one a
 // permission has to be given to: the terminal omega runs in, or omega's own
 // window. bundle is empty when it cannot be told.
@@ -94,10 +177,24 @@ func HostApp() (bundle, name string) {
 			}
 		}
 	}
-	if name == "" {
-		name = strings.TrimSuffix(os.Getenv("TERM_PROGRAM"), ".app")
-		if name == "Apple_Terminal" {
-			name = "Terminal"
+	if tp := os.Getenv("TERM_PROGRAM"); tp != "" {
+		if m, ok := termProgramBundles[tp]; ok {
+			if bundle == "" {
+				bundle = m.bundle
+			}
+			if name == "" {
+				name = m.name
+			}
+		} else if name == "" {
+			name = strings.TrimSuffix(tp, ".app")
+		}
+	}
+	if bundle == "" {
+		if ab, an, _ := hostAncestor(); ab != "" {
+			bundle = ab
+			if name == "" {
+				name = an
+			}
 		}
 	}
 	if name == "" {

@@ -29,7 +29,7 @@ var (
 // scheduled job) have every macOS permission omega needs, and if not, get
 // as much of it set up as macOS lets a program do.
 func macAccessCmd() *cobra.Command {
-	var check, asJSON bool
+	var check, asJSON, noTUI bool
 	c := &cobra.Command{
 		Use: "access", Short: i18n.T("cmd.mac_access"), Long: i18n.TOr("cmd.mac_access_more", ""), Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -41,12 +41,22 @@ func macAccessCmd() *cobra.Command {
 				}
 				return accessExit(checks)
 			}
-			ui.NewReport(w).Title(macPath(cmd), i18n.T("cmd.mac_access"))
-			printAccess(w, checks)
 			if check || !macAccessTTY() {
+				ui.NewReport(w).Title(macPath(cmd), i18n.T("cmd.mac_access"))
+				printAccess(w, checks)
 				return accessExit(checks)
 			}
-			checks = setupAccess(w, checks)
+			if planScreen(noTUI) && accessNotReady(checks) > 0 {
+				if err := runAccessTUI(checks); err != nil {
+					return err
+				}
+				checks = macAccessChecks()
+			}
+			ui.NewReport(w).Title(macPath(cmd), i18n.T("cmd.mac_access"))
+			printAccess(w, checks)
+			if !planScreen(noTUI) {
+				checks = setupAccess(w, checks)
+			}
 			if accessNotReady(checks) == 0 {
 				r := ui.NewReport(w)
 				r.Blank()
@@ -57,16 +67,75 @@ func macAccessCmd() *cobra.Command {
 	}
 	c.Flags().BoolVar(&check, "check", false, i18n.T("flag.access_check"))
 	c.Flags().BoolVar(&asJSON, "json", false, i18n.T("flag.access_json"))
+	c.Flags().BoolVar(&noTUI, "no-tui", false, i18n.T("flag.no_tui"))
 	return c
 }
 
+// runAccessTUI runs the interactive live-polling permissions setup screen for
+// `omega mac access`, reusing the preflight TUI with open/reveal/reset/recheck.
+func runAccessTUI(checks []macos.AccessCheck) error {
+	holders := uniqueHolders(checks)
+	askedAuto := map[string]bool{}
+	grantedAuto := map[string]bool{}
+	toItems := func(list []macos.AccessCheck) []ui.PreflightItem {
+		items := make([]ui.PreflightItem, 0, len(list))
+		for _, c := range list {
+			it := accessToPreflight(c, c.Required && c.Holder.Current)
+			if grantedAuto[it.ID] && it.State == ui.PreflightUnknown {
+				it.State = ui.PreflightOK
+				it.Fixable = false
+				it.How = i18n.T("preflight.how_ok_open")
+			}
+			items = append(items, it)
+		}
+		return items
+	}
+	refresh := func() []ui.PreflightItem {
+		checks = macAccessRecheckAll(holders)
+		return toItems(checks)
+	}
+	info := ui.PreflightInfo{
+		Version: version,
+		Fix: func(it ui.PreflightItem) (string, []ui.PreflightItem, error) {
+			note, err := fixMagicPreflightItem(it, checks, askedAuto, grantedAuto)
+			return note, refresh(), err
+		},
+		FixAll: func() (string, []ui.PreflightItem, string, error) {
+			return fixAllMagicPreflight(runFlags{}, checks, askedAuto, grantedAuto, refresh)
+		},
+		Open: func(it ui.PreflightItem) (string, error) {
+			return openMagicPreflightItem(it, checks, runFlags{})
+		},
+		Reset: func(it ui.PreflightItem) (string, []ui.PreflightItem, error) {
+			note, err := resetMagicPreflightItem(it, checks, askedAuto, grantedAuto)
+			return note, refresh(), err
+		},
+		Recheck: refresh,
+	}
+	_, _, err := magicPreflightUI(info, toItems(checks))
+	return err
+}
+
 // accessExit fails with status 1, and no message, when a permission omega
-// needs is missing: the report already said which.
+// needs is missing, stale, or cannot be verified for the running app: the
+// report already said which.
 func accessExit(checks []macos.AccessCheck) error {
-	if accessMissing(checks) > 0 {
+	if accessMissing(checks) > 0 || accessCurrentNotReady(checks) > 0 {
 		return exitCode(1)
 	}
 	return nil
+}
+
+// accessCurrentNotReady counts required permissions of the running app that
+// are not granted (missing, stale, or unknown).
+func accessCurrentNotReady(checks []macos.AccessCheck) int {
+	n := 0
+	for _, c := range checks {
+		if c.Required && c.Holder.Current && (c.State != macos.AccessGranted || c.Stale) {
+			n++
+		}
+	}
+	return n
 }
 
 // accessMissing counts the required permissions known to be missing.
@@ -179,10 +248,10 @@ func printAccess(w io.Writer, checks []macos.AccessCheck) {
 	}
 }
 
-// fixable reports whether omega can help with a check: a missing one, or
-// Automation it could not read, which the dialog settles anyway. Automation
-// can only be asked by the process that runs omega, and it cannot be added
-// by hand to the list.
+// fixable reports whether plain-text setupAccess can help with a check: a
+// missing one, or an unknown permission on the running app (which omega can
+// open System Settings for or ask via Automation). Stale grants are left alone
+// because the switch is already on and the app only needs reopening.
 func fixable(c macos.AccessCheck) bool {
 	if c.State == macos.AccessGranted || c.Stale {
 		return false
@@ -190,7 +259,7 @@ func fixable(c macos.AccessCheck) bool {
 	if c.Service == "AppleEvents" {
 		return c.Holder.Current && c.Holder.Client != ""
 	}
-	return c.State == macos.AccessMissing
+	return c.State == macos.AccessMissing || (c.State == macos.AccessUnknown && c.Holder.Current)
 }
 
 // setupAccess goes through what is missing, one permission at a time, and
@@ -260,6 +329,9 @@ func setupPane(w io.Writer, r *ui.Report, c macos.AccessCheck) macos.AccessCheck
 	if c.Holder.Path == "" || macAccessReveal(c.Holder.Path) != nil {
 		how = i18n.T("access.setup_plus", c.Name(), c.Holder.Name)
 	}
+	if c.Holder.Path != "" {
+		how += " (" + tildeWithHome(c.Holder.Path, macos.Home) + ")"
+	}
 	macNoticeTo(w, r, ui.MarkInfo, how)
 	if a := macAccessAnswer(i18n.T("access.setup_wait")); strings.HasPrefix(strings.ToLower(strings.TrimSpace(a)), "s") {
 		macNoticeTo(w, r, ui.MarkSkip, i18n.T("access.skipped", c.Name()))
@@ -294,10 +366,10 @@ func doctorMacAccess(w io.Writer) {
 			continue
 		}
 		holder = c.Holder.Name
-		switch c.State {
-		case macos.AccessMissing:
+		switch {
+		case c.State == macos.AccessMissing || c.Stale:
 			missing = append(missing, c.Name())
-		case macos.AccessUnknown:
+		case c.State == macos.AccessUnknown:
 			unknown = append(unknown, c.Name())
 		}
 	}

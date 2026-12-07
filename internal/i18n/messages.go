@@ -558,6 +558,7 @@ Exemplos:
 	"step.simulators":            {"Unavailable simulators", "Simuladores no disponibles", "Simulateurs indisponibles", "Nicht verfügbare Simulatoren", "Simuladores indisponíveis"},
 	"step.docker":                {"Docker: everything unused except volumes", "Docker: todo lo que no se usa salvo volúmenes", "Docker : tout l'inutilisé sauf les volumes", "Docker: alles Ungenutzte außer Volumes", "Docker: tudo o que não é usado exceto volumes"},
 	"step.trash":                 {"Trash", "Papelera", "Corbeille", "Papierkorb", "Lixo"},
+	"step.mac-permissions":       {"Stale privacy permissions", "Permisos de privacidad obsoletos", "Autorisations de confidentialité obsolètes", "Verwaiste Datenschutz-Berechtigungen", "Permissões de privacidade obsoletas"},
 	"step.topgrade-preview":      {"topgrade (dry run)", "topgrade (simulación)", "topgrade (simulation)", "topgrade (Probelauf)", "topgrade (simulação)"},
 	"step.mole-clean-preview":    {"Mole clean (dry run)", "Mole clean (simulación)", "Mole clean (simulation)", "Mole clean (Probelauf)", "Mole clean (simulação)"},
 	"step.mole-purge-preview":    {"Mole purge (dry run)", "Mole purge (simulación)", "Mole purge (simulation)", "Mole purge (Probelauf)", "Mole purge (simulação)"},

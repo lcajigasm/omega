@@ -486,6 +486,8 @@ var catalog = []Step{
 	{OS: linux, ID: "trash", Name: "Trash", Category: Clean, Command: "find ~/.local/share/Trash -mindepth 2 -delete", Risk: safety.Dangerous,
 		Detect: dirExists(".local/share/Trash")},
 	{OS: mac, ID: "trash", Name: "Trash", Category: Clean, Command: "rm -rf ~/.Trash/*", Risk: safety.Dangerous, Detect: dirExists(".Trash")},
+	{OS: mac, ID: "mac-permissions", Name: "Stale privacy permissions", Category: Clean, Command: "omega mac op perm-prune", Risk: safety.Dangerous, Requires: "sqlite3",
+		Description: "Removes privacy entries left behind by removed binary versions (such as updated Homebrew/nvm/Claude node copies) and flags SIP-protected ones for `omega mac permissions`"},
 
 	// Backends: the original tools, when installed.
 	{ID: "topgrade-preview", Name: "topgrade (dry run)", Category: Backend, Command: "topgrade --dry-run --no-retry --skip-notify", Risk: safety.Safe, Requires: "topgrade", Install: "brew install topgrade",

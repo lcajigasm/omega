@@ -339,12 +339,18 @@ func appWhy(inv *macos.Inventory, a macos.AppInfo) string {
 
 // macPermissions offers the privacy entries that point at nothing: binaries
 // whose path is gone (preselected) and apps that are no longer installed.
+// Auto-removable entries (user database, installed bundle IDs, or system
+// database when SIP is off) are applied directly; SIP-protected system entries
+// are grouped by service so System Settings is opened once with live
+// verification (or an explicit service reset) instead of spamming open calls.
 func macPermissions(inv *macos.Inventory, tty bool) error {
 	var opts []ui.Option
 	changes := map[string]macos.Change{}
+	byID := map[string]macos.Permission{}
 	for _, x := range inv.StalePermissions() {
 		c := x.ResetChange()
 		changes[c.ID] = c
+		byID[c.ID] = x
 		detail := x.Client
 		if x.IsPath {
 			detail = tildeWithHome(x.Client, macos.Home)
@@ -354,7 +360,105 @@ func macPermissions(inv *macos.Inventory, tty bool) error {
 	}
 	r := ui.NewReport(os.Stdout)
 	fmt.Println(r.Muted(i18n.T("mac.perm_summary", len(inv.Permissions), len(opts))))
-	return applyChanges(pickChanges(i18n.T("mac.pick.permissions"), opts, changes, tty))
+	picked := pickChanges(i18n.T("mac.pick.permissions"), opts, changes, tty)
+	if len(picked) == 0 {
+		return nil
+	}
+	var auto []macos.Change
+	manualByService := map[string][]macos.Permission{}
+	var manualOrder []string
+	for _, c := range picked {
+		if x, ok := byID[c.ID]; ok && x.ManualOnly() {
+			s := macos.ShortService(x.Service)
+			if len(manualByService[s]) == 0 {
+				manualOrder = append(manualOrder, s)
+			}
+			manualByService[s] = append(manualByService[s], x)
+			continue
+		}
+		auto = append(auto, c)
+	}
+	var firstErr error
+	if len(auto) > 0 {
+		if err := applyChanges(auto); err != nil {
+			firstErr = err
+		}
+	}
+	for _, s := range manualOrder {
+		if err := handleManualSystemPermissions(r, inv, s, manualByService[s], tty); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+// handleManualSystemPermissions guides the user through cleaning SIP-protected
+// system TCC entries for one service, then re-reads TCC.db to verify.
+func handleManualSystemPermissions(r *ui.Report, inv *macos.Inventory, service string, entries []macos.Permission, tty bool) error {
+	svcName := macos.ServiceName(service)
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name)
+	}
+	r.Blank()
+	macNotice(r, ui.MarkWarn, i18n.T("mac.perm_system_group", svcName, len(entries), strings.Join(names, ", ")))
+	active := macos.ActiveAppsInService(inv.Permissions, service)
+	if len(active) > 0 {
+		macNotice(r, ui.MarkInfo, i18n.T("mac.perm_system_active", svcName, strings.Join(active, ", ")))
+	} else {
+		macNotice(r, ui.MarkInfo, i18n.T("mac.perm_system_no_active", svcName))
+	}
+	if !tty {
+		macNotice(r, ui.MarkInfo, i18n.T("mac.perm_system_guide", svcName, strings.Join(names, ", ")))
+		return nil
+	}
+	opts := []ui.Option{
+		{ID: "settings", Label: i18n.T("mac.perm_system_opt_settings"), Detail: i18n.T("mac.perm_system_opt_settings_detail"), Risk: "read-only"},
+		{ID: "reset", Label: i18n.T("mac.perm_system_opt_reset", svcName, service), Detail: i18n.T("mac.perm_system_opt_reset_detail", len(entries)), Risk: "dangerous"},
+		{ID: "skip", Label: i18n.T("mac.perm_system_opt_skip"), Risk: "read-only"},
+	}
+	choice, err := ui.Pick(i18n.T("mac.perm_system_pick", svcName), i18n.T("mac.pick_owner_hint"), opts, false, tty, os.Stdin, os.Stdout)
+	if err != nil || len(choice) == 0 || choice[0] == "skip" {
+		return nil
+	}
+	switch choice[0] {
+	case "settings":
+		if err := macos.OpenPrivacyPane(service); err != nil {
+			macNotice(r, ui.MarkErr, err.Error())
+			return err
+		}
+		macNotice(r, ui.MarkInfo, i18n.T("mac.perm_system_guide", svcName, strings.Join(names, ", ")))
+		if a := ask(i18n.T("mac.perm_system_wait"), ""); strings.HasPrefix(strings.ToLower(strings.TrimSpace(a)), "s") {
+			return nil
+		}
+	case "reset":
+		c := macos.ResetServiceChange(service)
+		if err := applyChanges([]macos.Change{c}); err != nil {
+			return err
+		}
+	}
+	// Verify empirically by re-reading TCC.db.
+	fresh, _ := macos.Permissions(inv.Policy, inv.Apps)
+	still := map[string]bool{}
+	for _, x := range fresh {
+		still[x.ID()] = true
+	}
+	remaining := 0
+	for _, e := range entries {
+		if still[e.ID()] {
+			remaining++
+		}
+	}
+	removed := len(entries) - remaining
+	switch {
+	case remaining == 0:
+		macNotice(r, ui.MarkOK, i18n.T("mac.perm_system_verified_all", len(entries), svcName))
+	case removed > 0:
+		macNotice(r, ui.MarkWarn, i18n.T("mac.perm_system_verified_some", removed, len(entries), svcName, remaining))
+	default:
+		macNotice(r, ui.MarkWarn, i18n.T("mac.perm_system_verified_none", remaining, svcName))
+	}
+	return nil
 }
 
 // macApps offers the apps not opened in months or still built for Intel, and
@@ -800,11 +904,12 @@ func macUndoCmd() *cobra.Command {
 	}
 }
 
-// macOpCmd runs the Dock edits that are not a single shell command; the
-// changes omega shows and journals call it.
+// macOpCmd runs the Dock and privacy edits that are not a single shell command;
+// the changes omega shows and journals call it.
 func macOpCmd() *cobra.Command {
-	return &cobra.Command{
-		Use: "op <dock-remove|dock-add|perm-reset> <app> [index]", Hidden: true, Args: cobra.RangeArgs(2, 3),
+	var dryRun bool
+	c := &cobra.Command{
+		Use: "op <dock-remove|dock-add|perm-reset|perm-prune> [args...]", Hidden: true, Args: cobra.RangeArgs(1, 3),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			switch args[0] {
 			case "perm-reset":
@@ -812,9 +917,17 @@ func macOpCmd() *cobra.Command {
 					return fmt.Errorf("perm-reset needs a permission and a client")
 				}
 				return macos.ResetPermission(args[1], args[2])
+			case "perm-prune":
+				return runPermPrune(dryRun)
 			case "dock-remove":
+				if len(args) < 2 {
+					return fmt.Errorf("dock-remove needs an app")
+				}
 				return macos.DockRemove(args[1])
 			case "dock-add":
+				if len(args) < 2 {
+					return fmt.Errorf("dock-add needs an app")
+				}
 				index := -1
 				if len(args) == 3 {
 					index, _ = strconv.Atoi(args[2])
@@ -824,6 +937,41 @@ func macOpCmd() *cobra.Command {
 			return fmt.Errorf("unknown op %q", args[0])
 		},
 	}
+	c.Flags().BoolVar(&dryRun, "dry-run", false, "report what would be pruned without changing TCC.db")
+	return c
+}
+
+func runPermPrune(dryRun bool) error {
+	p, err := macos.LoadPolicy()
+	if err != nil {
+		return err
+	}
+	res := macos.PruneDeadPermissions(p, macos.InstalledApps(), dryRun)
+	if res.NoAccess {
+		fmt.Println(i18n.T("mac.no_tcc"))
+	}
+	if len(res.Removed) > 0 {
+		fmt.Println(i18n.T("mac.perm_prune_removed", len(res.Removed), res.Backup))
+	} else if len(res.Manual) == 0 && len(res.Failed) == 0 {
+		fmt.Println(i18n.T("mac.perm_prune_none"))
+	}
+	bySvc := map[string]int{}
+	var order []string
+	for _, m := range res.Manual {
+		s := macos.ShortService(m.Service)
+		if bySvc[s] == 0 {
+			order = append(order, s)
+		}
+		bySvc[s]++
+	}
+	for _, s := range order {
+		name := macos.ServiceName(s)
+		fmt.Println(i18n.T("mac.perm_prune_manual", bySvc[s], name, name))
+	}
+	if len(res.Failed) > 0 {
+		return fmt.Errorf("failed to remove %d privacy entries", len(res.Failed))
+	}
+	return nil
 }
 
 // writeBullets writes a heading line and the "  · " lines under it, each
@@ -858,7 +1006,7 @@ func offerFullDiskAccess() {
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 		return
 	}
-	if a := ask(i18n.T("mac.no_tcc_open")+" [y/N]", ""); !i18n.IsYes(a) {
+	if !yes(ask(i18n.T("mac.no_tcc_open")+" [Y/n]", ""), true) {
 		return
 	}
 	r := ui.NewReport(os.Stdout)
@@ -866,6 +1014,16 @@ func offerFullDiskAccess() {
 		macNotice(r, ui.MarkErr, err.Error())
 		return
 	}
-	_, app := macos.HostApp()
+	holders := macos.Holders()
+	app := ""
+	if len(holders) > 0 {
+		app = holders[0].Name
+		if holders[0].Path != "" {
+			_ = macos.RevealInFinder(holders[0].Path)
+		}
+	}
+	if app == "" {
+		_, app = macos.HostApp()
+	}
 	macNotice(r, ui.MarkInfo, i18n.T("mac.no_tcc_opened", app))
 }

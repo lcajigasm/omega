@@ -137,8 +137,9 @@ func readTCC(db string, system bool) (perms []Permission, ok bool) {
 	return perms, true
 }
 
-// pathVersion matches a folder named after a version: 2.0.14, v20.11.1, node@24.1.
-var pathVersion = regexp.MustCompile(`^(?:.*[@_-])?v?(\d+\.\d+(?:\.\d+)*)$`)
+// pathVersion matches a folder named after a version: 2.0.14, v20.11.1,
+// node@24.1, or Homebrew revisions like 26.10.0_1.
+var pathVersion = regexp.MustCompile(`^(?:.*[@_-])?v?(\d+\.\d+(?:\.\d+)*(?:_\d+)?)$`)
 
 // binaryName is a binary's name with the version found in its path, which is
 // what tells apart the copies System Settings lists under one name.
@@ -186,9 +187,12 @@ func versionFamily(path string) (family, version string, ok bool) {
 	return strings.Join(parts, "/") + "/" + posix.Base(path), v, true
 }
 
-// newerVersion reports whether version a is later than b: 2.0.31 > 2.0.9.
+// newerVersion reports whether version a is later than b: 2.0.31 > 2.0.9,
+// and Homebrew revisions 26.14.0_2 > 26.14.0_1 > 26.14.0.
 func newerVersion(a, b string) bool {
-	as, bs := strings.Split(a, "."), strings.Split(b, ".")
+	am, ar := splitVersionRev(a)
+	bm, br := splitVersionRev(b)
+	as, bs := strings.Split(am, "."), strings.Split(bm, ".")
 	for i := 0; i < len(as) || i < len(bs); i++ {
 		var x, y int
 		if i < len(as) {
@@ -201,7 +205,16 @@ func newerVersion(a, b string) bool {
 			return x > y
 		}
 	}
-	return false
+	return ar > br
+}
+
+func splitVersionRev(v string) (string, int) {
+	base, revStr, ok := strings.Cut(v, "_")
+	if !ok {
+		return v, 0
+	}
+	rev, _ := strconv.Atoi(revStr)
+	return base, rev
 }
 
 // newestCopies maps each permission and version family of the binaries that
@@ -336,11 +349,15 @@ var serviceNames = map[string]string{
 // servicePanes are the anchors of the Privacy & Security pane.
 var servicePanes = map[string]string{
 	"SystemPolicyAllFiles": "Privacy_AllFiles", "Accessibility": "Privacy_Accessibility", "PostEvent": "Privacy_Accessibility",
-	"ListenEvent": "Privacy_ListenEvent", "ScreenCapture": "Privacy_ScreenCapture", "AppleEvents": "Privacy_Automation",
-	"DeveloperTool": "Privacy_DevTools", "SystemPolicyAppBundles": "Privacy_AppBundles", "Camera": "Privacy_Camera",
-	"Microphone": "Privacy_Microphone", "SystemPolicyDesktopFolder": "Privacy_FilesAndFolders",
-	"SystemPolicyDocumentsFolder": "Privacy_FilesAndFolders", "SystemPolicyDownloadsFolder": "Privacy_FilesAndFolders",
-	"SystemPolicyNetworkVolumes": "Privacy_FilesAndFolders", "SystemPolicyRemovableVolumes": "Privacy_FilesAndFolders",
+	"ListenEvent": "Privacy_ListenEvent", "ScreenCapture": "Privacy_ScreenCapture", "AudioCapture": "Privacy_ScreenCapture",
+	"AppleEvents": "Privacy_Automation", "DeveloperTool": "Privacy_DevTools", "SystemPolicyAppBundles": "Privacy_AppBundles",
+	"SystemPolicyAppData": "Privacy_AppData", "Camera": "Privacy_Camera", "Microphone": "Privacy_Microphone",
+	"AddressBook": "Privacy_Contacts", "Calendar": "Privacy_Calendars", "Reminders": "Privacy_Reminders",
+	"Photos": "Privacy_Photos", "PhotosAdd": "Privacy_Photos", "BluetoothAlways": "Privacy_Bluetooth",
+	"SpeechRecognition": "Privacy_SpeechRecognition", "MediaLibrary": "Privacy_Media",
+	"SystemPolicyDesktopFolder": "Privacy_FilesAndFolders", "SystemPolicyDocumentsFolder": "Privacy_FilesAndFolders",
+	"SystemPolicyDownloadsFolder": "Privacy_FilesAndFolders", "SystemPolicyNetworkVolumes": "Privacy_FilesAndFolders",
+	"SystemPolicyRemovableVolumes": "Privacy_FilesAndFolders",
 }
 
 // ShortService drops the kTCCService prefix: the name tccutil takes.
@@ -370,12 +387,26 @@ func (x Permission) ID() string { return ShortService(x.Service) + ":" + x.Clien
 // Label is the entry as shown on a card: who, and which permission.
 func (x Permission) Label() string { return x.Name + " · " + ServiceName(x.Service) }
 
+// sipEnabled reports whether System Integrity Protection is enabled. When SIP
+// is disabled, omega can also remove stale rows from the system-wide TCC
+// database directly with sudo sqlite3. Tests replace it.
+var sipEnabled = func() bool {
+	out, err := Output("csrutil", "status")
+	if err != nil {
+		return true
+	}
+	return !strings.Contains(strings.ToLower(string(out)), "disabled")
+}
+
+// SIPEnabled reports whether System Integrity Protection is enabled.
+func SIPEnabled() bool { return sipEnabled() }
+
 // ManualOnly reports whether only System Settings can remove the entry. The
-// system-wide database is protected by macOS, and tccutil, the one tool
+// system-wide database is protected by SIP on macOS, and tccutil, the one tool
 // allowed to edit it, takes only the bundle id of an app that is installed:
 // it refuses a binary's path and an app that is gone, which are exactly the
-// entries left over.
-func (x Permission) ManualOnly() bool { return x.System && (x.IsPath || x.Missing) }
+// entries left over. When SIP is disabled, omega can remove them with sudo.
+func (x Permission) ManualOnly() bool { return x.System && (x.IsPath || x.Missing) && sipEnabled() }
 
 // ResetChange removes the entry from the privacy database. It cannot be
 // undone: the app or binary asks again the next time it needs the permission.
@@ -384,8 +415,46 @@ func (x Permission) ResetChange() Change {
 		return Change{ID: "perm-reset:" + x.ID(), Section: "permissions", Title: i18n.T("mac.act.perm_reset", x.Name, ServiceName(x.Service)),
 			Command: PrivacyPane(x.Service), Manual: i18n.T("mac.manual.perm_system", x.Name, ServiceName(x.Service))}
 	}
+	prefix := ""
+	if x.System && (x.IsPath || x.Missing) {
+		prefix = "sudo "
+	}
 	return Change{ID: "perm-reset:" + x.ID(), Section: "permissions", Title: i18n.T("mac.act.perm_reset", x.Name, ServiceName(x.Service)),
-		Command: fmt.Sprintf("%s mac op perm-reset %s %s", omegaBin(), shellQuote(ShortService(x.Service)), shellQuote(x.Client))}
+		Command: fmt.Sprintf("%s%s mac op perm-reset %s %s", prefix, omegaBin(), shellQuote(ShortService(x.Service)), shellQuote(x.Client))}
+}
+
+// PruneChange removes all dead binary entries from the user's privacy database
+// in one pass and reports any SIP-protected system entries that remain.
+func PruneChange() Change {
+	return Change{
+		ID:      "perm-prune",
+		Section: "permissions",
+		Title:   i18n.T("mac.act.perm_prune"),
+		Command: fmt.Sprintf("%s mac op perm-prune", omegaBin()),
+	}
+}
+
+// ActiveAppsInService returns sorted unique names of active granted entries
+// in service, so the user sees what a full service reset would affect.
+func ActiveAppsInService(perms []Permission, service string) []string {
+	short := ShortService(service)
+	seen := map[string]bool{}
+	var out []string
+	for _, x := range perms {
+		if ShortService(x.Service) != short || x.Missing || !x.Allowed {
+			continue
+		}
+		name := x.Name
+		if name == "" {
+			name = x.Client
+		}
+		if !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // ResetServiceChange forgets every decision of one permission, for all apps.
@@ -424,10 +493,8 @@ func permissionListed(service, client string) (db int, readable bool) {
 
 func sqlString(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 
-// tccBackup copies the user's privacy database to omega's state folder, once
-// a day, before omega deletes a row from it.
-func tccBackup(db string) (string, error) {
-	dest := filepath.Join(config.StateDir(), "tcc-backup-"+time.Now().Format("2006-01-02")+".db")
+func tccBackupNamed(db, prefix string) (string, error) {
+	dest := filepath.Join(config.StateDir(), prefix+time.Now().Format("2006-01-02")+".db")
 	if pathExists(dest) {
 		return dest, nil
 	}
@@ -441,6 +508,12 @@ func tccBackup(db string) (string, error) {
 	return dest, os.Chmod(dest, 0o600)
 }
 
+// tccBackup copies the user's privacy database to omega's state folder, once
+// a day, before omega deletes a row from it.
+func tccBackup(db string) (string, error) {
+	return tccBackupNamed(db, "tcc-backup-")
+}
+
 // ResetPermission removes one entry of the privacy database and checks that
 // it is gone. It is what `omega mac op perm-reset` runs.
 //
@@ -450,7 +523,7 @@ func tccBackup(db string) (string, error) {
 // row is deleted from the user's database, after a copy is saved. That needs
 // Full Disk Access for the terminal. The system-wide database (Full Disk
 // Access, Accessibility, Screen Recording, Input Monitoring) is protected by
-// macOS and can only be changed in System Settings: then the error says where.
+// SIP on macOS and can only be changed in System Settings unless SIP is off.
 func ResetPermission(service, client string) error {
 	service = ShortService(service)
 	Output("tccutil", "reset", service, client)
@@ -461,9 +534,13 @@ func ResetPermission(service, client string) error {
 		}
 		return nil
 	}
-	if db == 0 {
-		path := tccDBs()[0]
-		if backup, err := tccBackup(path); err == nil {
+	if db == 0 || (db == 1 && !sipEnabled()) {
+		path := tccDBs()[db]
+		prefix := "tcc-backup-"
+		if db == 1 {
+			prefix = "tcc-system-backup-"
+		}
+		if backup, err := tccBackupNamed(path, prefix); err == nil {
 			query := fmt.Sprintf("delete from access where service = %s and client = %s", sqlString("kTCCService"+service), sqlString(client))
 			if _, err := Output("sqlite3", path, query); err == nil {
 				// The privacy daemon keeps its own copy in memory; launchd starts it again.
@@ -477,4 +554,87 @@ func ResetPermission(service, client string) error {
 	}
 	Output("/bin/sh", "-c", PrivacyPane(service))
 	return fmt.Errorf("%s", i18n.T("mac.perm_still", client, ServiceName(service)))
+}
+
+// PruneResult summarizes a batch cleanup of dead binary privacy entries.
+type PruneResult struct {
+	Removed  []Permission
+	Failed   []Permission
+	Manual   []Permission // SIP-protected system-wide entries that need System Settings or tccutil reset <Service>
+	NoAccess bool
+	Backup   string
+}
+
+// PruneDeadPermissions removes all dead binary entries (WhyGone) that macOS
+// allows omega to delete directly (user TCC.db, plus system TCC.db when SIP is
+// disabled) in a single transaction, and reports any SIP-protected system
+// entries that remain.
+func PruneDeadPermissions(p *UserPolicy, apps map[string]App, dryRun bool) PruneResult {
+	perms, noAccess := Permissions(p, apps)
+	res := PruneResult{NoAccess: noAccess}
+	var userTargets, sysTargets []Permission
+	for _, x := range perms {
+		if x.Verdict != Disable || x.Why != WhyGone {
+			continue
+		}
+		if x.ManualOnly() {
+			res.Manual = append(res.Manual, x)
+			continue
+		}
+		if x.System {
+			sysTargets = append(sysTargets, x)
+		} else {
+			userTargets = append(userTargets, x)
+		}
+	}
+	if dryRun {
+		res.Removed = append(res.Removed, userTargets...)
+		res.Removed = append(res.Removed, sysTargets...)
+		return res
+	}
+	deleteBatch := func(dbIdx int, targets []Permission) {
+		if len(targets) == 0 {
+			return
+		}
+		path := tccDBs()[dbIdx]
+		prefix := "tcc-backup-"
+		if dbIdx == 1 {
+			prefix = "tcc-system-backup-"
+		}
+		backup, err := tccBackupNamed(path, prefix)
+		if err != nil {
+			res.Failed = append(res.Failed, targets...)
+			return
+		}
+		res.Backup = backup
+		var stmts []string
+		stmts = append(stmts, "BEGIN;")
+		for _, x := range targets {
+			stmts = append(stmts, fmt.Sprintf("DELETE FROM access WHERE service = %s AND client = %s;", sqlString(x.Service), sqlString(x.Client)))
+		}
+		stmts = append(stmts, "COMMIT;")
+		if _, err := Output("sqlite3", path, strings.Join(stmts, "\n")); err != nil {
+			res.Failed = append(res.Failed, targets...)
+			return
+		}
+		Output("killall", "tccd")
+		// Verify empirically which rows are actually gone.
+		remaining, _ := readTCC(path, dbIdx > 0)
+		still := map[string]bool{}
+		for _, r := range remaining {
+			still[r.ID()] = true
+		}
+		for _, x := range targets {
+			if still[x.ID()] {
+				res.Failed = append(res.Failed, x)
+			} else {
+				res.Removed = append(res.Removed, x)
+			}
+		}
+	}
+	deleteBatch(0, userTargets)
+	if !sipEnabled() {
+		deleteBatch(1, sysTargets)
+	}
+	return res
 }

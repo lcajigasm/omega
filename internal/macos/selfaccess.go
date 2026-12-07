@@ -123,14 +123,15 @@ func appPath(bundle string) string {
 	if !bundleID.MatchString(bundle) {
 		return ""
 	}
-	out, err := Output("mdfind", "kMDItemCFBundleIdentifier == '"+bundle+"'")
-	if err != nil {
-		return ""
-	}
-	for _, line := range strings.Split(string(out), "\n") {
-		if strings.HasSuffix(line, ".app") {
-			return line
+	if out, err := Output("mdfind", "kMDItemCFBundleIdentifier == '"+bundle+"'"); err == nil {
+		for _, line := range strings.Split(string(out), "\n") {
+			if strings.HasSuffix(line, ".app") {
+				return line
+			}
 		}
+	}
+	if ab, _, ap := hostAncestor(); ab == bundle && ap != "" {
+		return ap
 	}
 	return ""
 }
@@ -300,9 +301,9 @@ func checkHolder(h Holder, rows []Permission, userOK, systemOK bool) []AccessChe
 	out = append(out, ae)
 
 	// App Management: moving an app of another developer to the Trash and
-	// letting Homebrew update or remove casks.
+	// letting Homebrew update or remove casks. Stored in the user database.
 	am := AccessCheck{Service: "SystemPolicyAppBundles", Holder: h, State: AccessUnknown, Required: true, Why: "access.why.apps"}
-	if allowed, found := lookup(rows, am.Service, "", h, extraClient); known && (found || (userOK && systemOK)) {
+	if allowed, found := lookup(rows, am.Service, "", h, extraClient); known && (found || userOK) {
 		am.State = stateOf(allowed, found)
 	}
 	out = append(out, am)

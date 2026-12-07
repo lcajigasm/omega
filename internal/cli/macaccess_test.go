@@ -141,3 +141,18 @@ func TestDoctorMacAccess(t *testing.T) {
 		t.Errorf("not on Linux: %q", b.String())
 	}
 }
+
+func TestAccessExitAndFixableForUnknownAndStale(t *testing.T) {
+	term := macos.Holder{Kind: macos.HolderTerminal, Name: "Terminal", Client: "com.apple.Terminal", Current: true}
+	unknownChecks := []macos.AccessCheck{
+		{Service: "SystemPolicyAllFiles", Holder: term, State: macos.AccessUnknown, Stale: true, Required: true},
+		{Service: "SystemPolicyAppBundles", Holder: term, State: macos.AccessUnknown, Required: true},
+	}
+	var code interface{ ExitCode() int }
+	if err := accessExit(unknownChecks); !errors.As(err, &code) || code.ExitCode() != 1 {
+		t.Fatalf("accessExit must fail when current holder permissions are unknown/stale, got %v", err)
+	}
+	if !fixable(unknownChecks[1]) {
+		t.Fatal("fixable must be true for unknown permission on current holder so setup helps grant it")
+	}
+}

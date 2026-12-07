@@ -395,3 +395,109 @@ func TestLeftoversAndApps(t *testing.T) {
 		}
 	}
 }
+
+func TestHomebrewRevisionedNodeVersions(t *testing.T) {
+	if !newerVersion("26.14.0_2", "26.14.0_1") || !newerVersion("26.14.0_1", "26.14.0") || newerVersion("26.14.0", "26.14.0_1") {
+		t.Fatal("newerVersion must compare Homebrew revision suffixes")
+	}
+	if got := binaryName("/opt/homebrew/Cellar/node/26.13.1_4/bin/node"); got != "node 26.13.1_4" {
+		t.Fatalf("binaryName = %q, want %q", got, "node 26.13.1_4")
+	}
+	fam1, v1, ok1 := versionFamily("/opt/homebrew/Cellar/node/26.13.1_2/bin/node")
+	fam2, v2, ok2 := versionFamily("/opt/homebrew/Cellar/node/26.13.1_4/bin/node")
+	if !ok1 || !ok2 || fam1 != fam2 || v1 != "26.13.1_2" || v2 != "26.13.1_4" {
+		t.Fatalf("versionFamily mismatch: (%q,%q,%v) vs (%q,%q,%v)", fam1, v1, ok1, fam2, v2, ok2)
+	}
+
+	sys := row("kTCCServiceSystemPolicyAllFiles", "/opt/homebrew/Cellar/node/26.10.0_2/bin/node", "1", "0", "UNUSED", "0") +
+		row("kTCCServiceSystemPolicyAllFiles", "/opt/homebrew/Cellar/node/26.13.1_4/bin/node", "1", "2", "UNUSED", "0") +
+		row("kTCCServiceSystemPolicyAllFiles", "/opt/homebrew/Cellar/node/26.14.0_2/bin/node", "1", "2", "UNUSED", "0") +
+		row("kTCCServiceSystemPolicyAllFiles", "com.apple.Terminal", "0", "2", "UNUSED", "0")
+	fakeTCC(t, "", sys, nil)
+	oldSIP := sipEnabled
+	t.Cleanup(func() { sipEnabled = oldSIP })
+	sipEnabled = func() bool { return true }
+	pathExists = func(p string) bool { return strings.Contains(p, "26.13.1_4") || strings.Contains(p, "26.14.0_2") }
+
+	perms, _ := Permissions(&UserPolicy{}, map[string]App{"com.apple.Terminal": {Name: "Terminal", Bundle: "com.apple.Terminal"}})
+	by := map[string]Permission{}
+	for _, p := range perms {
+		by[p.Client] = p
+	}
+	if gone := by["/opt/homebrew/Cellar/node/26.10.0_2/bin/node"]; !gone.Missing || gone.Verdict != Disable || gone.Why != WhyGone || gone.Name != "node 26.10.0_2" {
+		t.Errorf("gone revisioned node: %+v", gone)
+	}
+	if older := by["/opt/homebrew/Cellar/node/26.13.1_4/bin/node"]; older.Verdict != Review || older.Why != WhyOlder || older.Name != "node 26.13.1_4" {
+		t.Errorf("older live revisioned node: %+v", older)
+	}
+	if cur := by["/opt/homebrew/Cellar/node/26.14.0_2/bin/node"]; cur.Verdict != Keep || cur.Name != "node 26.14.0_2" {
+		t.Errorf("newest live revisioned node: %+v", cur)
+	}
+	active := ActiveAppsInService(perms, "SystemPolicyAllFiles")
+	if !slices.Contains(active, "Terminal") || !slices.Contains(active, "node 26.14.0_2") {
+		t.Errorf("ActiveAppsInService: %v", active)
+	}
+	inv := &Inventory{Permissions: perms}
+	report := inv.Report("permissions")
+	for _, want := range []string{"SIP-protected system entries", "node 26.10.0_2", "node 26.13.1_4", "omega mac permissions"} {
+		if !strings.Contains(report, want) {
+			t.Errorf("report lacks %q:\n%s", want, report)
+		}
+	}
+	if c, err := inv.Resolve("perm-prune"); err != nil || !strings.Contains(c.Command, "mac op perm-prune") {
+		t.Errorf("perm-prune resolve: %+v %v", c, err)
+	}
+}
+
+func TestPruneDeadPermissions(t *testing.T) {
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		t.Skip("sqlite3 not installed")
+	}
+	dir := t.TempDir()
+	userDB := filepath.Join(dir, "user.db")
+	sysDB := filepath.Join(dir, "sys.db")
+	schema := `CREATE TABLE access (service TEXT, client TEXT, client_type INTEGER, auth_value INTEGER, indirect_object_identifier TEXT, last_modified INTEGER);`
+	for _, tc := range []struct {
+		db, sql string
+	}{
+		{userDB, schema + `INSERT INTO access VALUES ('kTCCServiceSystemPolicyDocumentsFolder','/opt/homebrew/Cellar/node/26.10.0_1/bin/node',1,2,'UNUSED',0);
+			INSERT INTO access VALUES ('kTCCServiceSystemPolicyDesktopFolder','/opt/homebrew/Cellar/node/26.13.1_4/bin/node',1,2,'UNUSED',0);
+			INSERT INTO access VALUES ('kTCCServiceSystemPolicyDocumentsFolder','/opt/homebrew/Cellar/node/26.14.0_2/bin/node',1,2,'UNUSED',0);`},
+		{sysDB, schema + `INSERT INTO access VALUES ('kTCCServiceSystemPolicyAllFiles','/opt/homebrew/Cellar/node/26.10.0_2/bin/node',1,0,'UNUSED',0);`},
+	} {
+		if out, err := exec.Command("sqlite3", tc.db, tc.sql).CombinedOutput(); err != nil {
+			t.Fatalf("seed %s: %v (%s)", tc.db, err, out)
+		}
+	}
+	oldDBs, oldExists, oldOut, oldSIP := tccDBs, pathExists, Output, sipEnabled
+	t.Cleanup(func() { tccDBs, pathExists, Output, sipEnabled = oldDBs, oldExists, oldOut, oldSIP })
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	tccDBs = func() []string { return []string{userDB, sysDB} }
+	pathExists = func(p string) bool {
+		if strings.HasPrefix(p, dir) {
+			_, err := os.Stat(p)
+			return err == nil
+		}
+		return strings.Contains(p, "26.14.0_2")
+	}
+	sipEnabled = func() bool { return true }
+	Output = func(name string, args ...string) ([]byte, error) {
+		if name == "killall" {
+			return nil, nil
+		}
+		return exec.Command(name, args...).Output()
+	}
+
+	res := PruneDeadPermissions(&UserPolicy{}, nil, false)
+	if len(res.Removed) != 2 || len(res.Manual) != 1 || len(res.Failed) != 0 {
+		t.Fatalf("prune result: removed=%d manual=%d failed=%d", len(res.Removed), len(res.Manual), len(res.Failed))
+	}
+	if res.Backup == "" || !pathExists(res.Backup) {
+		t.Fatalf("expected backup file, got %q", res.Backup)
+	}
+	// Live copy must remain in user DB.
+	left, ok := readTCC(userDB, false)
+	if !ok || len(left) != 1 || left[0].Client != "/opt/homebrew/Cellar/node/26.14.0_2/bin/node" {
+		t.Fatalf("remaining user rows: %+v", left)
+	}
+}

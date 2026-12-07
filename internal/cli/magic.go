@@ -142,27 +142,35 @@ func runMagicPreflight(w io.Writer, f runFlags) (bool, error) {
 	if planScreen(f.noTUI) {
 		holders := uniqueHolders(checks)
 		askedAuto := map[string]bool{}
+		grantedAuto := map[string]bool{}
 		refresh := func() []ui.PreflightItem {
 			fresh, freshChecks := buildMagicPreflight(f, holders)
 			checks = freshChecks
+			for i := range fresh {
+				if grantedAuto[fresh[i].ID] && fresh[i].State == ui.PreflightUnknown {
+					fresh[i].State = ui.PreflightOK
+					fresh[i].Fixable = false
+					fresh[i].How = i18n.T("preflight.how_ok_open")
+				}
+			}
 			return fresh
 		}
 		info := ui.PreflightInfo{
 			Version: version,
 			Flags:   ultraFlags(f),
 			Fix: func(it ui.PreflightItem) (string, []ui.PreflightItem, error) {
-				note, err := fixMagicPreflightItem(it, checks, askedAuto)
+				note, err := fixMagicPreflightItem(it, checks, askedAuto, grantedAuto)
 				fresh := refresh()
 				return note, fresh, err
 			},
 			FixAll: func() (string, []ui.PreflightItem, string, error) {
-				return fixAllMagicPreflight(f, checks, askedAuto, refresh)
+				return fixAllMagicPreflight(f, checks, askedAuto, grantedAuto, refresh)
 			},
 			Open: func(it ui.PreflightItem) (string, error) {
 				return openMagicPreflightItem(it, checks, f)
 			},
 			Reset: func(it ui.PreflightItem) (string, []ui.PreflightItem, error) {
-				note, err := resetMagicPreflightItem(it, checks, askedAuto)
+				note, err := resetMagicPreflightItem(it, checks, askedAuto, grantedAuto)
 				fresh := refresh()
 				return note, fresh, err
 			},
@@ -381,7 +389,7 @@ func openAccessPaneAndReveal(c macos.AccessCheck) (string, error) {
 
 // fixMagicPreflightItem performs the macOS grant action for one item inside
 // the preflight TUI (triggering Automation or opening System Settings + Finder).
-func fixMagicPreflightItem(it ui.PreflightItem, checks []macos.AccessCheck, askedAuto map[string]bool) (string, error) {
+func fixMagicPreflightItem(it ui.PreflightItem, checks []macos.AccessCheck, askedAuto, grantedAuto map[string]bool) (string, error) {
 	c, ok := findAccessCheck(it.ID, checks)
 	if !ok {
 		return "", nil
@@ -394,9 +402,15 @@ func fixMagicPreflightItem(it ui.PreflightItem, checks []macos.AccessCheck, aske
 		}
 		if granted {
 			delete(askedAuto, c.ID())
+			if grantedAuto != nil {
+				grantedAuto[c.ID()] = true
+			}
 			return i18n.T("access.now_granted", c.Name(), c.Holder.Name), nil
 		}
 		askedAuto[c.ID()] = true
+		if grantedAuto != nil {
+			delete(grantedAuto, c.ID())
+		}
 		return i18n.T("access.automation_refused", c.Holder.Name), nil
 	}
 	return openAccessPaneAndReveal(c)
@@ -409,7 +423,7 @@ func fixMagicPreflightItem(it ui.PreflightItem, checks []macos.AccessCheck, aske
 func fixAllMagicPreflight(
 	f runFlags,
 	checks []macos.AccessCheck,
-	askedAuto map[string]bool,
+	askedAuto, grantedAuto map[string]bool,
 	refresh func() []ui.PreflightItem,
 ) (string, []ui.PreflightItem, string, error) {
 	var notes []string
@@ -418,7 +432,10 @@ func fixAllMagicPreflight(
 		if !c.Required || !c.Holder.Current || c.State == macos.AccessGranted || c.Service != "AppleEvents" {
 			continue
 		}
-		note, err := fixMagicPreflightItem(ui.PreflightItem{ID: c.ID()}, checks, askedAuto)
+		if grantedAuto != nil && grantedAuto[c.ID()] {
+			continue
+		}
+		note, err := fixMagicPreflightItem(ui.PreflightItem{ID: c.ID()}, checks, askedAuto, grantedAuto)
 		if err != nil {
 			return "", refresh(), c.ID(), err
 		}
@@ -474,7 +491,7 @@ func openMagicPreflightItem(it ui.PreflightItem, checks []macos.AccessCheck, f r
 
 // resetMagicPreflightItem handles 'x': runs tccutil reset <Service> <bundle>
 // so macOS forgets a previous decision and can prompt or be re-granted cleanly.
-func resetMagicPreflightItem(it ui.PreflightItem, checks []macos.AccessCheck, askedAuto map[string]bool) (string, error) {
+func resetMagicPreflightItem(it ui.PreflightItem, checks []macos.AccessCheck, askedAuto, grantedAuto map[string]bool) (string, error) {
 	c, ok := findAccessCheck(it.ID, checks)
 	if !ok || c.Holder.Client == "" || c.Holder.IsPath {
 		return "", nil
@@ -483,6 +500,9 @@ func resetMagicPreflightItem(it ui.PreflightItem, checks []macos.AccessCheck, as
 		return "", err
 	}
 	delete(askedAuto, c.ID())
+	if grantedAuto != nil {
+		delete(grantedAuto, c.ID())
+	}
 	return i18n.T("preflight.reset_done", c.Name(), c.Holder.Name), nil
 }
 
