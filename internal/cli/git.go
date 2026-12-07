@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/spf13/cobra"
 
@@ -134,9 +137,9 @@ type repoError struct {
 	Error string `json:"error"`
 }
 
-// scanRepos checks every repository under the default roots, saying which
-// one it is on in progress (on a terminal). Ctrl-C stops it and keeps what
-// was checked.
+// scanRepos checks every repository under the default roots concurrently with
+// a bounded worker pool, preserving deterministic order and reporting progress
+// on a terminal. Ctrl-C stops it and keeps what was checked.
 func scanRepos(ctx context.Context, progressTo io.Writer) repoScan {
 	p := newProgress(progressTo)
 	roots := gitops.DefaultRoots()
@@ -144,24 +147,63 @@ func scanRepos(ctx context.Context, progressTo io.Writer) repoScan {
 	p.Force(i18n.T("git.finding"))
 	repos := gitops.FindRepos(roots)
 	scan.Total = len(repos)
-	for i, repo := range repos {
-		if ctx.Err() != nil {
-			scan.Interrupted = true
-			break
-		}
-		p.Force(fmt.Sprintf("[%d/%d] %s…", i+1, len(repos), tildePath(repo)))
-		st, err := gitops.CheckRepo(ctx, repo)
-		if err != nil {
-			if ctx.Err() != nil {
-				scan.Interrupted = true
-				break
+	if len(repos) == 0 {
+		p.Clear()
+		return scan
+	}
+
+	type result struct {
+		st  *gitops.RepoStatus
+		err error
+	}
+	results := make([]result, len(repos))
+	workers := min(max(runtime.NumCPU(), 2), 6, len(repos))
+	jobs := make(chan int, len(repos))
+	for i := range repos {
+		jobs <- i
+	}
+	close(jobs)
+
+	var done atomic.Int64
+	var pmu sync.Mutex
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for idx := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				repo := repos[idx]
+				st, err := gitops.CheckRepo(ctx, repo)
+				results[idx] = result{st: st, err: err}
+				n := done.Add(1)
+				pmu.Lock()
+				p.Force(fmt.Sprintf("[%d/%d] %s…", n, len(repos), tildePath(repo)))
+				pmu.Unlock()
 			}
-			scan.Unchecked = append(scan.Unchecked, repoError{Path: repo, Error: err.Error()})
+		}()
+	}
+	wg.Wait()
+	p.Clear()
+
+	if ctx.Err() != nil {
+		scan.Interrupted = true
+	}
+	for i, res := range results {
+		if res.st == nil && res.err == nil {
 			continue
 		}
-		scan.Repos = append(scan.Repos, st)
+		if res.err != nil {
+			if ctx.Err() != nil && errors.Is(res.err, context.Canceled) {
+				continue
+			}
+			scan.Unchecked = append(scan.Unchecked, repoError{Path: repos[i], Error: res.err.Error()})
+			continue
+		}
+		scan.Repos = append(scan.Repos, res.st)
 	}
-	p.Clear()
 	return scan
 }
 

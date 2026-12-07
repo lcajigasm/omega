@@ -267,3 +267,140 @@ func TestDockerSizes(t *testing.T) {
 		}
 	}
 }
+
+func TestStaleWorktreeWithDeletedRemoteBranchAndDSStoreIsSafe(t *testing.T) {
+	fakeEnv(t)
+	// Look from 20 days later so the worktree is stale (> 14d).
+	later := time.Now().Add(20 * 24 * time.Hour)
+	clock = func() time.Time { return later }
+
+	main, run := repo(t)
+	wt := filepath.Join(filepath.Dir(main), ".claude", "worktrees", "squash-pr")
+	run(main, "worktree", "add", "-q", "-b", "squash-pr", wt)
+	os.WriteFile(filepath.Join(wt, "feat.txt"), []byte("feat\n"), 0o644)
+	run(wt, "add", "feat.txt")
+	run(wt, "commit", "-q", "-m", "feat")
+	run(wt, "push", "-q", "-u", "origin", "squash-pr")
+	// Simulate GitHub deleting the remote branch after squash-merge.
+	run(main, "push", "-q", "origin", "--delete", "squash-pr")
+	// Leave a .DS_Store untracked inside the worktree.
+	os.WriteFile(filepath.Join(wt, ".DS_Store"), []byte("junk"), 0o644)
+
+	f := finding(t, scan(t, main), wt)
+	if f.Verdict != Safe {
+		t.Fatalf("expected Safe for stale worktree with deleted remote branch and only .DS_Store, got %+v", f)
+	}
+}
+
+func TestScanDockerAgeAwareContainersAndBuildCache(t *testing.T) {
+	fakeEnv(t)
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	oldCmd := command
+	t.Cleanup(func() { command = oldCmd })
+
+	var prunedArgs []string
+	command = func(_ context.Context, _ string, name string, args ...string) (string, error) {
+		if name != "docker" {
+			return "", nil
+		}
+		key := strings.Join(args[:min(2, len(args))], " ")
+		switch key {
+		case "info --format":
+			return "27.0.0\n", nil
+		case "ps -a":
+			return "c-recent\nc-old-tiny\nc-old-big\nc-dead\n", nil
+		case "container inspect":
+			return strings.Join([]string{
+				"c-recent\timg1\texited\t/recent\t" + now.Add(-2*time.Hour).Format(time.RFC3339Nano) + "\t0\tnginx:latest\t" + now.Add(-3*time.Hour).Format(time.RFC3339Nano),
+				"c-old-tiny\timg1\texited\t/old-tiny\t" + now.Add(-20*24*time.Hour).Format(time.RFC3339Nano) + "\t4096\tnginx:latest\t" + now.Add(-21*24*time.Hour).Format(time.RFC3339Nano),
+				"c-old-big\timg1\texited\t/old-big\t" + now.Add(-20*24*time.Hour).Format(time.RFC3339Nano) + "\t52428800\tpostgres:16\t" + now.Add(-21*24*time.Hour).Format(time.RFC3339Nano),
+				"c-dead\timg1\tdead\t/dead-one\t" + now.Add(-1*time.Hour).Format(time.RFC3339Nano) + "\t1024\talpine:3\t" + now.Add(-2*time.Hour).Format(time.RFC3339Nano),
+			}, "\n"), nil
+		case "image ls":
+			return "img1\n", nil
+		case "image inspect":
+			return "img1\t1000\t1\tnginx:latest\t" + now.Add(-30*24*time.Hour).Format(time.RFC3339Nano) + "\n", nil
+		case "volume ls":
+			return "", nil
+		case "system df":
+			return `{"Volumes":[],"BuildCache":[{"Size":"1.5GB","InUse":false},{"Size":"200MB","InUse":true}]}` + "\n", nil
+		case "builder prune":
+			prunedArgs = args
+			return "Total: 1.5GB\n", nil
+		}
+		return "", nil
+	}
+
+	findings, err := scanDocker(context.Background(), now)
+	if err != nil {
+		t.Fatalf("scanDocker: %v", err)
+	}
+	byRef := map[string]Finding{}
+	for _, f := range findings {
+		byRef[f.Ref] = f
+	}
+	if byRef["c-recent"].Verdict != Review {
+		t.Errorf("recently stopped container should be Review, got %+v", byRef["c-recent"])
+	}
+	if byRef["c-old-tiny"].Verdict != Safe {
+		t.Errorf("old container with tiny writable layer should be Safe, got %+v", byRef["c-old-tiny"])
+	}
+	if byRef["c-old-big"].Verdict != Review {
+		t.Errorf("old container with 50 MB writable layer should be Review, got %+v", byRef["c-old-big"])
+	}
+	if byRef["c-dead"].Verdict != Safe {
+		t.Errorf("dead container should be Safe, got %+v", byRef["c-dead"])
+	}
+	bc, ok := byRef["until=168h"]
+	if !ok || bc.Kind != KindDockerBuildCache || bc.Verdict != Safe || bc.Size != 1_500_000_000 {
+		t.Fatalf("expected Safe BuildCache finding of 1.5GB, got %+v", bc)
+	}
+	res, err := Apply(context.Background(), bc)
+	if err != nil || res.Freed != bc.Size || len(prunedArgs) == 0 {
+		t.Fatalf("Apply BuildCache failed: res=%+v err=%v args=%v", res, err, prunedArgs)
+	}
+}
+
+func TestScanAndApplyStaleTempFiles(t *testing.T) {
+	fakeEnv(t)
+	now := clock()
+	tmp := t.TempDir()
+	oldDirs, oldHome := tempDirs, tempHome
+	tempDirs = func() []string { return []string{tmp} }
+	tempHome = func() string { return t.TempDir() }
+	t.Cleanup(func() { tempDirs, tempHome = oldDirs, oldHome })
+
+	staleTime := now.Add(-10 * 24 * time.Hour)
+	freshTime := now.Add(-1 * time.Hour)
+	big := make([]byte, 2<<20) // 2 MB
+
+	staleFile := filepath.Join(tmp, "old-dump.tmp")
+	freshFile := filepath.Join(tmp, "active-dump.tmp")
+	protectedFile := filepath.Join(tmp, "omega-active.tmp")
+	os.WriteFile(staleFile, big, 0o600)
+	os.WriteFile(freshFile, big, 0o600)
+	os.WriteFile(protectedFile, big, 0o600)
+	os.Chtimes(staleFile, staleTime, staleTime)
+	os.Chtimes(freshFile, freshTime, freshTime)
+	os.Chtimes(protectedFile, staleTime, staleTime)
+
+	r := Scan(context.Background(), Options{TempFiles: true, Now: now})
+	f := finding(t, r, tmp)
+	if f.Kind != KindTempFiles || f.Verdict != Safe || f.Size != int64(len(big)) {
+		t.Fatalf("unexpected temp finding: %+v", f)
+	}
+
+	res, err := Apply(context.Background(), f)
+	if err != nil || res.Freed != int64(len(big)) {
+		t.Fatalf("Apply temp files: res=%+v err=%v", res, err)
+	}
+	if _, err := os.Stat(staleFile); !os.IsNotExist(err) {
+		t.Errorf("stale temp file should have been removed")
+	}
+	if _, err := os.Stat(freshFile); err != nil {
+		t.Errorf("fresh temp file must stay")
+	}
+	if _, err := os.Stat(protectedFile); err != nil {
+		t.Errorf("protected omega-* temp file must stay")
+	}
+}

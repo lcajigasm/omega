@@ -77,6 +77,11 @@ func Verify(ctx context.Context, f Finding) (Finding, error) {
 				}
 			}
 		}
+	case KindTempFiles:
+		entries := collectTempEntries(f.Path, f.Ref, clock())
+		if len(entries) == 0 {
+			return f, fmt.Errorf("%w: no stale temporary files remain", ErrChanged)
+		}
 	}
 	return f, nil
 }
@@ -103,11 +108,18 @@ func Apply(ctx context.Context, f Finding) (Result, error) {
 			}
 			res.Rescued = dir
 		}
-		before := sizeOf(f.Path)
+		before := fresh.Size
+		if before <= 0 {
+			before = sizeOf(f.Path)
+		}
 		if _, err := command(ctx, f.Repo, "git", "worktree", "remove", "--force", f.Path); err != nil {
 			return res, err
 		}
-		res.Freed = before - sizeOf(f.Path)
+		if _, err := os.Stat(f.Path); os.IsNotExist(err) {
+			res.Freed = before
+		} else {
+			res.Freed = max(0, before-sizeOf(f.Path))
+		}
 		if f.Ref != "" && !strings.HasPrefix(f.Ref, "detached") {
 			res.Note = "branch " + f.Ref + " is still in " + filepath.Base(f.Repo)
 		}
@@ -148,6 +160,29 @@ func Apply(ctx context.Context, f Finding) (Result, error) {
 			return res, err
 		}
 		res.Freed = f.Size
+	case KindDockerBuildCache:
+		filter := f.Ref
+		if filter == "" {
+			filter = "until=168h"
+		}
+		if _, err := command(ctx, "", "docker", "builder", "prune", "-f", "--filter", filter); err != nil {
+			return res, err
+		}
+		res.Freed = f.Size
+		res.Note = "pruned stale build cache (" + filter + ")"
+	case KindTempFiles:
+		var failed []string
+		for _, e := range collectTempEntries(f.Path, f.Ref, clock()) {
+			if _, err := trash(e.path); err != nil {
+				failed = append(failed, e.name+": "+err.Error())
+				continue
+			}
+			res.Freed += e.size
+		}
+		res.Note = "moved to the Trash"
+		if len(failed) > 0 {
+			return res, fmt.Errorf("not moved: %s", strings.Join(failed, "; "))
+		}
 	default:
 		return res, fmt.Errorf("omega does not know how to remove a %s", f.Kind)
 	}

@@ -78,6 +78,15 @@ func Inspect(ctx context.Context, f Finding) string {
 		out, err := command(ctx, "", "docker", "volume", "inspect", "--format",
 			"driver: {{.Driver}}\ncreated: {{.CreatedAt}}\nlabels: {{json .Labels}}", f.Ref)
 		section("volume", out, err)
+	case KindDockerBuildCache:
+		out, err := command(ctx, "", "docker", "system", "df")
+		section("docker disk usage", out, err)
+	case KindTempFiles:
+		var lines []string
+		for _, e := range collectTempEntries(f.Path, f.Ref, clock()) {
+			lines = append(lines, fmt.Sprintf("%s  %s  %s", e.name, humanBytes(e.size), e.modTime.Format("2006-01-02 15:04")))
+		}
+		section("stale items", strings.Join(lines, "\n"), nil)
 	}
 	return b.String()
 }

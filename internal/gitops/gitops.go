@@ -95,20 +95,56 @@ func DefaultRoots() []string {
 	return existing
 }
 
+// skipRepoSearchDirs are directories that never hold nested user repositories.
+var skipRepoSearchDirs = map[string]bool{
+	"node_modules": true, "vendor": true, ".venv": true, "venv": true,
+	"target": true, "dist": true, "build": true, ".next": true, ".nuxt": true,
+	".turbo": true, "Pods": true, "DerivedData": true, ".gradle": true,
+	"__pycache__": true, ".cache": true, ".pytest_cache": true, ".mypy_cache": true,
+}
+
 // FindRepos walks the root directories up to depth 4 to locate git repositories.
+// Once a directory is recognised as a repository (.git dir present), it does
+// not descend into its working tree (linked worktrees are discovered via
+// `git worktree list` from the main checkout).
 func FindRepos(roots []string) []string {
+	const maxDepth = 4
 	var repos []string
+	seen := map[string]bool{}
 	for _, root := range roots {
-		_ = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-			if err != nil {
+		realRoot, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			realRoot = root
+		}
+		realRoot = filepath.Clean(realRoot)
+		_ = filepath.WalkDir(realRoot, func(path string, d os.DirEntry, err error) error {
+			if err != nil || !d.IsDir() {
 				return nil
 			}
-			if info.IsDir() && info.Name() == ".git" {
-				repos = append(repos, filepath.Dir(path))
-				return filepath.SkipDir
+			if path != realRoot {
+				name := d.Name()
+				if name == ".git" || skipRepoSearchDirs[name] {
+					return filepath.SkipDir
+				}
+				rel, rerr := filepath.Rel(realRoot, path)
+				if rerr == nil && strings.Count(rel, string(filepath.Separator))+1 > maxDepth {
+					return filepath.SkipDir
+				}
 			}
-			// Skip descending too deeply into node_modules, vendor, etc.
-			if info.IsDir() && (info.Name() == "node_modules" || info.Name() == "vendor" || info.Name() == ".venv" || info.Name() == "target") {
+			if fi, serr := os.Stat(filepath.Join(path, ".git")); serr == nil && fi.IsDir() {
+				shown := path
+				if rel, rerr := filepath.Rel(realRoot, path); rerr == nil {
+					if rel == "." {
+						shown = root
+					} else {
+						shown = filepath.Join(root, rel)
+					}
+				}
+				key := filepath.Clean(path)
+				if !seen[key] {
+					seen[key] = true
+					repos = append(repos, shown)
+				}
 				return filepath.SkipDir
 			}
 			return nil
@@ -289,10 +325,11 @@ func mergedBranches(ctx context.Context, repo, def, current string) ([]string, e
 }
 
 // largeFiles lists the files over 50 MB in a repository, four folders deep
-// at most, .git left out. Paths are relative to the repository.
+// at most, .git and dependency/build caches left out. Paths are relative to
+// the repository.
 func largeFiles(repoPath string) []string {
 	var out []string
-	_ = filepath.Walk(repoPath, func(path string, info os.FileInfo, err error) error {
+	_ = filepath.WalkDir(repoPath, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
@@ -300,14 +337,16 @@ func largeFiles(repoPath string) []string {
 		if relErr != nil {
 			return nil
 		}
-		if info.IsDir() {
-			if info.Name() == ".git" || strings.Count(rel, string(filepath.Separator)) >= 3 {
+		if d.IsDir() {
+			if d.Name() == ".git" || skipRepoSearchDirs[d.Name()] || strings.Count(rel, string(filepath.Separator)) >= 3 {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if info.Mode().IsRegular() && info.Size() > 50<<20 {
-			out = append(out, rel)
+		if d.Type().IsRegular() {
+			if info, ierr := d.Info(); ierr == nil && info.Size() > 50<<20 {
+				out = append(out, rel)
+			}
 		}
 		return nil
 	})

@@ -5,14 +5,19 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 // recentWork is how recent a worktree's last commit may be before it is
 // offered only for review: it may still be the one somebody works in.
 const recentWork = 48 * time.Hour
+
+// staleWork is when an idle worktree is highlighted as old/stale.
+const staleWork = 14 * 24 * time.Hour
 
 // worktree is one entry of `git worktree list --porcelain`.
 type worktree struct {
@@ -86,19 +91,62 @@ func scanWorktrees(ctx context.Context, repo string, busy []string, now time.Tim
 	if len(list) <= 1 {
 		return nil, nil
 	}
-	def := defaultBranch(ctx, repo)
 	self := selfDir()
-	srv := askServer(ctx, repo)
-	var found []Finding
+	var active []worktree
 	var prunable []string
+	needsServer := false
 	// The first entry is the main checkout: never offered.
 	for _, wt := range list[1:] {
 		if wt.prunable {
 			prunable = append(prunable, wt.path)
 			continue
 		}
-		found = append(found, inspectWorktree(ctx, repo, def, wt, busy, self, now, srv))
+		active = append(active, wt)
+		if !wt.locked && !within(self, wt.path) && !isBusy(wt.path, busy) {
+			needsServer = true
+		}
 	}
+
+	var found []Finding
+	if len(active) > 0 {
+		def := ""
+		var srv server
+		if needsServer {
+			// Run defaultBranch and askServer (network) concurrently.
+			var wg sync.WaitGroup
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				def = defaultBranch(ctx, repo)
+			}()
+			go func() {
+				defer wg.Done()
+				srv = askServer(ctx, repo)
+			}()
+			wg.Wait()
+		}
+
+		res := make([]Finding, len(active))
+		workers := min(max(runtime.NumCPU(), 2), 4, len(active))
+		jobs := make(chan int, len(active))
+		for i := range active {
+			jobs <- i
+		}
+		close(jobs)
+		var wg sync.WaitGroup
+		for range workers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for idx := range jobs {
+					res[idx] = inspectWorktree(ctx, repo, def, active[idx], busy, self, now, srv)
+				}
+			}()
+		}
+		wg.Wait()
+		found = append(found, res...)
+	}
+
 	if len(prunable) > 0 {
 		found = append(found, Finding{
 			ID: id(KindWorktreeMeta, repo), Category: CatGit, Kind: KindWorktreeMeta,
@@ -108,6 +156,15 @@ func scanWorktrees(ctx context.Context, repo string, busy []string, now time.Tim
 		})
 	}
 	return found, nil
+}
+
+func isBusy(wtPath string, busy []string) bool {
+	for _, d := range busy {
+		if within(d, wtPath) {
+			return true
+		}
+	}
+	return false
 }
 
 func inspectWorktree(ctx context.Context, repo, def string, wt worktree, busy []string, self string, now time.Time, srv server) Finding {
@@ -157,9 +214,16 @@ func inspectWorktree(ctx context.Context, repo, def string, wt worktree, busy []
 	}
 	// The last commit, not the index: git status itself rewrites the index.
 	recent := false
+	stale := false
 	if !f.LastUsed.IsZero() {
-		f.Reasons = append(f.Reasons, "last commit "+ago(now.Sub(f.LastUsed)))
-		recent = now.Sub(f.LastUsed) < recentWork
+		age := now.Sub(f.LastUsed)
+		if age >= staleWork {
+			stale = true
+			f.Reasons = append(f.Reasons, "stale: last commit "+ago(age))
+		} else {
+			f.Reasons = append(f.Reasons, "last commit "+ago(age))
+		}
+		recent = age < recentWork
 	}
 
 	// Where its commits are: a branch keeps them after the worktree goes.
@@ -217,10 +281,17 @@ func inspectWorktree(ctx context.Context, repo, def string, wt worktree, busy []
 	}
 
 	pushed := rs.Remote != "" && rs.OnServer && rs.Unpushed == 0
+	// A stale worktree whose remote branch was deleted on the server (typical
+	// after a squash-merged PR) and that has nothing to rescue is safe to
+	// remove: its local branch and commits still remain in the main repo.
+	goneAndStale := rs.BranchGone && stale && len(f.Rescue) == 0 && wt.branch != ""
 	switch {
 	case len(f.Rescue) > 0:
 		f.Verdict = Review
 		f.Action += "; first " + strings.Join(f.Rescue, "; ") + " under " + RescueRoot()
+	case goneAndStale:
+		f.Verdict = Safe
+		f.Reasons = append(f.Reasons, "remote branch was deleted (likely merged) and worktree is old with no uncommitted changes; the local branch stays in "+filepath.Base(repo))
 	case !pushed:
 		f.Verdict = Review
 		f.Reasons = append(f.Reasons, "not everything is on the remote: removing it loses nothing (the branch stays here), but this is the only copy of those commits")

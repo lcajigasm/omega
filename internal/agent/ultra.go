@@ -300,7 +300,7 @@ func toolDeepScan(ctx context.Context, a *Agent, in map[string]any) (string, err
 		docker = v
 	}
 	roots, repos := deepRoots()
-	r := deepScan(ctx, deepclean.Options{Roots: roots, Repos: repos, Docker: docker})
+	r := deepScan(ctx, deepclean.Options{Roots: roots, Repos: repos, Docker: docker, TempFiles: true})
 	a.mu.Lock()
 	a.deep = &r
 	a.mu.Unlock()

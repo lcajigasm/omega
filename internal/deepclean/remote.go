@@ -160,6 +160,12 @@ func remoteState(ctx context.Context, wt worktree, ch changes, def string, srv s
 		if !onServer && st.Branch != "" {
 			if _, err := command(ctx, wt.path, "git", "rev-parse", "--verify", "--quiet", "refs/remotes/"+srv.remote+"/"+st.Branch); err == nil {
 				st.BranchGone = true
+			} else if wt.branch != "" {
+				// Even after `git fetch --prune`, git config still records the
+				// upstream remote for a branch that was previously pushed.
+				if r, err := command(ctx, wt.path, "git", "config", "--get", "branch."+wt.branch+".remote"); err == nil && strings.TrimSpace(r) == srv.remote {
+					st.BranchGone = true
+				}
 			}
 		}
 		// Merged: the default branch on the server holds the commit.

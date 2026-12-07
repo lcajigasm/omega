@@ -21,6 +21,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -230,20 +231,26 @@ func lastActivity(artifact string, info os.FileInfo) time.Time {
 // track its files, and it is not inside a .git folder.
 func FindArtifacts(roots []string, daysOld int) []ArtifactDir {
 	cutoff := time.Now().AddDate(0, 0, -daysOld)
-	var results []ArtifactDir
+	type candidate struct {
+		path    string
+		shown   string
+		kind    string
+		modTime time.Time
+	}
+	var cands []candidate
 
 	for _, root := range roots {
-		// Walk does not follow a link, and ~/Dev is often one. What is
+		// WalkDir does not follow a link, and ~/Dev is often one. What is
 		// found is still reported under the root as it was given.
 		real, err := filepath.EvalSymlinks(root)
 		if err != nil {
 			real = root
 		}
-		_ = filepath.Walk(real, func(path string, info os.FileInfo, err error) error {
-			if err != nil || !info.IsDir() {
+		_ = filepath.WalkDir(real, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || !d.IsDir() {
 				return nil
 			}
-			name := info.Name()
+			name := d.Name()
 			if name == ".git" {
 				return filepath.SkipDir
 			}
@@ -259,22 +266,56 @@ func FindArtifacts(roots []string, daysOld int) []ArtifactDir {
 			if tracked(path) {
 				return filepath.SkipDir
 			}
+			info, ierr := d.Info()
+			if ierr != nil {
+				return filepath.SkipDir
+			}
 			if active := lastActivity(path, info); active.Before(cutoff) {
 				shown := path
 				if rel, err := filepath.Rel(real, path); err == nil {
 					shown = filepath.Join(root, rel)
 				}
-				results = append(results, ArtifactDir{
-					Path:    shown,
-					Type:    rule.kind + " (" + name + ")",
-					Size:    dirSize(path),
-					ModTime: active,
-					DaysOld: int(time.Since(active).Hours() / 24),
+				cands = append(cands, candidate{
+					path:    path,
+					shown:   shown,
+					kind:    rule.kind + " (" + name + ")",
+					modTime: active,
 				})
 			}
 			return filepath.SkipDir // Do not descend inside artifact directory
 		})
 	}
+
+	if len(cands) == 0 {
+		return nil
+	}
+
+	// Measure matched artifact folders concurrently.
+	results := make([]ArtifactDir, len(cands))
+	workers := min(max(runtime.NumCPU(), 2), 6, len(cands))
+	jobs := make(chan int, len(cands))
+	for i := range cands {
+		jobs <- i
+	}
+	close(jobs)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for idx := range jobs {
+				c := cands[idx]
+				results[idx] = ArtifactDir{
+					Path:    c.shown,
+					Type:    c.kind,
+					Size:    dirSize(c.path),
+					ModTime: c.modTime,
+					DaysOld: int(time.Since(c.modTime).Hours() / 24),
+				}
+			}
+		}()
+	}
+	wg.Wait()
 
 	// Sort largest first
 	sort.Slice(results, func(i, j int) bool {
@@ -365,8 +406,10 @@ func walk(ctx context.Context, dir string, opts ScanOptions, visit func(path str
 	return st, err
 }
 
-// FindDuplicates finds identical files in dir: same size first, then the
-// same SHA-256. Files under opts.MinBytes (1 MB when 0) are left out.
+// FindDuplicates finds identical files in dir: same size first, then same
+// 4 KB prefix hash (to reject distinct large files without reading them in
+// full), then full SHA-256 computed in parallel. Files under opts.MinBytes
+// (1 MB when 0) are left out.
 func FindDuplicates(ctx context.Context, dir string, opts ScanOptions) ([]DuplicateGroup, ScanStats, error) {
 	if opts.MinBytes <= 0 {
 		opts.MinBytes = 1 << 20 // hashing tiny files says little and takes long
@@ -381,28 +424,93 @@ func FindDuplicates(ctx context.Context, dir string, opts ScanOptions) ([]Duplic
 		return nil, st, err
 	}
 
-	var duplicates []DuplicateGroup
-	// Hash only files with duplicate sizes
+	// Stage 1: fast 4 KB prefix hash for size collisions.
+	type fullJob struct {
+		size int64
+		path string
+	}
+	var toFullHash []fullJob
 	for size, files := range bySize {
 		if len(files) < 2 {
 			continue
 		}
-		byHash := make(map[string][]string)
+		byPrefix := make(map[[32]byte][]string)
 		for _, f := range files {
 			if ctx.Err() != nil {
 				st.Interrupted = true
 				break
 			}
-			h, err := hashFile(f)
-			if err == nil {
-				byHash[h] = append(byHash[h], f)
+			if ph, herr := hashFilePrefix(f, 4096); herr == nil {
+				byPrefix[ph] = append(byPrefix[ph], f)
 			}
 		}
-		for h, matching := range byHash {
-			if len(matching) > 1 {
-				sort.Strings(matching)
-				duplicates = append(duplicates, DuplicateGroup{Hash: h, Size: size, Paths: matching})
+		if ctx.Err() != nil {
+			break
+		}
+		for _, matching := range byPrefix {
+			if len(matching) < 2 {
+				continue
 			}
+			for _, f := range matching {
+				toFullHash = append(toFullHash, fullJob{size: size, path: f})
+			}
+		}
+	}
+
+	// Stage 2: parallel full SHA-256 for prefix collisions.
+	type fullRes struct {
+		size int64
+		path string
+		hash string
+		ok   bool
+	}
+	res := make([]fullRes, len(toFullHash))
+	if len(toFullHash) > 0 && ctx.Err() == nil {
+		workers := min(max(runtime.NumCPU(), 2), 6, len(toFullHash))
+		jobs := make(chan int, len(toFullHash))
+		for i := range toFullHash {
+			jobs <- i
+		}
+		close(jobs)
+		var wg sync.WaitGroup
+		for range workers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for idx := range jobs {
+					if ctx.Err() != nil {
+						return
+					}
+					j := toFullHash[idx]
+					if h, herr := hashFile(j.path); herr == nil {
+						res[idx] = fullRes{size: j.size, path: j.path, hash: h, ok: true}
+					}
+				}
+			}()
+		}
+		wg.Wait()
+		if ctx.Err() != nil {
+			st.Interrupted = true
+		}
+	}
+
+	type groupKey struct {
+		size int64
+		hash string
+	}
+	byGroup := make(map[groupKey][]string)
+	for _, r := range res {
+		if r.ok {
+			k := groupKey{size: r.size, hash: r.hash}
+			byGroup[k] = append(byGroup[k], r.path)
+		}
+	}
+
+	var duplicates []DuplicateGroup
+	for k, matching := range byGroup {
+		if len(matching) > 1 {
+			sort.Strings(matching)
+			duplicates = append(duplicates, DuplicateGroup{Hash: k.hash, Size: k.size, Paths: matching})
 		}
 	}
 
@@ -415,6 +523,22 @@ func FindDuplicates(ctx context.Context, dir string, opts ScanOptions) ([]Duplic
 		return duplicates[i].Paths[0] < duplicates[j].Paths[0]
 	})
 	return duplicates, st, nil
+}
+
+func hashFilePrefix(path string, n int64) ([32]byte, error) {
+	var zero [32]byte
+	f, err := os.Open(path)
+	if err != nil {
+		return zero, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.CopyN(h, f, n); err != nil && !errors.Is(err, io.EOF) {
+		return zero, err
+	}
+	var sum [32]byte
+	h.Sum(sum[:0])
+	return sum, nil
 }
 
 func hashFile(path string) (string, error) {

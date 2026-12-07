@@ -22,8 +22,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lcajigasm/omega/internal/runner"
@@ -36,18 +38,21 @@ const (
 	CatAgents Category = "ai-agents"
 	CatGit    Category = "git"
 	CatDocker Category = "docker"
+	CatTemp   Category = "temp"
 )
 
 // Kind is what a finding is, which says how Apply removes it.
 type Kind string
 
 const (
-	KindWorktree        Kind = "worktree"         // a linked git worktree
-	KindWorktreeMeta    Kind = "worktree-prune"   // git's record of a worktree whose folder is gone
-	KindAgentScratch    Kind = "agent-scratch"    // loose files an agent's run wrote in a project folder
-	KindDockerImage     Kind = "docker-image"     // an image no container uses
-	KindDockerContainer Kind = "docker-container" // a stopped container
-	KindDockerVolume    Kind = "docker-volume"    // a volume no container uses
+	KindWorktree         Kind = "worktree"           // a linked git worktree
+	KindWorktreeMeta     Kind = "worktree-prune"     // git's record of a worktree whose folder is gone
+	KindAgentScratch     Kind = "agent-scratch"      // loose files an agent's run wrote in a project folder
+	KindDockerImage      Kind = "docker-image"       // an image no container uses
+	KindDockerContainer  Kind = "docker-container"   // a stopped container
+	KindDockerVolume     Kind = "docker-volume"      // a volume no container uses
+	KindDockerBuildCache Kind = "docker-build-cache" // stale Docker BuildKit build cache
+	KindTempFiles        Kind = "temp-files"         // stale temporary files, crash logs, old installers
 )
 
 // Verdict is how sure omega is that nothing is lost.
@@ -132,6 +137,9 @@ type Options struct {
 	Repos []string
 	// Docker turns on the Docker part (it is slow when the daemon is cold).
 	Docker bool
+	// TempFiles turns on scanning stale temporary files, crash reports and old
+	// installer archives.
+	TempFiles bool
 	// Now is the time ages are measured from.
 	Now time.Time
 }
@@ -174,37 +182,100 @@ var (
 )
 
 // Scan looks for everything omega ultra offers to remove. It never
-// changes anything.
+// changes anything. Independent scanners (repos, scratch, Docker, temp files)
+// run concurrently with bounded worker pools to minimise wall-clock latency.
 func Scan(ctx context.Context, opts Options) Report {
 	if opts.Now.IsZero() {
 		opts.Now = time.Now()
 	}
 	var r Report
-	busy := busyDirs(ctx)
-	for _, repo := range opts.Repos {
-		if ctx.Err() != nil {
-			break
+	var mu sync.Mutex
+	addFindings := func(fs []Finding) {
+		if len(fs) == 0 {
+			return
 		}
-		fs, err := scanWorktrees(ctx, repo, busy, opts.Now)
-		if err != nil {
-			r.Errors = append(r.Errors, err.Error())
-		}
+		mu.Lock()
 		r.Findings = append(r.Findings, fs...)
+		mu.Unlock()
 	}
-	r.Findings = append(r.Findings, scanScratch(opts.Roots, opts.Repos, opts.Now)...)
+	addErr := func(err error) {
+		if err == nil {
+			return
+		}
+		mu.Lock()
+		r.Errors = append(r.Errors, err.Error())
+		mu.Unlock()
+	}
+
+	var topWG sync.WaitGroup
+
+	// Scratch files under project roots (no dependency on busyDirs).
+	topWG.Add(1)
+	go func() {
+		defer topWG.Done()
+		if ctx.Err() == nil {
+			addFindings(scanScratch(opts.Roots, opts.Repos, opts.Now))
+		}
+	}()
+
+	// Docker objects (independent of git repos).
 	if opts.Docker && has("docker") && ctx.Err() == nil {
-		fs, err := scanDocker(ctx, opts.Now)
-		if err != nil {
-			r.Errors = append(r.Errors, err.Error())
-		}
-		r.Findings = append(r.Findings, fs...)
+		topWG.Add(1)
+		go func() {
+			defer topWG.Done()
+			fs, err := scanDocker(ctx, opts.Now)
+			addErr(err)
+			addFindings(fs)
+		}()
 	}
+
+	// Stale temporary files, crash logs, old installers (independent).
+	if opts.TempFiles && ctx.Err() == nil {
+		topWG.Add(1)
+		go func() {
+			defer topWG.Done()
+			addFindings(scanTempFiles(ctx, opts.Now))
+		}()
+	}
+
+	// Git worktrees across repos (needs busyDirs once, then runs a worker pool).
+	if len(opts.Repos) > 0 && ctx.Err() == nil {
+		busy := busyDirs(ctx)
+		workers := min(max(runtime.NumCPU(), 2), 6, len(opts.Repos))
+		jobs := make(chan string, len(opts.Repos))
+		for _, repo := range opts.Repos {
+			jobs <- repo
+		}
+		close(jobs)
+		var repoWG sync.WaitGroup
+		for range workers {
+			repoWG.Add(1)
+			go func() {
+				defer repoWG.Done()
+				for repo := range jobs {
+					if ctx.Err() != nil {
+						return
+					}
+					fs, err := scanWorktrees(ctx, repo, busy, opts.Now)
+					addErr(err)
+					addFindings(fs)
+				}
+			}()
+		}
+		repoWG.Wait()
+	}
+
+	topWG.Wait()
+
 	sort.SliceStable(r.Findings, func(i, j int) bool {
 		a, b := r.Findings[i], r.Findings[j]
 		if a.Category != b.Category {
 			return a.Category < b.Category
 		}
-		return a.Size > b.Size
+		if a.Size != b.Size {
+			return a.Size > b.Size
+		}
+		return a.ID < b.ID
 	})
 	return r
 }
@@ -221,10 +292,12 @@ func id(kind Kind, key string) string {
 // transcripts piped to a file. Found untracked in a worktree, they are not
 // the user's work.
 var agentScratch = regexp.MustCompile(`(?i)^(` +
-	`\.(claude|codex|cursor|gemini)-run[\w.-]*\.json|\.(claude|codex|cursor|gemini)-[\w.-]*\.(txt|log|diff)|` +
+	`\.(claude|codex|cursor|gemini|windsurf|antigravity|copilot)-run[\w.-]*\.json|` +
+	`\.(claude|codex|cursor|gemini|windsurf|antigravity|copilot)-[\w.-]*\.(txt|log|diff)|` +
 	`plan\.md|\.plan\.md|\.?(pr|issue)-body[\w.-]*\.md|\.pr-title[\w.-]*\.txt|\.commit-msg[\w.-]*(\.txt)?|` +
 	`\.?review\d*(\.[\w-]+)?\.(diff|md)|\.spec-[\w.-]*\.md|\.task-[\w.-]*\.md|` +
-	`[\w.-]*\.codex\d*\.txt|[\w.-]*\.claude\d*\.txt|\.aider\.(chat|input)\.history\.md|\.aider\.tags\.cache\.v\d+/?` +
+	`[\w.-]*\.codex\d*\.txt|[\w.-]*\.claude\d*\.txt|\.aider\.(chat|input)\.history\.md|\.aider\.tags\.cache\.v\d+/?|` +
+	`\.DS_Store|Thumbs\.db` +
 	`)$`)
 
 // IsAgentScratch reports whether a file name is one an agent's run leaves.
@@ -243,6 +316,10 @@ func owner(path string, scratch []string) string {
 		return "Codex"
 	case strings.Contains(p, "/.cursor/") || strings.Contains(p, "/cursor-worktrees/"):
 		return "Cursor"
+	case strings.Contains(p, "/.windsurf/") || strings.Contains(p, "/windsurf-worktrees/"):
+		return "Windsurf"
+	case strings.Contains(p, "/.antigravity/") || strings.Contains(p, "/antigravity-worktrees/"):
+		return "Antigravity"
 	}
 	for _, s := range scratch {
 		l := strings.ToLower(s)
@@ -253,6 +330,12 @@ func owner(path string, scratch []string) string {
 			return "Codex"
 		case strings.Contains(l, "cursor"):
 			return "Cursor"
+		case strings.Contains(l, "windsurf"):
+			return "Windsurf"
+		case strings.Contains(l, "antigravity"):
+			return "Antigravity"
+		case strings.Contains(l, "aider"):
+			return "Aider"
 		}
 	}
 	return ""
