@@ -91,6 +91,110 @@ func TestPreflightFixRecheckAndLaunch(t *testing.T) {
 	}
 }
 
+func TestPreflightInteractiveSecretOpenResetFixAllAndPoll(t *testing.T) {
+	stableLook(t)
+	i18n.Init("en")
+	items := []PreflightItem{
+		{
+			ID: "fda@term", Group: "Terminal", Name: "Full Disk Access",
+			State: PreflightMissing, Required: true, Fixable: true, CanOpen: true, CanReset: true,
+			Holder: "Terminal", Path: "/System/Applications/Utilities/Terminal.app",
+			Why: "Reads Mail and Safari caches.", How: "Open System Settings.",
+		},
+		{
+			ID: "sys:provider", Group: "System and setup", Name: "AI provider (Anthropic)",
+			State: PreflightMissing, Required: true, Fixable: true, CanOpen: true, PromptSecret: true,
+			SecretHint: "Anthropic API key", Why: "Runs audit.", How: "Paste key.",
+		},
+		{
+			ID: "sys:sudo", Group: "System and setup", Name: "Administrator (sudo)",
+			State: PreflightOK, Required: false,
+		},
+	}
+
+	var openedID, resetID, savedSecret string
+	fixAllCalled := false
+	info := PreflightInfo{
+		Open: func(it PreflightItem) (string, error) {
+			openedID = it.ID
+			return "Opened Settings.", nil
+		},
+		Reset: func(it PreflightItem) (string, []PreflightItem, error) {
+			resetID = it.ID
+			return "Reset done.", items, nil
+		},
+		SaveSecret: func(it PreflightItem, secret string) (string, []PreflightItem, error) {
+			savedSecret = secret
+			items[1].State = PreflightOK
+			items[1].Fixable = false
+			items[1].PromptSecret = false
+			return "Key saved.", items, nil
+		},
+		FixAll: func() (string, []PreflightItem, string, error) {
+			fixAllCalled = true
+			return "Opened Full Disk Access.", items, "fda@term", nil
+		},
+		Recheck: func() []PreflightItem { return items },
+	}
+	m := newPreflightModel(info, items)
+	m.width, m.height = 110, 26
+
+	// Pressing Enter on non-fixable sudo item while required items are missing
+	// must NOT launch the suite; it should jump to an unready required item.
+	m.cursor = 2
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.proceed || m.done {
+		t.Fatal("enter on non-fixable item must not launch suite when required permissions are missing")
+	}
+	if m.cursor == 2 {
+		t.Fatal("expected cursor to jump to an unready required item")
+	}
+
+	// Open ('o') and Reset ('x') on Full Disk Access.
+	m.cursor = 0
+	m.Update(runeKey('o'))
+	if openedID != "fda@term" {
+		t.Fatalf("expected Open on fda@term, got %q", openedID)
+	}
+	m.Update(runeKey('x'))
+	if resetID != "fda@term" {
+		t.Fatalf("expected Reset on fda@term, got %q", resetID)
+	}
+
+	// FixAll ('a').
+	m.Update(runeKey('a'))
+	if !fixAllCalled {
+		t.Fatal("expected FixAll to be called on 'a'")
+	}
+
+	// Inline secret input on AI provider.
+	m.cursor = 1
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if !m.entering {
+		t.Fatal("expected inline secret entry mode")
+	}
+	if view := stripANSI(m.View()); !strings.Contains(view, "Anthropic API key") {
+		t.Fatalf("expected secret prompt in view:\n%s", view)
+	}
+	for _, r := range "sk-ant-123" {
+		m.Update(runeKey(r))
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.entering || savedSecret != "sk-ant-123" {
+		t.Fatalf("expected secret saved, entering=%v secret=%q", m.entering, savedSecret)
+	}
+	if items[1].State != PreflightOK {
+		t.Fatal("expected provider to be OK after saving key")
+	}
+
+	// Live poll updates state automatically when FDA is granted externally.
+	items[0].State = PreflightOK
+	m.Update(preflightPollResultMsg{items: items})
+	if !m.allReady() {
+		t.Fatal("expected allReady after live poll detected FDA grant")
+	}
+}
+
 func TestPlanReviewFilterMagicBadgeAndCollapseEnter(t *testing.T) {
 	stableLook(t)
 	i18n.Init("en")

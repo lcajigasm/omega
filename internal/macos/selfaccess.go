@@ -224,9 +224,16 @@ func lookup(rows []Permission, service, target string, h Holder, extraClient str
 // It only reads: the privacy databases where it can, and for the process
 // running it, the file only Full Disk Access opens.
 func CheckAccess() []AccessCheck {
+	return CheckAccessFor(Holders())
+}
+
+// CheckAccessFor checks every permission omega depends on for an already-known
+// set of holders. Reusing holders avoids re-running Spotlight (mdfind) on
+// periodic live polls while staying completely read-only.
+func CheckAccessFor(holders []Holder) []AccessCheck {
 	rows, userOK, systemOK := tccRows()
 	var out []AccessCheck
-	for _, h := range Holders() {
+	for _, h := range holders {
 		out = append(out, checkHolder(h, rows, userOK, systemOK)...)
 	}
 	return out
@@ -335,7 +342,7 @@ func RevealInFinder(path string) error {
 // the user already said no, macOS does not ask again until reset is true:
 // then the earlier answers of this app about Automation are forgotten first.
 func AskAutomation(bundle string, reset bool) (bool, error) {
-	if reset {
+	if reset && bundle != "" {
 		if err := ForgetAnswer("AppleEvents", bundle); err != nil {
 			return false, err
 		}

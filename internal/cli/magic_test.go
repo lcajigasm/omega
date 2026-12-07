@@ -24,8 +24,15 @@ func setupMagicSeams(t *testing.T, checks []macos.AccessCheck) {
 
 	oldOS := goos
 	oldChecks := macAccessChecks
+	oldRecheckAll := macAccessRecheckAll
+	oldOpen := macAccessOpen
+	oldReveal := macAccessReveal
+	oldAsk := macAccessAsk
+	oldReset := macAccessReset
+	oldOpenURL := magicOpenURL
 	oldSudo := sudoPasswordless
 	oldKey := getKey
+	oldSaveKey := saveKey
 	oldTTY := magicTTY
 	oldScreen := planScreen
 	oldPilot := runPilot
@@ -36,8 +43,15 @@ func setupMagicSeams(t *testing.T, checks []macos.AccessCheck) {
 	t.Cleanup(func() {
 		goos = oldOS
 		macAccessChecks = oldChecks
+		macAccessRecheckAll = oldRecheckAll
+		macAccessOpen = oldOpen
+		macAccessReveal = oldReveal
+		macAccessAsk = oldAsk
+		macAccessReset = oldReset
+		magicOpenURL = oldOpenURL
 		sudoPasswordless = oldSudo
 		getKey = oldKey
+		saveKey = oldSaveKey
 		magicTTY = oldTTY
 		planScreen = oldScreen
 		runPilot = oldPilot
@@ -49,6 +63,7 @@ func setupMagicSeams(t *testing.T, checks []macos.AccessCheck) {
 
 	goos = "darwin"
 	macAccessChecks = func() []macos.AccessCheck { return append([]macos.AccessCheck(nil), checks...) }
+	macAccessRecheckAll = func([]macos.Holder) []macos.AccessCheck { return macAccessChecks() }
 	sudoPasswordless = func() bool { return true }
 	getKey = func(string) (string, secrets.Source, error) { return "sk-ant-test", secrets.FromEnv, nil }
 	magicTTY = func() bool { return true }
@@ -207,5 +222,142 @@ func TestMagicDemoCheckSucceeds(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "Full Disk Access") {
 		t.Fatalf("demo check missing permissions:\n%s", buf.String())
+	}
+}
+
+func TestMagicPreflightCallbacksChangePermissionsAndSaveKey(t *testing.T) {
+	checks := allGrantedMacChecks()
+	checks[0].State = macos.AccessMissing // Full Disk Access
+	checks[1].State = macos.AccessUnknown // Automation (unreadable without FDA)
+	checks[2].State = macos.AccessUnknown // App Management (unreadable without FDA)
+	setupMagicSeams(t, checks)
+
+	storedKey := ""
+	getKey = func(string) (string, secrets.Source, error) {
+		if storedKey == "" {
+			return "", "", errors.New("missing")
+		}
+		return storedKey, secrets.FromKeychain, nil
+	}
+	saveKey = func(prov, key string) (secrets.Source, error) {
+		storedKey = key
+		return secrets.FromKeychain, nil
+	}
+
+	var openedPanes []string
+	var revealedPaths []string
+	var askResets []bool
+	var resetServices []string
+	var openedURL string
+	macAccessOpen = func(service string) error {
+		openedPanes = append(openedPanes, service)
+		return nil
+	}
+	macAccessReveal = func(path string) error {
+		revealedPaths = append(revealedPaths, path)
+		return nil
+	}
+	macAccessAsk = func(bundle string, reset bool) (bool, error) {
+		askResets = append(askResets, reset)
+		if !reset {
+			return false, nil // simulate previously refused when TCC.db couldn't be read
+		}
+		checks[1].State = macos.AccessGranted
+		return true, nil
+	}
+	macAccessReset = func(service, bundle string) error {
+		resetServices = append(resetServices, service+"@"+bundle)
+		return nil
+	}
+	magicOpenURL = func(u string) error {
+		openedURL = u
+		return nil
+	}
+	macAccessChecks = func() []macos.AccessCheck { return append([]macos.AccessCheck(nil), checks...) }
+
+	magicPreflightUI = func(info ui.PreflightInfo, items []ui.PreflightItem) (bool, []ui.PreflightItem, error) {
+		// App Management with AccessUnknown must still be Fixable, CanOpen, CanReset.
+		var appItem, autoItem, provItem ui.PreflightItem
+		for _, it := range items {
+			switch {
+			case strings.HasPrefix(it.ID, "SystemPolicyAppBundles"):
+				appItem = it
+			case strings.HasPrefix(it.ID, "AppleEvents"):
+				autoItem = it
+			case it.ID == "sys:provider":
+				provItem = it
+			}
+		}
+		if !appItem.Fixable || !appItem.CanOpen || !appItem.CanReset {
+			t.Fatalf("App Management (unknown) should be actionable: %+v", appItem)
+		}
+		if !provItem.Fixable || !provItem.PromptSecret || !provItem.CanOpen {
+			t.Fatalf("missing provider key should be fixable inline: %+v", provItem)
+		}
+
+		// Fix App Management opens Settings + Finder.
+		if _, _, err := info.Fix(appItem); err != nil {
+			t.Fatalf("Fix App Management: %v", err)
+		}
+
+		// Fix Automation twice: first attempt refused, second resets and succeeds.
+		if _, _, err := info.Fix(autoItem); err != nil {
+			t.Fatalf("Fix Automation #1: %v", err)
+		}
+		if _, _, err := info.Fix(autoItem); err != nil {
+			t.Fatalf("Fix Automation #2: %v", err)
+		}
+
+		// Reset FDA via 'x'.
+		if _, _, err := info.Reset(items[0]); err != nil {
+			t.Fatalf("Reset FDA: %v", err)
+		}
+
+		// Open provider URL via 'o' and save API key inline.
+		if _, err := info.Open(provItem); err != nil {
+			t.Fatalf("Open provider URL: %v", err)
+		}
+		_, updated, err := info.SaveSecret(provItem, "sk-ant-inline-test")
+		if err != nil {
+			t.Fatalf("SaveSecret: %v", err)
+		}
+		for _, it := range updated {
+			if it.ID == "sys:provider" && it.State != ui.PreflightOK {
+				t.Fatalf("expected provider OK after SaveSecret, got %+v", it)
+			}
+		}
+
+		// FixAll opens Settings for the remaining missing FDA check.
+		_, _, focusID, err := info.FixAll()
+		if err != nil {
+			t.Fatalf("FixAll: %v", err)
+		}
+		if !strings.HasPrefix(focusID, "SystemPolicyAllFiles") {
+			t.Fatalf("expected FixAll to focus FDA, got %q", focusID)
+		}
+		return false, updated, nil
+	}
+
+	var buf bytes.Buffer
+	if _, err := runMagicPreflight(&buf, runFlags{}); err != nil {
+		t.Fatalf("runMagicPreflight: %v", err)
+	}
+	if len(askResets) != 2 || askResets[0] || !askResets[1] {
+		t.Fatalf("expected Automation ask resets [false, true], got %v", askResets)
+	}
+	if len(openedPanes) < 2 || openedPanes[0] != "SystemPolicyAppBundles" {
+		t.Fatalf("expected Settings panes opened, got %v", openedPanes)
+	}
+	if len(revealedPaths) < 2 {
+		t.Fatalf("expected Finder reveal called, got %v", revealedPaths)
+	}
+	if len(resetServices) != 1 || resetServices[0] != "SystemPolicyAllFiles@com.apple.Terminal" {
+		t.Fatalf("expected tccutil reset called, got %v", resetServices)
+	}
+	if storedKey != "sk-ant-inline-test" {
+		t.Fatalf("expected key saved, got %q", storedKey)
+	}
+	if !strings.HasPrefix(openedURL, "https://") {
+		t.Fatalf("expected provider key URL opened, got %q", openedURL)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -22,16 +23,21 @@ const (
 
 // PreflightItem is one permission or prerequisite checked before omega magic.
 type PreflightItem struct {
-	ID       string
-	Group    string // holder or section heading
-	Name     string
-	State    string // PreflightOK, PreflightMissing, PreflightStale, PreflightUnknown, PreflightOptional
-	StateStr string // optional custom state label (e.g. "will prompt once")
-	Required bool
-	Fixable  bool
-	Holder   string
-	Why      string
-	How      string
+	ID           string
+	Group        string // holder or section heading
+	Name         string
+	State        string // PreflightOK, PreflightMissing, PreflightStale, PreflightUnknown, PreflightOptional
+	StateStr     string // optional custom state label (e.g. "will prompt once")
+	Required     bool
+	Fixable      bool
+	CanOpen      bool   // 'o' opens System Settings pane or provider URL
+	CanReset     bool   // 'x' resets a macOS TCC entry (tccutil reset)
+	PromptSecret bool   // 'f'/enter prompts inline for a secret (e.g. API key)
+	SecretHint   string // label shown above inline secret input
+	Holder       string
+	Path         string // .app or binary path shown in detail pane
+	Why          string
+	How          string
 }
 
 // PreflightInfo carries metadata and callbacks for RunPreflight.
@@ -42,26 +48,49 @@ type PreflightInfo struct {
 	// Settings or triggers macOS Automation dialog) and returns a short status
 	// notice plus refreshed items.
 	Fix func(item PreflightItem) (note string, items []PreflightItem, err error)
+	// FixAll guides through all unready required items (triggers automatic
+	// dialogs and opens Settings for the first remaining pane permission).
+	FixAll func() (note string, items []PreflightItem, focusID string, err error)
+	// Open opens the System Settings pane (or provider URL) for any item.
+	Open func(item PreflightItem) (note string, err error)
+	// Reset forgets an earlier macOS TCC answer so macOS can ask again.
+	Reset func(item PreflightItem) (note string, items []PreflightItem, err error)
+	// SaveSecret stores an inline-entered secret (e.g. API key) and refreshes.
+	SaveSecret func(item PreflightItem, secret string) (note string, items []PreflightItem, err error)
 	// Recheck refreshes all items without modifying anything.
 	Recheck func() []PreflightItem
+	// PollInterval enables live background rechecking while the screen is open.
+	// When zero and Recheck is set, RunPreflight defaults to 2 seconds.
+	PollInterval time.Duration
 }
 
+type preflightPollTickMsg struct{}
+type preflightPollResultMsg struct{ items []PreflightItem }
+
 type preflightModel struct {
-	info    PreflightInfo
-	items   []PreflightItem
-	cursor  int
-	top     int
-	width   int
-	height  int
-	help    bool
-	note    string
-	noteErr bool
-	done    bool
-	proceed bool
+	info         PreflightInfo
+	items        []PreflightItem
+	cursor       int
+	width        int
+	height       int
+	help         bool
+	entering     bool
+	secretBuf    string
+	note         string
+	noteErr      bool
+	done         bool
+	proceed      bool
+	pollInterval time.Duration
+	polling      bool
+	rowItems     []int // maps visible list line index -> item index (-1 for headers/blanks)
 }
 
 func newPreflightModel(info PreflightInfo, items []PreflightItem) *preflightModel {
-	m := &preflightModel{info: info, items: items}
+	m := &preflightModel{
+		info:         info,
+		items:        items,
+		pollInterval: info.PollInterval,
+	}
 	// Focus the first missing/unready required check so the user can press
 	// enter immediately to fix it.
 	for i, it := range items {
@@ -79,6 +108,9 @@ func RunPreflight(info PreflightInfo, items []PreflightItem) (proceed bool, fina
 	if len(items) == 0 {
 		return true, items, nil
 	}
+	if info.Recheck != nil && info.PollInterval == 0 {
+		info.PollInterval = 2 * time.Second
+	}
 	hostMu.Lock()
 	defer hostMu.Unlock()
 	lipgloss.HasDarkBackground()
@@ -94,8 +126,19 @@ func RunPreflight(info PreflightInfo, items []PreflightItem) (proceed bool, fina
 	return m.proceed, m.items, nil
 }
 
+func preflightPollTick(d time.Duration) tea.Cmd {
+	return tea.Tick(d, func(time.Time) tea.Msg { return preflightPollTickMsg{} })
+}
+
 func (m *preflightModel) Init() tea.Cmd {
-	return tea.Batch(statsTick(), tea.SetWindowTitle(gl.Brand+" magic "+gl.Sep+" "+i18n.T("magic.preflight_title")))
+	cmds := []tea.Cmd{
+		statsTick(),
+		tea.SetWindowTitle(gl.Brand + " magic " + gl.Sep + " " + i18n.T("magic.preflight_title")),
+	}
+	if m.info.Recheck != nil && m.pollInterval > 0 {
+		cmds = append(cmds, preflightPollTick(m.pollInterval))
+	}
+	return tea.Batch(cmds...)
 }
 
 func (m *preflightModel) counts() (reqTotal, reqOK, missing, stale int) {
@@ -121,14 +164,87 @@ func (m *preflightModel) allReady() bool {
 	return reqTotal == reqOK
 }
 
+func (m *preflightModel) focusID(id string) {
+	if id == "" {
+		return
+	}
+	for i, it := range m.items {
+		if it.ID == id {
+			m.cursor = i
+			return
+		}
+	}
+}
+
+func (m *preflightModel) focusNextUnready() {
+	if len(m.items) == 0 {
+		return
+	}
+	for off := 1; off <= len(m.items); off++ {
+		idx := (m.cursor + off) % len(m.items)
+		if m.items[idx].Required && m.items[idx].State != PreflightOK {
+			m.cursor = idx
+			return
+		}
+	}
+}
+
+func (m *preflightModel) applyItems(updated []PreflightItem) {
+	if len(updated) == 0 {
+		return
+	}
+	curID := ""
+	if m.cursor >= 0 && m.cursor < len(m.items) {
+		curID = m.items[m.cursor].ID
+	}
+	m.items = updated
+	if curID != "" {
+		for i, it := range m.items {
+			if it.ID == curID {
+				m.cursor = i
+				return
+			}
+		}
+	}
+	if m.cursor >= len(m.items) {
+		m.cursor = max(0, len(m.items)-1)
+	}
+}
+
 func (m *preflightModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 	case statsTickMsg:
 		return m, statsTick()
+	case preflightPollTickMsg:
+		if m.done || m.info.Recheck == nil || m.pollInterval <= 0 {
+			return m, nil
+		}
+		if m.entering || m.polling {
+			return m, preflightPollTick(m.pollInterval)
+		}
+		m.polling = true
+		recheck := m.info.Recheck
+		return m, func() tea.Msg {
+			return preflightPollResultMsg{items: recheck()}
+		}
+	case preflightPollResultMsg:
+		m.polling = false
+		if m.done {
+			return m, nil
+		}
+		wasReady := m.allReady()
+		m.applyItems(msg.items)
+		if !wasReady && m.allReady() {
+			m.note, m.noteErr = i18n.T("preflight.all_ready_ok"), false
+		}
+		if m.pollInterval > 0 {
+			return m, preflightPollTick(m.pollInterval)
+		}
+		return m, nil
 	case tea.MouseMsg:
-		if m.help || len(m.items) == 0 {
+		if m.help || m.entering || len(m.items) == 0 {
 			return m, nil
 		}
 		switch msg.Button {
@@ -136,27 +252,107 @@ func (m *preflightModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cursor = max(0, m.cursor-1)
 		case tea.MouseButtonWheelDown:
 			m.cursor = min(len(m.items)-1, m.cursor+1)
+		case tea.MouseButtonLeft:
+			if msg.Action == tea.MouseActionPress {
+				// Top chrome is 4 lines + 1 list header line = 5 lines before first list row.
+				row := msg.Y - 5
+				if row >= 0 && row < len(m.rowItems) && m.rowItems[row] >= 0 && m.rowItems[row] < len(m.items) {
+					m.cursor = m.rowItems[row]
+				}
+			}
 		}
 	case tea.KeyMsg:
+		if m.entering {
+			return m.secretKey(msg)
+		}
 		return m.key(msg.String())
 	}
 	return m, nil
 }
 
+func (m *preflightModel) secretKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "ctrl+c":
+		m.done = true
+		return m, tea.Quit
+	case "esc":
+		m.entering = false
+		m.secretBuf = ""
+		return m, nil
+	case "ctrl+u":
+		m.secretBuf = ""
+		return m, nil
+	case "backspace":
+		r := []rune(m.secretBuf)
+		if len(r) > 0 {
+			m.secretBuf = string(r[:len(r)-1])
+		}
+		return m, nil
+	case "enter":
+		val := strings.TrimSpace(m.secretBuf)
+		m.entering = false
+		m.secretBuf = ""
+		if val == "" || m.info.SaveSecret == nil || len(m.items) == 0 {
+			return m, nil
+		}
+		it := m.items[m.cursor]
+		note, updated, err := m.info.SaveSecret(it, val)
+		m.applyItems(updated)
+		if err != nil {
+			m.note, m.noteErr = err.Error(), true
+			return m, nil
+		}
+		m.note, m.noteErr = note, false
+		if m.allReady() {
+			m.note = i18n.T("preflight.all_ready_ok")
+		} else if m.cursor < len(m.items) && m.items[m.cursor].State == PreflightOK {
+			m.focusNextUnready()
+		}
+		return m, nil
+	default:
+		if len(msg.Runes) > 0 {
+			m.secretBuf += string(msg.Runes)
+		}
+	}
+	return m, nil
+}
+
 func (m *preflightModel) runFix() {
-	if m.info.Fix == nil || len(m.items) == 0 {
+	if len(m.items) == 0 {
 		return
 	}
 	it := m.items[m.cursor]
-	if !it.Fixable {
+	if it.PromptSecret && m.info.SaveSecret != nil {
+		m.entering = true
+		m.secretBuf = ""
+		m.note, m.noteErr = "", false
+		return
+	}
+	if m.info.Fix == nil || !it.Fixable {
 		return
 	}
 	note, updated, err := m.info.Fix(it)
-	if len(updated) > 0 {
-		m.items = updated
-		if m.cursor >= len(m.items) {
-			m.cursor = max(0, len(m.items)-1)
-		}
+	m.applyItems(updated)
+	if err != nil {
+		m.note, m.noteErr = err.Error(), true
+		return
+	}
+	m.note, m.noteErr = note, false
+	if m.allReady() {
+		m.note = i18n.T("preflight.all_ready_ok")
+	} else if m.cursor < len(m.items) && m.items[m.cursor].State == PreflightOK {
+		m.focusNextUnready()
+	}
+}
+
+func (m *preflightModel) runFixAll() {
+	if m.info.FixAll == nil || m.allReady() {
+		return
+	}
+	note, updated, focusID, err := m.info.FixAll()
+	m.applyItems(updated)
+	if focusID != "" {
+		m.focusID(focusID)
 	}
 	if err != nil {
 		m.note, m.noteErr = err.Error(), true
@@ -166,6 +362,39 @@ func (m *preflightModel) runFix() {
 	if m.allReady() {
 		m.note = i18n.T("preflight.all_ready_ok")
 	}
+}
+
+func (m *preflightModel) runOpen() {
+	if m.info.Open == nil || len(m.items) == 0 {
+		return
+	}
+	it := m.items[m.cursor]
+	if !it.CanOpen {
+		return
+	}
+	note, err := m.info.Open(it)
+	if err != nil {
+		m.note, m.noteErr = err.Error(), true
+		return
+	}
+	m.note, m.noteErr = note, false
+}
+
+func (m *preflightModel) runReset() {
+	if m.info.Reset == nil || len(m.items) == 0 {
+		return
+	}
+	it := m.items[m.cursor]
+	if !it.CanReset {
+		return
+	}
+	note, updated, err := m.info.Reset(it)
+	m.applyItems(updated)
+	if err != nil {
+		m.note, m.noteErr = err.Error(), true
+		return
+	}
+	m.note, m.noteErr = note, false
 }
 
 func (m *preflightModel) key(k string) (tea.Model, tea.Cmd) {
@@ -193,12 +422,15 @@ func (m *preflightModel) key(k string) (tea.Model, tea.Cmd) {
 		m.cursor = max(0, len(m.items)-1)
 	case "f":
 		m.runFix()
+	case "a":
+		m.runFixAll()
+	case "o":
+		m.runOpen()
+	case "x":
+		m.runReset()
 	case "r":
 		if m.info.Recheck != nil {
-			m.items = m.info.Recheck()
-			if m.cursor >= len(m.items) {
-				m.cursor = max(0, len(m.items)-1)
-			}
+			m.applyItems(m.info.Recheck())
 			m.noteErr = false
 			if m.allReady() {
 				m.note = i18n.T("preflight.all_ready_ok")
@@ -214,12 +446,19 @@ func (m *preflightModel) key(k string) (tea.Model, tea.Cmd) {
 			m.proceed, m.done = true, true
 			return m, tea.Quit
 		}
-		if len(m.items) > 0 && m.items[m.cursor].Fixable {
-			m.runFix()
-			return m, nil
+		if len(m.items) > 0 {
+			it := m.items[m.cursor]
+			if (it.PromptSecret && m.info.SaveSecret != nil) || (it.Fixable && m.info.Fix != nil) {
+				m.runFix()
+				return m, nil
+			}
+			if it.CanOpen && m.info.Open != nil {
+				m.runOpen()
+				return m, nil
+			}
+			m.focusNextUnready()
 		}
-		m.proceed, m.done = true, true
-		return m, tea.Quit
+		return m, nil
 	case "q", "esc":
 		m.done = true
 		return m, tea.Quit
@@ -292,6 +531,9 @@ func (m *preflightModel) summaryLine(w int) string {
 		if stale > 0 {
 			left += faintStyle.Render(" "+gl.Sep+" ") + warnStyle.Render(gl.Warn+" "+i18n.T("preflight.stale_tag", stale))
 		}
+		if m.pollInterval > 0 && w >= 92 {
+			left += faintStyle.Render(" "+gl.Sep+" ") + faintStyle.Render(i18n.T("preflight.watching"))
+		}
 	}
 	barW := 14
 	if w < 90 {
@@ -350,8 +592,10 @@ func (m *preflightModel) listLines(w, h int) []string {
 		start = min(max(0, curLine-room/2), len(all)-room)
 	}
 	end := min(len(all), start+room)
+	m.rowItems = m.rowItems[:0]
 	for i := start; i < end; i++ {
 		out = append(out, all[i].text)
+		m.rowItems = append(m.rowItems, all[i].item)
 	}
 	return out
 }
@@ -368,6 +612,9 @@ func (m *preflightModel) detailLines(w int) []string {
 	if it.Holder != "" {
 		out = append(out, "", faintStyle.Render(i18n.T("preflight.holder_head")), mutedStyle.Render(truncate(it.Holder, tw)))
 	}
+	if it.Path != "" {
+		out = append(out, faintStyle.Render(truncate(it.Path, tw)))
+	}
 	if it.Why != "" {
 		out = append(out, "", faintStyle.Render(i18n.T("preflight.why_head")))
 		for _, l := range wrapText(it.Why, tw) {
@@ -379,6 +626,21 @@ func (m *preflightModel) detailLines(w int) []string {
 		for _, l := range wrapText(it.How, tw) {
 			out = append(out, mutedStyle.Render(l))
 		}
+	}
+	if m.entering {
+		label := it.SecretHint
+		if label == "" {
+			label = i18n.T("preflight.secret_prompt")
+		}
+		mask := strings.Repeat("•", len([]rune(m.secretBuf)))
+		if mask == "" {
+			mask = faintStyle.Render(i18n.T("preflight.secret_placeholder"))
+		} else {
+			mask = cmdStyle.Render(truncate(mask, max(6, tw-4)))
+		}
+		out = append(out, "", magicStyle.Render(truncate(label, tw)))
+		out = append(out, magicStyle.Render(gl.Pointer)+" "+mask+magicStyle.Render("▏"))
+		out = append(out, faintStyle.Render(i18n.T("preflight.secret_keys")))
 	}
 	if m.note != "" {
 		out = append(out, "")
@@ -403,13 +665,30 @@ func (m *preflightModel) footer(w int) []string {
 	if m.help {
 		return chromeFooter(w, "", hk("?/esc", "uix.close_help").must())
 	}
+	if m.entering {
+		return chromeFooter(w, "", hk("enter", "preflight.k_save").must(), hk("esc", "preflight.k_cancel").must())
+	}
 	var keys []hint
 	keys = append(keys, hk("↑↓", "uix.move"))
-	if len(m.items) > 0 && m.items[m.cursor].Fixable {
-		keys = append(keys, hk("f/enter", "preflight.k_fix").must())
+	if len(m.items) > 0 {
+		it := m.items[m.cursor]
+		if it.PromptSecret && m.info.SaveSecret != nil {
+			keys = append(keys, hk("f/enter", "preflight.k_configure").must())
+		} else if it.Fixable && m.info.Fix != nil {
+			keys = append(keys, hk("f/enter", "preflight.k_fix").must())
+		}
+		if it.CanOpen && m.info.Open != nil {
+			keys = append(keys, hk("o", "preflight.k_open"))
+		}
+		if it.CanReset && m.info.Reset != nil {
+			keys = append(keys, hk("x", "preflight.k_reset"))
+		}
+	}
+	if !m.allReady() && m.info.FixAll != nil {
+		keys = append(keys, hk("a", "preflight.k_fix_all").must())
 	}
 	if m.info.Recheck != nil {
-		keys = append(keys, hk("r", "preflight.k_recheck").must())
+		keys = append(keys, hk("r", "preflight.k_recheck"))
 	}
 	if m.allReady() {
 		keys = append(keys, hk("enter", "preflight.k_start").must())
@@ -439,6 +718,9 @@ func (m *preflightModel) View() string {
 			}},
 			{title: i18n.T("uix.keys_actions"), items: []helpItem{
 				{"f / enter", i18n.T("preflight.k_fix")},
+				{"a", i18n.T("preflight.k_fix_all")},
+				{"o", i18n.T("preflight.k_open")},
+				{"x", i18n.T("preflight.k_reset")},
 				{"r", i18n.T("preflight.k_recheck")},
 				{"c", i18n.T("preflight.k_continue")},
 				{"q / esc", i18n.T("preflight.k_quit")},
