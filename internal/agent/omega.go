@@ -106,6 +106,7 @@ func toolDevInstall(ctx context.Context, a *Agent, in map[string]any) (string, e
 	}
 	var b strings.Builder
 	var activate []string
+	var failed int
 	for _, n := range names {
 		t, ok := devtools.Find(n)
 		switch {
@@ -127,10 +128,12 @@ func toolDevInstall(ctx context.Context, a *Agent, in map[string]any) (string, e
 			}
 			out, err := a.runShell(ctx, "dev_install", t.Install, t.Name+" · "+t.About, risk, always)
 			if err != nil {
+				failed++
 				fmt.Fprintf(&b, "- %s: not installed (%s)\n", t.Name, err)
 				continue
 			}
-			if !strings.HasPrefix(out, "exit_code: 0\n") {
+			if !strings.HasPrefix(out, "exit_code: 0\n") && strings.TrimSpace(out) != "exit_code: 0" {
+				failed++
 				fmt.Fprintf(&b, "- %s: the install failed:\n%s\n", t.Name, out)
 				continue
 			}
@@ -143,6 +146,9 @@ func toolDevInstall(ctx context.Context, a *Agent, in map[string]any) (string, e
 	if len(activate) > 0 {
 		fmt.Fprintf(&b, "These do nothing until their line is in %s: %s. Call dev_activate with them (it skips the ones already set up).\n",
 			devtools.RCFile(), strings.Join(activate, ", "))
+	}
+	if failed > 0 && a.opts.Preapproved {
+		return "", errors.New(strings.TrimSpace(b.String()))
 	}
 	return b.String(), nil
 }

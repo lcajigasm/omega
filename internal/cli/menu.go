@@ -94,6 +94,22 @@ func menuFromCommand(c *cobra.Command, group string) ui.MenuItem {
 			it.Children = append(it.Children, ui.MenuItem{Label: cmdLabel(args...), Detail: p.Label, Args: args})
 		}
 		return it
+	case "ultra":
+		it.Children = []ui.MenuItem{
+			{Label: cmdLabel("ultra"), Detail: firstLine(c.Short), Args: []string{"ultra"}},
+			{Label: cmdLabel("ultra", "--review"), Detail: firstLine(i18n.T("flag.ultra_review")), Args: []string{"ultra", "--review"}},
+			{Label: cmdLabel("ultra", "--only", "deep,care"), Detail: i18n.T("full.s.deep.title") + " + " + i18n.T("full.s.care.title"), Args: []string{"ultra", "--only", "deep,care"}},
+			{Label: cmdLabel("ultra", "--dry-run"), Detail: firstLine(i18n.T("flag.dry_run")), Args: []string{"ultra", "--dry-run"}},
+		}
+		return it
+	case "magic":
+		it.Children = []ui.MenuItem{
+			{Label: cmdLabel("magic"), Detail: firstLine(c.Short), Args: []string{"magic"}},
+			{Label: cmdLabel("magic", "--check"), Detail: firstLine(i18n.T("flag.magic_check")), Args: []string{"magic", "--check"}},
+			{Label: cmdLabel("magic", "--review"), Detail: firstLine(i18n.T("flag.ultra_review")), Args: []string{"magic", "--review"}},
+			{Label: cmdLabel("magic", "--dry-run"), Detail: firstLine(i18n.T("flag.dry_run")), Args: []string{"magic", "--dry-run"}},
+		}
+		return it
 	case "custom":
 		it.Children = []ui.MenuItem{
 			{Label: cmdLabel("custom"), Detail: firstLine(c.Short), Args: path},
@@ -210,11 +226,13 @@ func menuTree(root *cobra.Command) []ui.MenuItem {
 			items = append(items, menuFromCommand(c, maintain))
 		}
 	}
-	// Then its deeper, attended sibling. Without the run options: --yes
-	// and --auto are what ultra refuses.
-	for _, c := range root.Commands() {
-		if c.Name() == "ultra" {
-			items = append(items, menuFromCommand(c, maintain))
+	// Then its deeper, attended siblings (ultra and magic). Without the run
+	// options: --yes and --auto are what ultra and magic refuse.
+	for _, name := range []string{"ultra", "magic"} {
+		for _, c := range root.Commands() {
+			if c.Name() == name {
+				items = append(items, menuFromCommand(c, maintain))
+			}
 		}
 	}
 	for _, t := range taskOrder {
@@ -227,7 +245,7 @@ func menuTree(root *cobra.Command) []ui.MenuItem {
 	byName := map[string]*cobra.Command{}
 	for _, c := range root.Commands() {
 		// The tasks have their rows above, with their run options.
-		if !c.Hidden && c.Name() != "help" && c.Name() != "completion" && c.Name() != "menu" && c.Name() != "full" && c.Name() != "ultra" && !slices.Contains(taskCommands, c.Name()) {
+		if !c.Hidden && c.Name() != "help" && c.Name() != "completion" && c.Name() != "menu" && c.Name() != "full" && c.Name() != "ultra" && c.Name() != "magic" && !slices.Contains(taskCommands, c.Name()) {
 			byName[c.Name()] = c
 		}
 	}
@@ -282,7 +300,7 @@ func fullScreen(args []string) bool {
 		if _, ok := taskFor(words[0]); ok {
 			return true
 		}
-		return words[0] == "full" || words[0] == "ultra" || words[0] == "mac" || words[0] == "dev"
+		return words[0] == "full" || words[0] == "ultra" || words[0] == "deep" || words[0] == "magic" || words[0] == "mac" || words[0] == "dev"
 	}
 	return false
 }

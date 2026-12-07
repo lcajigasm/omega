@@ -11,13 +11,20 @@ import (
 var helperDef = regexp.MustCompile(`omega_[A-Za-z0-9_]+\(\) \{`)
 
 // spaceGuard is the call that stops a step when the disk is too full.
-var spaceGuard = regexp.MustCompile(`omega_space '[^']*' \|\| exit 1; `)
+var spaceGuard = regexp.MustCompile(`omega_space (?:'[^']*'|[A-Za-z0-9_-]+) \|\| exit 1; `)
+
+// moleWrapper unwraps moleQuiet's non-interactive stderr filter so previews
+// read `mo purge --yes` instead of file-descriptor plumbing.
+var moleWrapper = regexp.MustCompile(`^exec 4>&1; rc=\$\(\{ \{ (mo .+?) </dev/null 2>&1; echo \$\? >&3; \} \| grep -v '/dev/tty: Device not configured' >&4; \} 3>&1\); exec 4>&-; \(exit \$rc\)$`)
 
 // Brief is a step's command as a person reads it in a list: omega's own
 // helper functions and the free-space guard in front of it left out, so
 // `brew update …` shows instead of a screen of awk. The command that runs
 // is unchanged; a command with nothing to leave out comes back as it is.
 func Brief(command string) string {
+	if m := moleWrapper.FindStringSubmatch(command); m != nil {
+		return m[1]
+	}
 	if !strings.Contains(command, "omega_") {
 		return command
 	}

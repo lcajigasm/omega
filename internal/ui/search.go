@@ -96,11 +96,25 @@ func skipEsc(s string, i int) int {
 	if i+1 >= len(s) {
 		return len(s)
 	}
-	if s[i+1] == '[' {
+	switch s[i+1] {
+	case '[':
 		i += 2
 		for i < len(s) {
 			if s[i] >= 0x40 && s[i] <= 0x7e {
 				return i + 1
+			}
+			i++
+		}
+		return i
+	case ']':
+		// OSC sequence: terminated by BEL (\x07) or ST (\x1b\\).
+		i += 2
+		for i < len(s) {
+			if s[i] == 0x07 {
+				return i + 1
+			}
+			if s[i] == 0x1b && i+1 < len(s) && s[i+1] == '\\' {
+				return i + 2
 			}
 			i++
 		}
@@ -152,11 +166,22 @@ func (m *model) handleSearchKey(msg tea.KeyMsg) {
 		// Up, not ctrl+p: ctrl+p switches the model everywhere else.
 		m.moveSearch(-1)
 		return
+	case "ctrl+u":
+		m.searchQ = ""
+		m.searchAt = -1
+		m.refresh()
+		return
 	case "backspace":
 		r := []rune(m.searchQ)
 		if len(r) > 0 {
 			m.searchQ = string(r[:len(r)-1])
 		}
+		m.searchAt = 0
+		m.refresh()
+		return
+	}
+	if msg.Type == tea.KeySpace {
+		m.searchQ += " "
 		m.searchAt = 0
 		m.refresh()
 		return

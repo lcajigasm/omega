@@ -102,6 +102,22 @@ func (m *model) moveFocus(delta int) {
 	}
 	m.focus = idx[pos]
 	m.refresh()
+	m.scrollToFocus()
+}
+
+// scrollToFocus brings the focused tool card into the viewport when it lies
+// above or below the visible lines.
+func (m *model) scrollToFocus() {
+	if !m.ready || m.focus < 0 || m.focus >= len(m.tparts) {
+		return
+	}
+	row := 0
+	for i := 0; i < m.focus; i++ {
+		row += strings.Count(m.tparts[i], "\n") + 2
+	}
+	if row < m.vp.YOffset || row >= m.vp.YOffset+m.vp.Height {
+		m.vp.SetYOffset(max(0, row-2))
+	}
 }
 
 func (m *model) copyFocused() {

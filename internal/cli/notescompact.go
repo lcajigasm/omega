@@ -83,11 +83,7 @@ func compactNotes(w io.Writer, path string, yes, dryRun, tty bool, confirm func(
 	if err := os.WriteFile(path+".bak", b, 0o600); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(kept.String()), 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := writeAtomicFile(path, []byte(kept.String()), 0o600); err != nil {
 		return err
 	}
 	fmt.Fprintln(w, r.Glyph(ui.MarkOK)+" "+i18n.N("notes.compacted", len(drop), len(drop), tildePath(path+".bak")))

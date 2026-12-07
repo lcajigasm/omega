@@ -2,10 +2,17 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 REPO    := lcajigasm/omega
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build install test lint clean formula cross capture gui gui-app gui-dmg site
+.PHONY: build build-signed install test lint clean formula cross capture gui gui-app gui-dmg site
 
 build:
-	go build -ldflags "$(LDFLAGS)" -o bin/omega ./cmd/omega
+	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/omega ./cmd/omega
+
+# macOS only: build the CLI binary and sign it with Developer ID Application
+# (hardened runtime + secure timestamp). Override SIGN_IDENTITY if needed.
+SIGN_IDENTITY ?= Developer ID Application
+build-signed: build
+	codesign --force --options runtime --timestamp --sign "$(SIGN_IDENTITY)" bin/omega
+	codesign --verify --deep --strict --verbose=2 bin/omega
 
 install:
 	go install -ldflags "$(LDFLAGS)" ./cmd/omega

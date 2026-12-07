@@ -206,7 +206,7 @@ func doctorCheck(w io.Writer, withSteps bool) (doctorFacts, error) {
 	// A key omega does not know is most likely a typo whose setting stays
 	// the default: a warning, not a failure.
 	for _, k := range unknownConfigKeys() {
-		doctorLine(w, ui.MarkWarn, i18n.T("config.unknown_key", k))
+		doctorLine(w, ui.MarkWarn, i18n.T("config.file_unknown_key", k))
 	}
 	facts.provider = cfg.Provider
 	providerProblems := doctorProvider(w, cfg)
@@ -333,6 +333,7 @@ func explicitModels(cfg *config.Config, provider string) []string {
 	add(pc.Model)
 	add(pc.FastModel)
 	add(pc.SmartModel)
+	add(pc.UltraModel)
 	return names
 }
 

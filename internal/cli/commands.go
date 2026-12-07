@@ -196,7 +196,7 @@ func setupCmd() *cobra.Command {
 			if errors.Is(err, ui.ErrCancelled) {
 				return nil
 			}
-			if err != nil {
+			if err != nil || len(ids) == 0 {
 				return err
 			}
 			name := ids[0]
@@ -294,7 +294,11 @@ func authCmd() *cobra.Command {
 				if err := validProvider(args[0]); err != nil {
 					return err
 				}
-				return secrets.Delete(args[0])
+				if err := secrets.Delete(args[0]); err != nil {
+					return err
+				}
+				say(cmd.OutOrStdout(), ui.MarkOK, i18n.T("auth.removed", args[0]))
+				return nil
 			},
 		},
 		authStatusCmd(),
@@ -487,7 +491,7 @@ func configCmd() *cobra.Command {
 				// A key omega does not know is a typo more often than not, and
 				// its setting silently stays the default.
 				for _, k := range unknownConfigKeys() {
-					fmt.Fprintln(cmd.OutOrStdout(), r.Glyph(ui.MarkWarn)+" "+i18n.T("config.unknown_key", k))
+					fmt.Fprintln(cmd.OutOrStdout(), r.Glyph(ui.MarkWarn)+" "+i18n.T("config.file_unknown_key", k))
 				}
 				return nil
 			},
@@ -685,8 +689,9 @@ func (r stepsRun) run(ids []string) error {
 			fmt.Fprintln(r.out, rep.Glyph(ui.MarkOff)+" "+i18n.T("steps.not_installed", id))
 			continue
 		}
+		brief := steps.Brief(s.Command)
 		if r.dryRun {
-			fmt.Fprintln(r.out, rep.Glyph(ui.MarkInfo)+" "+i18n.T("steps.would_run", id, s.Command))
+			fmt.Fprintln(r.out, rep.Glyph(ui.MarkInfo)+" "+i18n.T("steps.would_run", id, brief))
 			continue
 		}
 		if needsAnswer(r.cfg, s, r.yes) {
@@ -695,13 +700,13 @@ func (r stepsRun) run(ids []string) error {
 				fmt.Fprintln(r.out, rep.Glyph(ui.MarkWarn)+" "+i18n.T("steps.skipped", id))
 				continue
 			}
-			if !r.confirm(i18n.T("steps.confirm", name, s.Command)) {
+			if !r.confirm(i18n.T("steps.confirm", name, brief)) {
 				continue
 			}
 		}
 		fmt.Fprintln(r.out)
 		fmt.Fprintln(r.out, rep.Accent("▸ ")+rep.Bold(s.ID)+"  "+rep.Muted(name))
-		fmt.Fprintln(r.out, "  "+rep.Faint("$ "+rep.Clip(s.Command, 4)))
+		fmt.Fprintln(r.out, "  "+rep.Faint("$ "+rep.Clip(brief, 4)))
 		if err := r.sudo(s.Command); err != nil {
 			return err
 		}
@@ -752,11 +757,17 @@ func notesCmd() *cobra.Command {
 	c.Flags().StringVar(&grep, "grep", "", i18n.T("flag.notes_grep"))
 	c.Flags().BoolVar(&asJSON, "json", false, i18n.T("flag.json"))
 	c.AddCommand(notesCompactCmd())
-	c.AddCommand(&cobra.Command{
+	var clearYes bool
+	clearCmd := &cobra.Command{
 		Use: "clear", Short: i18n.T("cmd.notes_clear"), Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if stdinIsTerminal() && !askYesNo(i18n.T("notes.clear_ask", config.NotesPath())) {
-				return nil
+			if !clearYes {
+				if !stdinIsTerminal() {
+					return fmt.Errorf("%s", i18n.T("notes.clear_need_yes"))
+				}
+				if !askYesNo(i18n.T("notes.clear_ask", config.NotesPath())) {
+					return nil
+				}
 			}
 			err := os.Remove(config.NotesPath())
 			if os.IsNotExist(err) {
@@ -767,7 +778,9 @@ func notesCmd() *cobra.Command {
 			}
 			return err
 		},
-	})
+	}
+	clearCmd.Flags().BoolVarP(&clearYes, "yes", "y", false, i18n.T("flag.yes"))
+	c.AddCommand(clearCmd)
 	return c
 }
 

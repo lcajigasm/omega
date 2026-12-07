@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -210,7 +211,7 @@ func chooseModel(cfg *config.Config, info llm.Info, p llm.Provider) error {
 	}
 	tty := term.IsTerminal(int(os.Stdin.Fd()))
 	ids, err := ui.Pick(i18n.T("model.title", info.Label), i18n.T("model.hint"), opts, false, tty, os.Stdin, os.Stdout)
-	if err != nil {
+	if err != nil || len(ids) == 0 {
 		return err
 	}
 	choice := ids[0]
@@ -380,7 +381,10 @@ func newProvider(cfg *config.Config, info llm.Info, effort string) (llm.Provider
 
 // modelStore is the live catalogue once a command has loaded it. It stays nil
 // in tests and in commands that never choose a model.
-var modelStore *models.Store
+var (
+	modelStoreMu sync.RWMutex
+	modelStore   *models.Store
+)
 
 // catalogDisabled keeps the tests off the network.
 var catalogDisabled bool
@@ -389,10 +393,13 @@ func modelStorePath() string { return filepath.Join(config.StateDir(), "models.j
 
 // livePicks are the automatic choices for a provider from the catalogue.
 func livePicks(cfg *config.Config, provider string) models.Picks {
-	if modelStore == nil || cfg.Catalog == config.CatalogOff {
+	modelStoreMu.RLock()
+	store := modelStore
+	modelStoreMu.RUnlock()
+	if store == nil || cfg.Catalog == config.CatalogOff {
 		return models.Picks{}
 	}
-	return modelStore.Picks[provider]
+	return store.Picks[provider]
 }
 
 // loadModels reads the stored catalogue and, when it is a day old (or force
@@ -406,11 +413,19 @@ func loadModels(cfg *config.Config, info llm.Info, p llm.Provider, force bool) e
 	}
 	path := modelStorePath()
 	store := models.Load(path)
+	modelStoreMu.Lock()
 	modelStore = store
 	llm.LivePrice = func(provider, model string) (llm.Price, bool) {
-		in, out, ok := store.Price(provider, model)
+		modelStoreMu.RLock()
+		s := modelStore
+		modelStoreMu.RUnlock()
+		if s == nil {
+			return llm.Price{}, false
+		}
+		in, out, ok := s.Price(provider, model)
 		return llm.Price{Input: in, Output: out}, ok
 	}
+	modelStoreMu.Unlock()
 	if p == nil {
 		return nil
 	}

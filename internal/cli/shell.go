@@ -69,6 +69,54 @@ func shellCmd() *cobra.Command {
 			r.Register("status", func(ctx context.Context, args []string) error {
 				return runDoctor(os.Stdout)
 			})
+			r.Register("full", func(ctx context.Context, args []string) error {
+				return runSub(ctx, fullCmd(), args)
+			})
+			r.Register("ultra", func(ctx context.Context, args []string) error {
+				return runSub(ctx, ultraCmd(), args)
+			})
+			r.Register("magic", func(ctx context.Context, args []string) error {
+				return runSub(ctx, magicCmd(), args)
+			})
+			r.Register("custom", func(ctx context.Context, args []string) error {
+				return runSub(ctx, customCmd(), args)
+			})
+			r.Register("mac", func(ctx context.Context, args []string) error {
+				return runSub(ctx, macCmd(), args)
+			})
+			r.Register("git", func(ctx context.Context, args []string) error {
+				return runSub(ctx, gitCmd(), args)
+			})
+			r.Register("disk", func(ctx context.Context, args []string) error {
+				return runSub(ctx, diskCmd(), args)
+			})
+			r.Register("docker", func(ctx context.Context, args []string) error {
+				return runSub(ctx, dockerCmd(), args)
+			})
+			r.Register("agents", func(ctx context.Context, args []string) error {
+				return runSub(ctx, agentsCmd(), args)
+			})
+			r.Register("assist", func(ctx context.Context, args []string) error {
+				return runSub(ctx, assistCmd(), args)
+			})
+			r.Register("skills", func(ctx context.Context, args []string) error {
+				return runSub(ctx, skillsCmd(), args)
+			})
+			r.Register("logs", func(ctx context.Context, args []string) error {
+				return runSub(ctx, logsCmd(), args)
+			})
+			r.Register("notes", func(ctx context.Context, args []string) error {
+				return runSub(ctx, notesCmd(), args)
+			})
+			r.Register("pending", func(ctx context.Context, args []string) error {
+				return runSub(ctx, pendingCmd(), args)
+			})
+			r.Register("history", func(ctx context.Context, args []string) error {
+				return runSub(ctx, historyCmd(), args)
+			})
+			r.Register("schedule", func(ctx context.Context, args []string) error {
+				return runSub(ctx, scheduleCmd(), args)
+			})
 
 			fmt.Println()
 			return r.Run(context.Background())

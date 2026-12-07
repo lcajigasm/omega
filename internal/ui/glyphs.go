@@ -36,6 +36,15 @@ type glyphSet struct {
 	Freed, Used    string // disk space freed or taken
 
 	Rule, Heavy, VBar string // thin and thick rules, a column separator
+	Bar               string // left selection accent bar
+	FoldOpen          string // expanded group triangle
+	FoldClosed        string // collapsed group triangle
+	Arrow             string // right arrow
+	Dash, Minus       string // en-dash and minus sign
+	Undo              string // reversible indicator
+	Lock              string // password prompt prefix
+	Cursor            string // text cursor block
+	Mask              rune   // password echo character
 
 	Spin []string // spinner frames
 }
@@ -52,6 +61,9 @@ var unicodeGlyphs = glyphSet{
 	Up: "↑", Down: "↓", Ellipsis: "…", Sep: "·",
 	Note: "✦", Pointing: "◂", Freed: "▲", Used: "▼",
 	Rule: "─", Heavy: "━", VBar: "│",
+	Bar: "▌", FoldOpen: "▾", FoldClosed: "▸",
+	Arrow: "→", Dash: "–", Minus: "−", Undo: "↺",
+	Lock: "🔒 ", Cursor: "█", Mask: '•',
 	Spin: []string{"·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"},
 }
 
@@ -67,6 +79,9 @@ var asciiGlyphs = glyphSet{
 	Up: "^", Down: "v", Ellipsis: "...", Sep: "-",
 	Note: "*", Pointing: "<", Freed: "+", Used: "-",
 	Rule: "-", Heavy: "=", VBar: "|",
+	Bar: ">", FoldOpen: "v", FoldClosed: ">",
+	Arrow: "->", Dash: "-", Minus: "-", Undo: "R",
+	Lock: "* ", Cursor: "_", Mask: '*',
 	Spin: []string{"|", "/", "-", `\`},
 }
 

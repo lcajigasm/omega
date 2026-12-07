@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -349,14 +350,21 @@ func toolDeepClean(ctx context.Context, a *Agent, in map[string]any) (string, er
 	}
 	var b strings.Builder
 	var freed int64
+	var failed int
 	for _, id := range ids {
 		f, ok := a.deepFinding(id)
 		if !ok {
 			fmt.Fprintf(&b, "- %s: not a finding of the last deep_scan; nothing done\n", id)
+			if a.opts.Preapproved {
+				failed++
+			}
 			continue
 		}
 		if f.Verdict == deepclean.Keep {
 			fmt.Fprintf(&b, "- %s (%s): kept, never removed: %s\n", id, f.Title, strings.Join(f.Reasons, "; "))
+			if a.opts.Preapproved {
+				failed++
+			}
 			continue
 		}
 		why := fmt.Sprintf("%s · %s · %s: %s", f.Title, humanBytes(f.Size), f.Verdict, strings.Join(f.Reasons, "; "))
@@ -368,6 +376,9 @@ func toolDeepClean(ctx context.Context, a *Agent, in map[string]any) (string, er
 		}
 		if ok, reason := a.authorize(ctx, "deep_clean", f.Action, why, safety.Dangerous, true); !ok {
 			fmt.Fprintf(&b, "- %s (%s): not done: %s\n", id, f.Title, reason)
+			if a.opts.Preapproved {
+				failed++
+			}
 			continue
 		}
 		a.forget()
@@ -375,6 +386,7 @@ func toolDeepClean(ctx context.Context, a *Agent, in map[string]any) (string, er
 		res, err := deepApply(ctx, f)
 		a.quiet("deep_clean", f.Action, start, "", err)
 		if err != nil {
+			failed++
 			fmt.Fprintf(&b, "- %s (%s): not removed: %v\n", id, f.Title, err)
 			continue
 		}
@@ -389,6 +401,9 @@ func toolDeepClean(ctx context.Context, a *Agent, in map[string]any) (string, er
 		b.WriteString("\n")
 	}
 	fmt.Fprintf(&b, "Total freed: %s. Measure the free space again before reporting it.", humanBytes(freed))
+	if failed > 0 {
+		return "", errors.New(strings.TrimSpace(b.String()))
+	}
 	return b.String(), nil
 }
 

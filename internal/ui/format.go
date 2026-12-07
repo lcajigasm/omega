@@ -201,7 +201,59 @@ func summaryLine(elapsed time.Duration, tokens int64, cost string) string {
 	if cost != "" {
 		parts = append(parts, cost)
 	}
-	return strings.Join(parts, " · ")
+	return strings.Join(parts, " "+gl.Sep+" ")
+}
+
+// helpItem is one shortcut entry for a screen's ? overlay.
+type helpItem struct {
+	key, desc string
+}
+
+// helpSection groups related shortcuts under a heading in a ? overlay.
+type helpSection struct {
+	title string
+	items []helpItem
+}
+
+// renderHelpOverlay renders a framed keyboard-shortcuts card centered to fit
+// within w×h columns and rows.
+func renderHelpOverlay(title string, sections []helpSection, w, h int) string {
+	cw := min(max(36, w-6), 86)
+	if w < compactWidth {
+		cw = max(20, w-2)
+	}
+	inner := cw - 4
+	if w < compactWidth {
+		inner = cw
+	}
+	var lines []string
+	lines = append(lines, titleStyle.Render(title))
+	for _, sec := range sections {
+		if len(sec.items) == 0 {
+			continue
+		}
+		lines = append(lines, "", faintStyle.Render(strings.ToUpper(sec.title)))
+		keyW := 0
+		for _, it := range sec.items {
+			keyW = max(keyW, lipgloss.Width(keyLabel(it.key)))
+		}
+		keyW = min(max(keyW, 10), max(12, inner/3))
+		for _, it := range sec.items {
+			k := pad(keyLabel(it.key), keyW)
+			d := truncate(it.desc, max(10, inner-keyW-4))
+			lines = append(lines, "  "+hintKeyStyle.Render(k)+"  "+mutedStyle.Render(d))
+		}
+	}
+	lines = append(lines, "", cardHints(inner, hk("?/esc", "uix.close_help").must()))
+	maxBody := max(6, h-6)
+	if len(lines) > maxBody {
+		lines = append(lines[:maxBody-1], lines[len(lines)-1])
+	}
+	body := strings.Join(lines, "\n")
+	if w < compactWidth {
+		return body
+	}
+	return lipgloss.Place(w, max(h, lipgloss.Height(body)+2), lipgloss.Center, lipgloss.Center, cardStyle.Width(cw).Render(body))
 }
 
 // markdownStyle is glamour's style for the background. Colour itself

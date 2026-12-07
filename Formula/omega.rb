@@ -3,7 +3,7 @@
 # rewrites version, urls and sha256 here when a version is published, and
 # verify-taps checks the tap copy against the tag.
 class Omega < Formula
-  desc "AI-driven macOS maintenance: updates like topgrade, cleans like Mole"
+  desc "AI-driven system maintenance: updates like topgrade, cleans like Mole"
   homepage "https://github.com/lcajigasm/omega"
   license "MIT"
   version "0.38.1"
@@ -44,7 +44,7 @@ class Omega < Formula
     <<~EOS
       Configure a provider and API key with:
         omega setup
-      Maintenance steps target macOS. topgrade and Mole are optional backends:
+      Optional backends (macOS / Linux):
         brew install topgrade mole
     EOS
   end

@@ -161,18 +161,25 @@ func (m *model) planView() string {
 			tail = mutedStyle.Render(StatusWord(st))
 		}
 		row := fmt.Sprintf(" %s%s %s  %s   %s", pointer, box, faintStyle.Render(fmt.Sprintf("%2d", i+1)), title, tail)
-		rows = append(rows, truncateANSI(row, w))
+		row = truncateANSI(row, w)
+		if i == g.cursor {
+			row = activeRowStyle.Render(fit(row, w))
+		}
+		rows = append(rows, row)
 	}
 
-	s := g.stages[g.cursor]
-	var card strings.Builder
-	card.WriteString(titleStyle.Render(s.Title) + mutedStyle.Render("  "+s.Command) + "\n")
-	card.WriteString(field(i18n.T("full.what"), s.What, inner) + "\n")
-	card.WriteString(field(i18n.T("full.why"), s.Why, inner) + "\n")
-	card.WriteString(fieldRow(i18n.T("full.risk"), riskWord(s.Risk), inner))
-	cardView := card.String()
-	if !compact {
-		cardView = cardStyle.Width(w - 2).Render(cardView)
+	var cardView string
+	if len(g.stages) > 0 {
+		s := g.stages[min(g.cursor, len(g.stages)-1)]
+		var card strings.Builder
+		card.WriteString(titleStyle.Render(s.Title) + mutedStyle.Render("  "+s.Command) + "\n")
+		card.WriteString(field(i18n.T("full.what"), s.What, inner) + "\n")
+		card.WriteString(field(i18n.T("full.why"), s.Why, inner) + "\n")
+		card.WriteString(fieldRow(i18n.T("full.risk"), riskWord(s.Risk), inner))
+		cardView = card.String()
+		if !compact {
+			cardView = cardStyle.Width(w - 2).Render(cardView)
+		}
 	}
 
 	total, settled := g.chosen()

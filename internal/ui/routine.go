@@ -92,13 +92,17 @@ type RoutineEditor struct {
 	machine    string // the data d would add, in words
 	share      bool   // d is on
 
-	asking  bool
-	cancel  context.CancelFunc
-	rec     *Recommendation
-	recErr  string
-	why     map[string]string
-	confirm bool // q pressed with unsaved changes
-	status  string
+	asking    bool
+	frame     int // spinner frame while asking AI
+	cancel    context.CancelFunc
+	rec       *Recommendation
+	recErr    string
+	why       map[string]string
+	confirm   bool // q pressed with unsaved changes
+	help      bool // ? keyboard shortcuts overlay
+	filtering bool
+	filter    string
+	status    string
 
 	done, cancelled bool
 }
@@ -165,8 +169,12 @@ func (e *RoutineEditor) rows() []routineRow {
 		rows = append(rows, routineRow{id: id, inOrder: true, pos: i})
 	}
 	cat := ""
+	q := strings.ToLower(strings.TrimSpace(e.filter))
 	for _, s := range e.steps {
 		if slices.Contains(e.order, s.ID) {
+			continue
+		}
+		if q != "" && !strings.Contains(strings.ToLower(s.ID+" "+s.Label+" "+s.Category+" "+s.Command), q) {
 			continue
 		}
 		if s.Category != cat {
@@ -394,6 +402,9 @@ func (e *RoutineEditor) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		e.width, e.height = msg.Width, msg.Height
 	case statsTickMsg:
+		if e.asking {
+			e.frame++
+		}
 		return e, statsTick()
 	case recommendMsg:
 		e.asking = false
@@ -426,6 +437,37 @@ func (e *RoutineEditor) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		e.stopAsking()
 		e.cancelled, e.done = true, true
 		return e, tea.Quit
+	}
+	if e.help {
+		switch key {
+		case "?", "esc", "q", "enter":
+			e.help = false
+		}
+		return e, nil
+	}
+	if e.filtering {
+		switch key {
+		case "esc":
+			e.filtering, e.filter, e.cursor = false, "", 0
+		case "enter":
+			e.filtering = false
+		case "ctrl+u":
+			e.filter, e.cursor = "", 0
+		case "backspace":
+			if r := []rune(e.filter); len(r) > 0 {
+				e.filter = string(r[:len(r)-1])
+				e.cursor = 0
+			}
+		default:
+			if k.Type == tea.KeySpace {
+				e.filter += " "
+				e.cursor = 0
+			} else if k.Type == tea.KeyRunes && !k.Alt {
+				e.filter += string(k.Runes)
+				e.cursor = 0
+			}
+		}
+		return e, nil
 	}
 	if e.editBelow {
 		e.belowKey(key)
@@ -466,6 +508,10 @@ func (e *RoutineEditor) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return e, nil
 	}
 	switch key {
+	case "?":
+		e.help = true
+	case "/":
+		e.filtering = true
 	case "up", "k":
 		e.cursor = max(0, e.cursor-1)
 	case "down", "j":
@@ -538,6 +584,10 @@ func (e *RoutineEditor) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		e.done = true
 		return e, tea.Quit
 	case "esc", "q":
+		if e.filter != "" {
+			e.filter, e.cursor = "", 0
+			return e, nil
+		}
 		if e.asking {
 			e.stopAsking()
 			return e, nil
@@ -617,7 +667,7 @@ func (e *RoutineEditor) View() string {
 		}
 	}
 	keyHints := []hint{hk("↑↓", "uix.move"), hk("space", "uix.add_remove"), hk("shift+↑↓/J/K", "uix.reorder"),
-		hk("c", "uix.empty"), hk("u", "uix.undo"), hk("enter", "uix.save").must(), hk("esc", "uix.leave").must()}
+		hk("/", "uix.filter"), hk("c", "uix.empty"), hk("u", "uix.undo"), hk("enter", "uix.save").must(), hk("?", "uix.help"), hk("esc", "uix.leave").must()}
 	keyHints = append(keyHints, hk("f", "custom.ui_key_stop"), hk("b", "custom.ui_key_below"), hk("w", "custom.ui_key_days"))
 	if e.recommend != nil {
 		keyHints = append(keyHints, hk("i", "uix.ask_ai"))
@@ -644,7 +694,7 @@ func (e *RoutineEditor) View() string {
 		status = warnStyle.Render(i18n.T("uix.unsaved")) + " " + strings.TrimLeft(cardHints(inner-lipgloss.Width(i18n.T("uix.unsaved"))-1,
 			hk("s", "uix.save").must(), hk("n", "uix.discard").must(), hint{action: i18n.T("uix.keep_editing")}), " ")
 	case e.asking:
-		status = titleStyle.Render(gl.Note+" ") + mutedStyle.Render(truncate(i18n.T("custom.ui_asking"), inner-2))
+		status = titleStyle.Render(spinFrame(e.frame)+" ") + mutedStyle.Render(truncate(i18n.T("custom.ui_asking"), inner-2))
 	case e.recErr != "":
 		status = errStyle.Render(gl.Cross + " " + truncate(i18n.T("custom.ui_ai_failed", e.recErr), inner))
 	case e.status != "":
@@ -766,10 +816,45 @@ func (e *RoutineEditor) View() string {
 				line += "  " + faintStyle.Render(stats[s.ID])
 			}
 		}
+		if i == curRow {
+			line = activeRowStyle.Render(fit(truncateANSI(line, fw), fw))
+		} else {
+			line = truncateANSI(line, fw)
+		}
 		lines = append(lines, line)
 	}
 	if len(e.steps) == 0 {
 		lines = append(lines, "   "+mutedStyle.Render(i18n.T("custom.ui_no_steps")))
+	}
+
+	if e.help {
+		foot := chromeFooter(fw, "", hk("?/esc", "uix.close_help").must())
+		bodyH := max(8, e.height-4-len(foot))
+		card := renderHelpOverlay(i18n.T("slash.keys_title"), []helpSection{
+			{title: i18n.T("uix.keys_nav"), items: []helpItem{
+				{"↑↓/j/k", i18n.T("uix.move")},
+				{"/", i18n.T("uix.filter")},
+			}},
+			{title: i18n.T("uix.keys_actions"), items: []helpItem{
+				{"space", i18n.T("uix.add_remove")},
+				{"shift+↑↓/J/K", i18n.T("uix.reorder")},
+				{"f", i18n.T("custom.ui_key_stop")},
+				{"b", i18n.T("custom.ui_key_below")},
+				{"w", i18n.T("custom.ui_key_days")},
+				{"c / u", i18n.T("uix.empty") + " / " + i18n.T("uix.undo")},
+				{"enter / esc", i18n.T("uix.save") + " / " + i18n.T("uix.leave")},
+			}},
+		}, fw, bodyH)
+		return header + "\n" + rule + "\n" + card + "\n" + strings.Join(foot, "\n")
+	}
+
+	if e.filtering || e.filter != "" {
+		cur := ""
+		if e.filtering {
+			cur = gl.Cursor
+		}
+		status = titleStyle.Render("/"+e.filter+cur) + faintStyle.Render("  "+i18n.T("uix.clear")+": esc")
+		statusLines = 1
 	}
 
 	keyLines := strings.Split(hintBlock(fw, keyHints...), "\n")
@@ -857,7 +942,7 @@ func (e *RoutineEditor) recView(w int, header, rule string) string {
 		}
 	}
 	if len(removed) > 0 {
-		b.WriteString("\n   " + errStyle.Render("− ") + mutedStyle.Render(i18n.T("custom.ui_rec_removed", strings.Join(removed, ", "))) + "\n")
+		b.WriteString("\n   " + errStyle.Render(gl.Minus+" ") + mutedStyle.Render(i18n.T("custom.ui_rec_removed", strings.Join(removed, ", "))) + "\n")
 	}
 	b.WriteString(rule + "\n")
 	b.WriteString(hintBlock(max(30, e.width), hk("a/enter", "uix.use_rec").must(), hk("esc", "uix.keep_mine").must()))

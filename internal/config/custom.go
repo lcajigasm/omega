@@ -282,8 +282,12 @@ func SaveNamedRoutine(name string, r Routine) error {
 	return SaveRoutines(rs)
 }
 
-// writeAtomic replaces a file in one step.
+// writeAtomic replaces a file in one step, following a symlink so dotfiles
+// links stay intact.
 func writeAtomic(path string, data []byte) error {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}

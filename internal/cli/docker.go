@@ -30,7 +30,9 @@ type dockerDF struct {
 }
 
 func dockerUsage() ([]dockerDF, error) {
-	out, err := exec.Command("docker", "system", "df", "--format", "{{json .}}").Output()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "docker", "system", "df", "--format", "{{json .}}").Output()
 	if err != nil {
 		return nil, err
 	}
@@ -71,14 +73,20 @@ func totalSize(rows []dockerDF) float64 {
 	return t
 }
 
-var dockerRunning = func() bool { return exec.Command("docker", "info").Run() == nil }
+var dockerRunning = func() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, "docker", "info").Run() == nil
+}
 
 var dockerInstalled = func() bool { return runner.Has("docker") }
 
 func dockerDiskImage() string {
 	home, _ := os.UserHomeDir()
 	raw := filepath.Join(home, "Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw")
-	out, err := exec.Command("du", "-k", raw).Output()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "du", "-k", raw).Output()
 	if err != nil {
 		return ""
 	}

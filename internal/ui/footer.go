@@ -104,7 +104,7 @@ func (m *model) confirmLayout() (body string, keyLine int, buttons []confirmButt
 	write(title + "  " + mutedStyle.Render(i18n.T("ui.risk", riskLabel(e.Risk))))
 	write("")
 	name, arg := toolLabel(e.Tool, e.Command)
-	write(cmdStyle.Render(name) + mutedStyle.Render("(") + truncate(arg, max(10, w-12)) + mutedStyle.Render(")"))
+	write(cmdStyle.Render(name) + mutedStyle.Render("(") + truncate(arg, max(10, w-len(name)-12)) + mutedStyle.Render(")"))
 	if strings.HasPrefix(e.Tool, "run_step:") {
 		write(faintStyle.Render(truncate(oneLine(steps.Brief(e.Command)), max(10, w-6))))
 	}
@@ -148,7 +148,7 @@ func (m *model) confirmLayout() (body string, keyLine int, buttons []confirmButt
 		}
 	}
 	keyLine = line
-	write(renderLines([][]hint{hs}, ""))
+	write(cardHints(max(10, w-4), hs...))
 	if e.Risk >= safety.Dangerous {
 		write(faintStyle.Render(i18n.T("uix.enter_not")))
 	}
@@ -157,6 +157,9 @@ func (m *model) confirmLayout() (body string, keyLine int, buttons []confirmButt
 
 func (m *model) confirmView() string {
 	body, _, _ := m.confirmLayout()
+	if m.width < compactWidth {
+		return body
+	}
 	return confirmCard(m.pending.Risk).Width(m.width - 2).Render(body)
 }
 
@@ -290,7 +293,11 @@ func (m *model) footerView() string {
 	case m.state == stPassword:
 		top = m.passwordView()
 	case m.state == stIdle:
-		top = inputStyle.Width(m.width - 2).Render(m.input.View())
+		if m.width < compactWidth {
+			top = m.input.View()
+		} else {
+			top = inputStyle.Width(m.width - 2).Render(m.input.View())
+		}
 		if menu := m.menuView(); menu != "" {
 			return m.withSearchBar(top + "\n" + menu + "\n" + m.statusBlock())
 		}
@@ -306,23 +313,37 @@ func (m *model) footerView() string {
 			top = truncateANSI(top, m.width)
 		}
 	}
+	if top == "" {
+		return m.withSearchBar(m.statusBlock() + "\n" + keyLine)
+	}
 	return m.withSearchBar(top + "\n" + m.statusBlock() + "\n" + keyLine)
 }
 
 func (m *model) passwordView() string {
 	w := m.width - 6
+	if m.width < compactWidth {
+		w = max(10, m.width-2)
+	}
 	var b strings.Builder
 	b.WriteString(warnStyle.Render(i18n.T("ui.password_title")) + "\n")
 	if m.pending != nil && m.pending.Text != "" {
-		b.WriteString(faintStyle.Render(truncate(m.pending.Text, m.width-8)) + "\n")
+		b.WriteString(faintStyle.Render(truncate(m.pending.Text, max(10, w))) + "\n")
 	}
-	if m.pending != nil && m.pending.Failed {
+	failed := m.pending != nil && m.pending.Failed
+	if failed {
 		b.WriteString(errStyle.Render(i18n.T("ui.password_wrong")) + "\n")
 	}
 	b.WriteString("\n" + m.password.View() + "\n\n")
 	b.WriteString(mutedStyle.Render(i18n.T("ui.password_hint")) + "\n\n")
 	b.WriteString(cardHints(w, hk("enter", "uix.confirm").must(), hk("esc", "uix.skip_admin").must()))
-	return confirmWarnStyle.Width(m.width - 2).Render(b.String())
+	if m.width < compactWidth {
+		return b.String()
+	}
+	frame := confirmWarnStyle
+	if failed {
+		frame = confirmErrStyle
+	}
+	return frame.Width(m.width - 2).Render(b.String())
 }
 
 func (m *model) withSearchBar(base string) string {
@@ -336,19 +357,30 @@ func (m *model) withSearchBar(base string) string {
 			count = i18n.T("ui.search_count", m.searchAt+1, n)
 		}
 	}
-	bar := inputStyle.Width(m.width - 2).Render(i18n.T("ui.search_bar", m.searchQ, count))
-	return base + "\n" + bar + "\n" + hintLine(m.width, hk("enter", "uix.next"), hk("↑", "uix.previous"), hk("esc", "uix.close").must())
+	text := i18n.T("ui.search_bar", m.searchQ+gl.Cursor, count)
+	bar := text
+	if m.width >= compactWidth {
+		bar = inputStyle.Width(m.width - 2).Render(text)
+	}
+	return base + "\n" + bar + "\n" + hintLine(m.width, hk("enter", "uix.next"), hk("↑", "uix.previous"), hk("ctrl+u", "uix.clear"), hk("esc", "uix.close").must())
+}
+
+func (m *model) resizeWith(footer string) {
+	if !m.ready {
+		return
+	}
+	h := m.height - lipgloss.Height(footer) - m.topRows()
+	if h < 3 {
+		h = 3
+	}
+	m.vp.Height = h
 }
 
 func (m *model) resize() {
 	if !m.ready {
 		return
 	}
-	h := m.height - lipgloss.Height(m.footerView()) - 1 - m.topRows()
-	if h < 3 {
-		h = 3
-	}
-	m.vp.Height = h
+	m.resizeWith(m.footerView())
 }
 
 // startView is the screen before the terminal has said its size.
@@ -367,13 +399,14 @@ func (m *model) View() string {
 	if m.g != nil && m.state == stPlan {
 		return m.chromeTop() + "\n" + m.planView()
 	}
-	m.resize()
+	footer := m.footerView()
+	m.resizeWith(footer)
 	top := m.chromeTop() + "\n"
 	if m.panelShown() {
-		return top + lipgloss.JoinHorizontal(lipgloss.Top, m.vp.View(), m.panelView(m.vp.Height)) + "\n" + m.footerView()
+		return top + lipgloss.JoinHorizontal(lipgloss.Top, m.vp.View(), m.panelView(m.vp.Height)) + "\n" + footer
 	}
 	if m.g != nil {
-		return top + m.routeStrip() + "\n" + m.vp.View() + "\n" + m.footerView()
+		return top + m.routeStrip() + "\n" + m.vp.View() + "\n" + footer
 	}
-	return top + m.vp.View() + "\n" + m.footerView()
+	return top + m.vp.View() + "\n" + footer
 }

@@ -337,7 +337,7 @@ func (d *detRun) allowed(s steps.Step) bool {
 		return false
 	}
 	// The question is asked on the terminal even when stdout is JSON.
-	if !d.confirm(i18n.T("steps.confirm", stepName(s), s.Command)) {
+	if !d.confirm(i18n.T("steps.confirm", stepName(s), steps.Brief(s.Command))) {
 		d.report.Skipped = append(d.report.Skipped, planned(s, i18n.T("det.reason_declined")))
 		return false
 	}
@@ -482,6 +482,7 @@ func (d *detRun) custom(ctx context.Context) error {
 	}
 	cr := customRun{cfg: d.cfg, out: d.out, yes: d.f.yes, dryRun: d.f.dryRun, name: name, routine: rt,
 		find: steps.Find, tty: d.tty, confirm: d.confirm, sudo: d.sudo, free: systemFree, history: loadCustomHistory(),
+		now: time.Now, scheduled: config.Scheduled(),
 		exec: func(ctx context.Context, command string, timeout time.Duration, onLine func(string)) runner.Result {
 			start := time.Now()
 			res := d.exec(ctx, command, timeout, onLine)

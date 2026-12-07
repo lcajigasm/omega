@@ -111,7 +111,12 @@ func RunPlain(ctx context.Context, ag *agent.Agent, in io.Reader, interactive bo
 		case agent.EvMode:
 			fmt.Println(mutedStyle.Render("\n" + gl.Lifted + " " + i18n.T("ui.mode_lifted")))
 		case agent.EvConfirm:
-			fmt.Printf("\n%s (%s)\n  %s\n", warnStyle.Render(i18n.T("ui.confirm")), i18n.T("ui.risk", riskLabel(e.Risk)), cmdStyle.Render(e.Command))
+			name, arg := toolLabel(e.Tool, e.Command)
+			shown := name
+			if arg != "" {
+				shown += "(" + arg + ")"
+			}
+			fmt.Printf("\n%s (%s)\n  %s\n", warnStyle.Render(i18n.T("ui.confirm")), i18n.T("ui.risk", riskLabel(e.Risk)), cmdStyle.Render(shown))
 			if e.Reason != "" {
 				fmt.Println(mutedStyle.Render("  " + strings.ReplaceAll(e.Reason, "\n", "\n  ")))
 			}
@@ -163,6 +168,10 @@ func RunPlain(ctx context.Context, ag *agent.Agent, in io.Reader, interactive bo
 			fmt.Println()
 			reply(ctx, e.Secret, pw)
 		case agent.EvChoice:
+			if !interactive {
+				reply(ctx, e.Picks, nil)
+				continue
+			}
 			opts := make([]Option, len(e.Choices))
 			for i, c := range e.Choices {
 				opts[i] = Option{ID: c.ID, Label: c.Label, Detail: c.Detail, Badge: c.Impact, Risk: c.Risk}
@@ -194,7 +203,7 @@ func RunPlain(ctx context.Context, ag *agent.Agent, in io.Reader, interactive bo
 			}
 			fmt.Println()
 			fmt.Println(mutedStyle.Render(summaryLine(stats.Elapsed, stats.Usage.Input()+stats.Usage.OutputTokens, cost)))
-			fmt.Println(mutedStyle.Render(i18n.T("run.log", ag.LogPath())))
+			fmt.Println(mutedStyle.Render(i18n.T("run.log", homeTilde(ag.LogPath()))))
 		}
 	}
 }

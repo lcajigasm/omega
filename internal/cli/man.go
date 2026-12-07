@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -12,6 +11,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/lcajigasm/omega/internal/i18n"
+	"github.com/lcajigasm/omega/internal/ui"
 )
 
 func manCmd(rootCmd *cobra.Command) *cobra.Command {
@@ -36,7 +36,7 @@ func manCmd(rootCmd *cobra.Command) *cobra.Command {
 					return err
 				}
 				abs, _ := filepath.Abs(manFile)
-				fmt.Fprintln(cmd.OutOrStdout(), "✓ "+i18n.T("man.written", abs))
+				say(cmd.OutOrStdout(), ui.MarkOK, i18n.T("man.written", abs))
 				return nil
 			}
 			return showMan(cmd.OutOrStdout(), content)
@@ -57,13 +57,27 @@ func englishManPage() string {
 }
 
 // manViewer is how the page is shown at a terminal; tests replace it.
+// Uses a temp file rather than GNU-only `man -l -` so BSD man(1) on macOS
+// renders the page identically to Linux.
 var manViewer = func(page string) error {
 	if _, err := exec.LookPath("man"); err != nil {
 		return err
 	}
-	c := exec.Command("man", "-l", "-")
-	c.Stdin = strings.NewReader(page)
-	c.Stdout, c.Stderr = os.Stdout, os.Stderr
+	f, err := os.CreateTemp("", "omega-*.1")
+	if err != nil {
+		return err
+	}
+	path := f.Name()
+	defer os.Remove(path)
+	if _, err := io.WriteString(f, page); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	c := exec.Command("man", path)
+	c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return c.Run()
 }
 

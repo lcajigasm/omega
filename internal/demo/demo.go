@@ -157,10 +157,18 @@ func Exec(ctx context.Context, command string, _ time.Duration, onLine func(stri
 				onLine(l)
 			}
 		}
-		time.Sleep(400 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return runner.Result{ExitCode: -1, Duration: time.Since(start)}
+		case <-time.After(400 * time.Millisecond):
+		}
 		return runner.Result{ExitCode: o.exit, Output: strings.Join(all, "\n"), Duration: time.Since(start) + 2*time.Second}
 	}
-	time.Sleep(500 * time.Millisecond)
+	select {
+	case <-ctx.Done():
+		return runner.Result{ExitCode: -1, Duration: time.Since(start)}
+	case <-time.After(500 * time.Millisecond):
+	}
 	return runner.Result{Output: "ok", Duration: time.Since(start)}
 }
 

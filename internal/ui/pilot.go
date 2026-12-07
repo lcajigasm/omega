@@ -32,6 +32,8 @@ type PilotInfo struct {
 	Title string
 	// Ultra puts omega ultra's badge on the top bar.
 	Ultra bool
+	// Magic puts omega magic's badge on the top bar.
+	Magic bool
 	// Found, when set, is what the run has gathered so far (the actions of
 	// an audit and the space they free), shown on the right of the top bar.
 	Found func() (n int, bytes int64)
@@ -45,7 +47,10 @@ func (i PilotInfo) title() string {
 	if t == "" {
 		t = i18n.T("pilot.title")
 	}
-	if i.Ultra {
+	switch {
+	case i.Magic:
+		t += " " + magicBadge.Render(" MAGIC ")
+	case i.Ultra:
 		t += " " + ultraBadge.Render(" ULTRA ")
 	}
 	return t
@@ -178,6 +183,7 @@ type pilotModel struct {
 	began                time.Time
 	stopping, finished   bool
 	skipping             bool // the running stage is being ended with s
+	help                 bool // keyboard shortcuts overlay
 	scroll               int  // lines of "done so far" hidden below, when scrolled back
 	title                string
 }
@@ -208,7 +214,11 @@ func RunPilot(info PilotInfo, stages []GuideStage, run StageRunner) (results []S
 	lipgloss.HasDarkBackground()
 	defer watchStats()()
 	m := newPilotModel(info, stages)
-	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithOutput(os.Stdout))
+	opts := []tea.ProgramOption{tea.WithAltScreen(), tea.WithOutput(os.Stdout)}
+	if mouseWanted() {
+		opts = append(opts, tea.WithMouseCellMotion())
+	}
+	p := tea.NewProgram(m, opts...)
 	m.host.send = p.Send
 	// Whatever prints while the screen is up (a stage without the model, a
 	// hook) would draw over it: it is read and shown as the stage's output.
@@ -286,7 +296,15 @@ func (m *pilotModel) results() []StageResult {
 	return out
 }
 
-func (m *pilotModel) Init() tea.Cmd { return doTick() }
+func pilotTick() tea.Cmd {
+	d := tick
+	if reducedMotion() {
+		d = time.Second
+	}
+	return tea.Tick(d, func(t time.Time) tea.Msg { return tickMsg(t) })
+}
+
+func (m *pilotModel) Init() tea.Cmd { return pilotTick() }
 
 // windowTitle is the terminal's title while the run goes on: the run is
 // often left in a tab of its own, and the title says how it is going
@@ -303,11 +321,11 @@ func (m *pilotModel) windowTitle() string {
 				mark = gl.Cross
 			}
 		}
-		return gl.Brand + " omega " + mark + " " + count
+		return gl.Brand + " " + mark + " " + count
 	case m.cur >= 0:
-		return gl.Brand + " omega " + count + " " + gl.Sep + " " + m.stages[m.cur].Title
+		return gl.Brand + " " + count + " " + gl.Sep + " " + m.stages[m.cur].Title
 	}
-	return gl.Brand + " omega " + count
+	return gl.Brand + " " + count
 }
 
 func (m *pilotModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -337,10 +355,37 @@ func (m *pilotModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.cheer > 0 {
 			m.cheer--
 		}
-		return m, doTick()
+		return m, pilotTick()
+
+	case tea.MouseMsg:
+		switch msg.Button {
+		case tea.MouseButtonWheelUp:
+			m.scroll += 3
+		case tea.MouseButtonWheelDown:
+			m.scroll = max(0, m.scroll-3)
+		}
+		return m, nil
 
 	case tea.KeyMsg:
+		if m.help {
+			switch msg.String() {
+			case "?", "esc", "q", "enter":
+				m.help = false
+			case "ctrl+c":
+				return m, tea.Quit
+			}
+			return m, nil
+		}
+		if m.finished {
+			switch msg.String() {
+			case "q", "enter", "esc", "ctrl+c":
+				return m, tea.Quit
+			}
+		}
 		switch msg.String() {
+		case "?":
+			m.help = true
+			return m, nil
 		case "s":
 			// End the stage that is running and go on with the next. A
 			// stage without a session (a report, the built-in steps) has
@@ -357,11 +402,14 @@ func (m *pilotModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "down", "j":
 			m.scroll = max(0, m.scroll-1)
 			return m, nil
-		case "pgup":
+		case "pgup", "ctrl+u":
 			m.scroll += max(1, m.height/2)
 			return m, nil
-		case "pgdown":
+		case "pgdown", "ctrl+d":
 			m.scroll = max(0, m.scroll-max(1, m.height/2))
+			return m, nil
+		case "home", "g":
+			m.scroll = len(m.acts)
 			return m, nil
 		case "end", "G":
 			m.scroll = 0

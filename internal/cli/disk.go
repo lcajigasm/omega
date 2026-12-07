@@ -117,7 +117,7 @@ func parseMinSize(s string) (int64, error) {
 func diskFolder(args []string, fallback string) (string, error) {
 	dir := fallback
 	if len(args) >= 1 {
-		dir = args[0]
+		dir = expandHome(args[0])
 	}
 	fi, err := os.Stat(dir)
 	if err != nil {

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rebuild the wiki's manual pages from docs/manual. usage: wiki_sync.py <manual dir> <out dir>"""
 import re, sys, os
-PAGES = {"development.md": "How-it-works-and-development", "help.md": "Troubleshooting-and-FAQ", "install.md": "Install-and-set-up",
+PAGES = {"assistants.md": "Configuration-assistants", "development.md": "How-it-works-and-development", "help.md": "Troubleshooting-and-FAQ", "install.md": "Install-and-set-up",
          "interface.md": "The-interface", "linux.md": "Linux", "mac.md": "Your-Mac", "models.md": "Models-and-cost",
          "reference.md": "Reference", "safety.md": "Safety-approvals-and-memory", "tasks.md": "Tasks-and-the-guided-run",
          "tools.md": "Your-tools", "windows.md": "Windows", "README.md": "Home"}

@@ -182,6 +182,36 @@ maintenance** runs the whole of ultra in one session (the app runs one
 session at a time), with the same evidence, checks and questions; the
 Automatic mode button is off while it runs.
 
+### Permissions first, then the whole suite: omega magic
+
+```bash
+omega magic                     # check permissions, then run the full suite
+omega magic --check             # check permissions only and exit
+omega magic --review            # review the saved plan without auditing again
+omega magic --only deep,care    # check permissions, then run selected stages
+omega magic --dry-run           # check permissions, audit and print planned steps
+```
+
+`omega magic` runs the exact same complete two-stage suite as `omega ultra`,
+starting with an interactive **permissions preflight**:
+
+1. **Permissions check.** Before touching anything, omega verifies that the
+   process running it holds every macOS privacy permission the full suite
+   needs (**Full Disk Access**, **Automation → System Events**, and
+   **App Management**, plus optional **Developer Tools**), along with
+   administrator (`sudo`) and AI provider readiness.
+   - If everything required is already granted, omega confirms it in one line
+     and launches straight into the audit.
+   - If any required permission is missing or waiting for the terminal to be
+     reopened, omega opens a full-screen preflight screen where you can grant
+     each permission directly (`f`/`enter` triggers macOS's Automation prompt
+     or opens the System Settings privacy pane and reveals the app in Finder),
+     recheck live (`r`), continue anyway (`c`), or stop (`q`/`esc`).
+2. **Full two-stage suite.** Once permissions are verified, `omega magic`
+   runs every stage of `omega ultra` (deep read-only audit on the strongest
+   models, followed by the full-screen interactive plan review and model-free
+   execution of only the actions you tick).
+
 omega takes more than the exact names. All of these work:
 
 | You type | omega runs |

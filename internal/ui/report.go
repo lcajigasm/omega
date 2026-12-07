@@ -79,9 +79,13 @@ func (r *Report) Width() int { return r.width }
 
 // Title opens the output: "Ω  title  · detail".
 func (r *Report) Title(title, detail string) {
-	s := r.accent.Render("Ω  " + title)
+	mark := "Ω  "
+	if asciiMode() {
+		mark = ""
+	}
+	s := r.accent.Render(mark + title)
 	if detail != "" {
-		s += r.muted.Render("  · " + detail)
+		s += r.muted.Render("  " + gl.Sep + " " + detail)
 	}
 	fmt.Fprintln(r.w, s)
 }
@@ -101,19 +105,19 @@ func (r *Report) Section(name string, count int) {
 func (r *Report) Glyph(m Mark) string {
 	switch m {
 	case MarkOK:
-		return r.ok.Render("✓")
+		return r.ok.Render(gl.Check)
 	case MarkWarn:
-		return r.warn.Render("!")
+		return r.warn.Render(gl.Error)
 	case MarkErr:
-		return r.err.Render("✗")
+		return r.err.Render(gl.Cross)
 	case MarkOff:
-		return r.faint.Render("·")
+		return r.faint.Render(gl.Pending)
 	case MarkSkip:
-		return r.faint.Render("–")
+		return r.faint.Render(gl.Dash)
 	case MarkInfo:
-		return r.accent.Render("›")
+		return r.accent.Render(gl.Crumb)
 	case MarkCurrent:
-		return r.accent.Render("▸")
+		return r.accent.Render(gl.Focus)
 	}
 	return " "
 }
@@ -301,18 +305,31 @@ func wrapText(s string, width int) []string {
 		line := ""
 		for _, word := range strings.Fields(para) {
 			for lipgloss.Width(word) > width {
-				// A word longer than the line (a path, a URL) is cut.
+				// A word longer than the line (a path, a URL) is cut by display width.
 				if line != "" {
 					out = append(out, line)
 					line = ""
 				}
-				rs := []rune(word)
-				cut := width
-				if cut > len(rs) {
-					cut = len(rs)
+				plain := stripANSI(word)
+				var chunk strings.Builder
+				col := 0
+				cutIdx := 0
+				for i, rn := range plain {
+					rw := lipgloss.Width(string(rn))
+					if col+rw > width && col > 0 {
+						break
+					}
+					chunk.WriteRune(rn)
+					col += rw
+					cutIdx = i + len(string(rn))
 				}
-				out = append(out, string(rs[:cut]))
-				word = string(rs[cut:])
+				if cutIdx == 0 {
+					out = append(out, plain)
+					word = ""
+					break
+				}
+				out = append(out, chunk.String())
+				word = plain[cutIdx:]
 			}
 			switch {
 			case word == "":
@@ -350,5 +367,5 @@ func (r *Report) StepRisk(risk string) string {
 // when something was cut. Newlines become spaces.
 func (r *Report) Clip(s string, indent int) string {
 	s = strings.Join(strings.Fields(s), " ")
-	return ansi.Truncate(s, max(10, r.width-indent), "…")
+	return ansi.Truncate(s, max(10, r.width-indent), gl.Ellipsis)
 }

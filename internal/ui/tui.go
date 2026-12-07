@@ -62,6 +62,7 @@ type entry struct {
 	output   []string
 	lines    int
 	errText  string // why a tool failed, shown on the card
+	expanded bool   // per-entry expand toggle
 	stage    int    // enStage: index of the stage,
 	ord, of  int    // and its position among the stages of the run
 
@@ -122,6 +123,9 @@ type model struct {
 	searchOn bool
 	searchQ  string
 	searchAt int // index of the current transcript match; -1 when there is none
+
+	promptHist []string // previous messages sent in stIdle
+	histIdx    int      // -1 when typing a new line
 
 	md      *glamour.TermRenderer
 	mdWidth int
@@ -218,11 +222,12 @@ func newModel(ag *agent.Agent, cancel context.CancelFunc, h Header) *model {
 	m.verb = m.verbs[0]
 	m.password = textinput.New()
 	m.password.EchoMode = textinput.EchoPassword
-	m.password.EchoCharacter = '•'
-	m.password.Prompt = "🔒 "
+	m.password.EchoCharacter = gl.Mask
+	m.password.Prompt = gl.Lock
 	m.password.CharLimit = 256
 	m.stats.Model = h.Model
 	m.focus = -1
+	m.histIdx = -1
 	m.entries = append(m.entries, &entry{kind: enWelcome})
 	return m
 }
@@ -239,13 +244,21 @@ func (m *model) waitEvent() tea.Cmd {
 	}
 }
 
-func doTick() tea.Cmd { return tea.Tick(tick, func(t time.Time) tea.Msg { return tickMsg(t) }) }
+func (m *model) nextTick() tea.Cmd {
+	// Animate at 10Hz only while active and motion is enabled; otherwise tick
+	// once a second to keep live system stats fresh without burning CPU.
+	d := tick
+	if reducedMotion() || (!m.thinking && m.current == nil && m.state != stRunning) {
+		d = time.Second
+	}
+	return tea.Tick(d, func(t time.Time) tea.Msg { return tickMsg(t) })
+}
 
 func (m *model) Init() tea.Cmd {
 	if m.ag == nil {
-		return doTick()
+		return m.nextTick()
 	}
-	return tea.Batch(m.waitEvent(), doTick())
+	return tea.Batch(m.waitEvent(), m.nextTick())
 }
 
 // ---------- update ----------
@@ -286,7 +299,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.thinking || m.current != nil {
 			m.refresh()
 		}
-		cmds = append(cmds, doTick())
+		cmds = append(cmds, m.nextTick())
 
 	case agent.Event:
 		if cmd := m.handleEvent(msg); cmd != nil {
@@ -443,6 +456,13 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 			return tea.Quit
 		}
 	}
+	if msg.String() == "e" && m.state != stIdle && m.state != stPassword && m.state != stChoice {
+		if e := m.focusedEntry(); e != nil {
+			e.expanded = !e.expanded
+			m.refresh()
+			return nil
+		}
+	}
 	if m.jumpKey(msg, true) {
 		return nil
 	}
@@ -457,6 +477,33 @@ func (m *model) idleKey(msg tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 	empty := strings.TrimSpace(m.input.Value()) == ""
+	switch msg.String() {
+	case "alt+p":
+		if len(m.promptHist) > 0 {
+			if m.histIdx < 0 {
+				m.histIdx = len(m.promptHist) - 1
+			} else if m.histIdx > 0 {
+				m.histIdx--
+			}
+			m.input.SetValue(m.promptHist[m.histIdx])
+			m.input.CursorEnd()
+			m.menuSel = 0
+		}
+		return nil
+	case "alt+n":
+		if m.histIdx >= 0 {
+			m.histIdx++
+			if m.histIdx >= len(m.promptHist) {
+				m.histIdx = -1
+				m.input.Reset()
+			} else {
+				m.input.SetValue(m.promptHist[m.histIdx])
+				m.input.CursorEnd()
+			}
+			m.menuSel = 0
+		}
+		return nil
+	}
 	switch msg.Type {
 	case tea.KeyEnter:
 		text := strings.TrimSpace(m.input.Value())
@@ -466,7 +513,11 @@ func (m *model) idleKey(msg tea.KeyMsg) tea.Cmd {
 		m.input.Blur()
 		m.state = stRunning
 		m.interrupted = false
+		m.histIdx = -1
 		if text != "" {
+			if len(m.promptHist) == 0 || m.promptHist[len(m.promptHist)-1] != text {
+				m.promptHist = append(m.promptHist, text)
+			}
 			m.add(&entry{kind: enUser, text: text})
 		}
 		ch := m.ag.Input()

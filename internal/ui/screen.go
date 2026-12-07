@@ -54,21 +54,30 @@ func screen(view string, width, height int) string {
 		grid[y][x] = r
 		for k := 1; k < w; k++ {
 			if x+k < width {
-				grid[y][x+k] = ' '
+				grid[y][x+k] = 0 // continuation cell of a wide rune
 			}
 		}
 		x += w
 	}
+	rowStr := func(cells []rune) string {
+		var r strings.Builder
+		for _, c := range cells {
+			if c != 0 {
+				r.WriteRune(c)
+			}
+		}
+		return strings.TrimRight(r.String(), " ")
+	}
 	var b strings.Builder
 	last := height - 1
-	for last > 0 && strings.TrimSpace(string(grid[last])) == "" {
+	for last > 0 && strings.TrimSpace(rowStr(grid[last])) == "" {
 		last--
 	}
 	for row := 0; row <= last; row++ {
 		if row > 0 {
 			b.WriteByte('\n')
 		}
-		b.WriteString(strings.TrimRight(string(grid[row]), " "))
+		b.WriteString(rowStr(grid[row]))
 	}
 	return b.String()
 }

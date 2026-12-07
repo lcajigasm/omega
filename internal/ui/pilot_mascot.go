@@ -477,10 +477,23 @@ func asciiAvatar(mood, frame int) []string {
 		mid("'.         .'", 23),
 		" " + footL + strings.Repeat(" ", 7) + footR + " ",
 	}
+	ink := asciiMoodStyle(mood)
 	for i := range rows {
-		rows[i] = accentStyle.Render(mid(rows[i], avatarWidth))
+		rows[i] = ink.Render(mid(rows[i], avatarWidth))
 	}
 	return rows
+}
+
+func asciiMoodStyle(mood int) lipgloss.Style {
+	switch mood {
+	case moodOops, moodSad:
+		return errStyle
+	case moodHappy:
+		return okStyle
+	case moodStop:
+		return mutedStyle
+	}
+	return accentStyle
 }
 
 // asciiMascot is the small mascot for a terminal without block characters.
@@ -503,8 +516,9 @@ func asciiMascot(mood, frame int) []string {
 		eyes = " - - "
 	}
 	rows := []string{" .---.  ", "(" + eyes + ") ", "/| O |\\ ", " '---'  "}
+	ink := asciiMoodStyle(mood)
 	for i := range rows {
-		rows[i] = accentStyle.Render(mid(rows[i], mascotWidth))
+		rows[i] = ink.Render(mid(rows[i], mascotWidth))
 	}
 	return rows
 }

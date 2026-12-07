@@ -67,7 +67,7 @@ const sudoCasks = `omega_sudocasks() { cr=$(brew --caskroom 2>/dev/null) && [ -d
 // adds them to the list of casks the upgrade skips.
 const sudoWarning = `if [ "$OMEGA_SUDO" = no ]; then sc=$(omega_sudocasks); if [ -n "$sc" ]; then ` +
 	`echo "omega: these casks ask for the administrator password to upgrade, and this run has no sudo; they are left out (run omega with --sudo, or brew upgrade --cask <name> yourself):"; ` +
-	`printf '  %s\n' $sc; gone=$(printf '%s\n%s\n' "$gone" "$sc" | grep -v '^$'); fi; fi; `
+	`printf '%s\n' "$sc" | sed 's/^/  /'; gone=$(printf '%s\n%s\n' "$gone" "$sc" | grep -v '^$'); fi; fi; `
 
 // keepCasks defines omega_keep, which in an unattended run (OMEGA_UNATTENDED=1,
 // set by omega) lists the outdated casks an upgrade would disturb, each

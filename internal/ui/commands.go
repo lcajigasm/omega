@@ -182,8 +182,11 @@ func (m *model) complete(s suggestion) {
 // submitCommand runs a slash command typed in the input box. When the text
 // is a prefix of a command, the highlighted suggestion runs instead.
 func (m *model) submitCommand(text string) tea.Cmd {
-	if sugg := m.suggestions(); len(sugg) > 0 && !m.isCommand(text) {
-		text = sugg[min(m.menuSel, len(sugg)-1)].value
+	if sugg := m.suggestions(); len(sugg) > 0 {
+		sel := sugg[min(m.menuSel, len(sugg)-1)].value
+		if !m.isCommand(text) || (strings.HasPrefix(m.input.Value(), text+" ") && strings.Contains(sel, " ")) {
+			text = sel
+		}
 	}
 	m.input.Reset()
 	m.menuSel = 0
@@ -400,6 +403,9 @@ func helpKey(k string) string {
 	if k == "y / n / a" && yesKey() != "y" {
 		return yesKey() + "/y / n / a"
 	}
+	if gl.Up != "↑" {
+		k = strings.ReplaceAll(k, "↑↓", i18n.T("uix.k_up")+"/"+i18n.T("uix.k_down"))
+	}
 	return k
 }
 
@@ -460,7 +466,7 @@ func (m *model) helpView() string {
 			}
 			k := helpKeys[i]
 			label := pad(helpKey(k[0]), 16)
-			cell := " " + cmdStyle.Render(label) + mutedStyle.Render(truncate(i18n.T(k[1]), max(12, colW-19)))
+			cell := " " + cmdStyle.Render(label) + mutedStyle.Render(truncate(i18n.T(k[1]), max(10, colW-19)))
 			if c < cols-1 {
 				cell = pad(cell, colW)
 			}
@@ -468,7 +474,11 @@ func (m *model) helpView() string {
 		}
 		b.WriteString(line + "\n")
 	}
-	return cardStyle.Width(w).Render(strings.TrimRight(b.String(), "\n"))
+	body := strings.TrimRight(b.String(), "\n")
+	if m.width < compactWidth {
+		return body
+	}
+	return cardStyle.Width(w).Render(body)
 }
 
 // menuView renders the autocomplete menu under the input box.

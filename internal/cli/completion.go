@@ -168,6 +168,60 @@ func registerCompletions(root *cobra.Command) {
 			_ = c.RegisterFlagCompletionFunc("interval", fixed("daily", "weekly", "monthly"))
 		}
 	}
+	// Stage IDs for full, ultra and magic (--only, --skip).
+	var fullStageIDs, ultraStageIDs []string
+	for _, s := range fullStages {
+		fullStageIDs = append(fullStageIDs, s.id)
+	}
+	for _, s := range ultraStages() {
+		ultraStageIDs = append(ultraStageIDs, s.id)
+	}
+	for _, pair := range []struct {
+		name   string
+		stages []string
+	}{{"full", fullStageIDs}, {"ultra", ultraStageIDs}, {"magic", ultraStageIDs}} {
+		if c, _, err := root.Find([]string{pair.name}); err == nil && c.Name() == pair.name {
+			for _, fl := range []string{"only", "skip"} {
+				if c.Flags().Lookup(fl) != nil {
+					_ = c.RegisterFlagCompletionFunc(fl, fixed(pair.stages...))
+				}
+			}
+		}
+	}
+	// Provider names for auth set / auth remove.
+	for _, sub := range []string{"set", "remove"} {
+		if c, _, err := root.Find([]string{"auth", sub}); err == nil && c.Name() == sub {
+			c.ValidArgsFunction = func(_ *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+				if len(args) > 0 {
+					return nil, cobra.ShellCompDirectiveNoFileComp
+				}
+				return providers, cobra.ShellCompDirectiveNoFileComp
+			}
+		}
+	}
+	// Keys and values for config set.
+	if c, _, err := root.Find([]string{"config", "set"}); err == nil && c.Name() == "set" {
+		var keys []string
+		for _, sv := range settingValues {
+			keys = append(keys, sv.key)
+		}
+		c.ValidArgsFunction = func(_ *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+			if len(args) == 0 {
+				return keys, cobra.ShellCompDirectiveNoFileComp
+			}
+			if len(args) == 1 {
+				for _, sv := range settingValues {
+					if sv.key == args[0] {
+						if sv.key == "provider" {
+							return providers, cobra.ShellCompDirectiveNoFileComp
+						}
+						return sv.values, cobra.ShellCompDirectiveNoFileComp
+					}
+				}
+			}
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+	}
 }
 
 // completeModels offers the models of the provider named on the command

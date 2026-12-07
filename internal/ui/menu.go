@@ -53,6 +53,7 @@ type menuModel struct {
 	asking        *MenuItem // the row whose value is being typed
 	value         string
 	width, height int
+	help          bool
 	picked        []string
 	started       bool
 }
@@ -157,7 +158,28 @@ func (m *menuModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 	case statsTickMsg:
 		return m, statsTick()
+	case tea.MouseMsg:
+		if m.asking != nil || m.help {
+			return m, nil
+		}
+		rows, cursor := m.rows()
+		switch msg.Button {
+		case tea.MouseButtonWheelUp:
+			*cursor = wrap(*cursor, -1, len(rows))
+		case tea.MouseButtonWheelDown:
+			*cursor = wrap(*cursor, 1, len(rows))
+		}
+		return m, nil
 	case tea.KeyMsg:
+		if m.help {
+			switch msg.String() {
+			case "?", "esc", "q", "enter":
+				m.help = false
+			case "ctrl+c":
+				return m, tea.Quit
+			}
+			return m, nil
+		}
 		if m.asking != nil {
 			return m, m.updateAsking(msg)
 		}
@@ -165,6 +187,13 @@ func (m *menuModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "ctrl+c":
 			return m, tea.Quit
+		case "?":
+			if m.filter == "" {
+				m.help = true
+				return m, nil
+			}
+			m.filter += "?"
+			m.refilter()
 		case "esc":
 			if m.filter != "" {
 				m.filter = ""
@@ -242,10 +271,68 @@ func (m *menuModel) updateAsking(msg tea.KeyMsg) tea.Cmd {
 	return nil
 }
 
+func (m *menuModel) previewPane(it *MenuItem, pw, h int) []string {
+	var out []string
+	inner := max(16, pw-2)
+	out = append(out, panelHead(i18n.T("uix.preview"), "", inner))
+	if it != nil {
+		out = append(out, "", titleStyle.Render(truncate(it.Label, inner)))
+		if it.Detail != "" {
+			out = append(out, "")
+			for _, l := range wrapText(it.Detail, inner) {
+				out = append(out, mutedStyle.Render(l))
+			}
+		}
+		if len(it.Children) > 0 {
+			out = append(out, "", faintStyle.Render(i18n.T("uix.subcommands")))
+			for i, ch := range it.Children {
+				if i >= 6 {
+					out = append(out, faintStyle.Render("  "+gl.Ellipsis))
+					break
+				}
+				out = append(out, "  "+accentStyle.Render(gl.Crumb)+" "+cmdStyle.Render(truncate(ch.Label, inner-4)))
+			}
+		} else if len(it.Options) > 0 {
+			out = append(out, "", faintStyle.Render(i18n.T("uix.variants")))
+			for i, op := range it.Options {
+				if i >= 5 {
+					out = append(out, faintStyle.Render("  "+gl.Ellipsis))
+					break
+				}
+				out = append(out, "  "+dimStyle.Render("+")+" "+mutedStyle.Render(truncate(op.Label, inner-4)))
+			}
+		}
+	}
+	if m.info.Provider != "" || m.info.LastRun != "" {
+		out = append(out, "", panelHead(i18n.T("uix.session_info"), "", inner))
+		if m.info.Provider != "" {
+			v := m.info.Provider
+			if m.info.Model != "" {
+				v += " " + gl.Sep + " " + m.info.Model
+			}
+			out = append(out, "  "+mutedStyle.Render(truncate(v, inner-2)))
+		}
+		if m.info.LastRun != "" {
+			out = append(out, "  "+faintStyle.Render(i18n.T("menu.last_run")+" "+m.info.LastRun))
+		}
+	}
+	if len(out) > h {
+		out = out[:h]
+	}
+	return out
+}
+
 func (m *menuModel) View() string {
 	full := max(m.width, 20)
-	w := min(full-2, 108)
 	compact := m.width > 0 && m.width < compactWidth
+	split := full >= 96 && m.asking == nil
+	listW := min(full-2, 108)
+	paneW := 0
+	if split {
+		paneW = min(40, max(30, full/3))
+		listW = full - paneW - 4
+	}
+	w := listW
 	var info []string
 	if m.info.Version != "" {
 		info = append(info, m.info.Version)
@@ -267,6 +354,25 @@ func (m *menuModel) View() string {
 	}
 	head := strings.Join(headLines, "\n")
 
+	if m.help {
+		foot := strings.Join(chromeFooter(full, "", hk("?/esc", "uix.close_help").must()), "\n")
+		bodyH := max(8, m.height-lipgloss.Height(head)-lipgloss.Height(foot)-2)
+		card := renderHelpOverlay(i18n.T("slash.keys_title"), []helpSection{
+			{title: i18n.T("uix.keys_nav"), items: []helpItem{
+				{"↑↓", i18n.T("uix.move")},
+				{"home/end", i18n.T("uix.move")},
+				{"←/esc", i18n.T("uix.back")},
+			}},
+			{title: i18n.T("uix.keys_actions"), items: []helpItem{
+				{"enter", i18n.T("uix.open_run")},
+				{"→/tab", i18n.T("uix.options")},
+				{"a-z", i18n.T("uix.type_search")},
+				{"q", i18n.T("uix.quit")},
+			}},
+		}, full, bodyH)
+		return head + "\n\n" + card + "\n" + foot
+	}
+
 	rows, cursor := m.rows()
 	// Where the user is: omega › config › set language.
 	var crumbs []string
@@ -281,14 +387,18 @@ func (m *menuModel) View() string {
 	if compact {
 		labelW = w - 2 // the label takes the line; the detail goes
 	}
-	// The group rules run as far as the rows under them.
+	// The group rules run as far as the rows under them (or the pane width in split view).
 	ruleW := labelW
-	for _, it := range rows {
-		if !compact {
-			ruleW = max(ruleW, labelW+min(lipgloss.Width(it.Detail), max(10, w-labelW-6)))
+	if split {
+		ruleW = w - 3
+	} else {
+		for _, it := range rows {
+			if !compact {
+				ruleW = max(ruleW, labelW+min(lipgloss.Width(it.Detail), max(10, w-labelW-6)))
+			}
 		}
+		ruleW = min(ruleW, w-2)
 	}
-	ruleW = min(ruleW, w-2)
 	var lines []string
 	if len(crumbs) > 0 && m.filter == "" {
 		lines = append(lines, "  "+faintStyle.Render(gl.Back+" ")+mutedStyle.Render(strings.Join(crumbs, faintStyle.Render("  "+gl.Crumb+"  "))), "")
@@ -321,7 +431,8 @@ func (m *menuModel) View() string {
 		}
 		if n == *cursor {
 			cursorLine = len(lines)
-			lines = append(lines, titleStyle.Render(gl.Pointer+" "+label)+detail)
+			rowLine := titleStyle.Render(gl.Pointer+" "+label) + detail
+			lines = append(lines, activeRowStyle.Render(fit(rowLine, w)))
 		} else {
 			lines = append(lines, "  "+cmdStyle.Render(label)+mutedStyle.Render(detail))
 		}
@@ -330,24 +441,32 @@ func (m *menuModel) View() string {
 		lines = append(lines, "  "+mutedStyle.Render(i18n.T("menu.no_match", m.filter)))
 	}
 
+	var curItem *MenuItem
+	if *cursor >= 0 && *cursor < len(rows) {
+		curItem = &rows[*cursor]
+	}
 	var hints []hint
 	switch {
 	case m.asking != nil:
-		ask := "  " + titleStyle.Render(m.asking.Label) + "\n  " + mutedStyle.Render(m.asking.Ask+": ") + m.value + "█"
-		foot := chromeFooter(full, "", hint{action: i18n.T("uix.type_value")}, hk("enter", "uix.run").must(), hk("esc", "uix.back").must())
-		return head + "\n\n" + ask + "\n\n" + strings.Join(foot, "\n")
+		ask := "  " + titleStyle.Render(m.asking.Label) + "\n  " + mutedStyle.Render(m.asking.Ask+": ") + m.value + titleStyle.Render(gl.Cursor)
+		foot := strings.Join(chromeFooter(full, "", hint{action: i18n.T("uix.type_value")}, hk("enter", "uix.run").must(), hk("esc", "uix.back").must()), "\n")
+		gap := max(1, m.height-lipgloss.Height(head)-lipgloss.Height(ask)-lipgloss.Height(foot)-2)
+		return head + "\n\n" + ask + strings.Repeat("\n", gap) + foot
 	case m.filter != "":
 		hints = []hint{hint{key: "/" + m.filter}.must(), hk("↑↓", "uix.move"), hk("enter", "uix.run").must(), hk("esc", "uix.clear").must()}
 	case len(m.stack) > 1:
-		hints = []hint{hk("↑↓", "uix.move"), hk("enter", "uix.open_run"), hk("←/esc", "uix.back").must(), hint{action: i18n.T("uix.type_search")}}
+		hints = []hint{hk("↑↓", "uix.move"), hk("enter", "uix.open_run"), hk("←/esc", "uix.back").must(), hint{action: i18n.T("uix.type_search")}, hk("?", "uix.help")}
 	default:
-		hints = []hint{hk("↑↓", "uix.move"), hk("enter", "uix.open_run"), hk("→", "uix.options"), hint{action: i18n.T("uix.type_search")}, hk("q", "uix.quit").must()}
+		hints = []hint{hk("↑↓", "uix.move"), hk("enter", "uix.open_run")}
+		if curItem != nil && (len(curItem.Options) > 0 || len(curItem.Children) > 0) {
+			hints = append(hints, hk("→", "uix.options"))
+		}
+		hints = append(hints, hint{action: i18n.T("uix.type_search")}, hk("?", "uix.help"), hk("q", "uix.quit").must())
 	}
 	keyLine := strings.Join(chromeFooter(full, "", hints...), "\n")
-	// The whole description of the row under the cursor, which the list
-	// cuts to one line (and leaves out on a narrow terminal).
-	if *cursor >= 0 && *cursor < len(rows) {
-		if d := rows[*cursor].Detail; d != "" && (compact || lipgloss.Width(d) > max(10, w-labelW-6)) {
+	// The whole description of the row under the cursor, when not in split preview.
+	if !split && curItem != nil {
+		if d := curItem.Detail; d != "" && (compact || lipgloss.Width(d) > max(10, w-labelW-6)) {
 			var desc []string
 			for i, l := range wrapText(d, max(10, full-4)) {
 				if i == 2 {
@@ -361,22 +480,37 @@ func (m *menuModel) View() string {
 
 	// Keep the highlighted row on screen when the list is taller than the
 	// terminal, and say what is out of sight.
-	room := max(3, m.height-lipgloss.Height(head)-2-lipgloss.Height(keyLine))
+	room := max(3, m.height-lipgloss.Height(head)-1-lipgloss.Height(keyLine))
+	if m.height <= 0 {
+		room = len(lines)
+	}
 	if len(lines) > room {
 		start := min(max(0, cursorLine-room/2), len(lines)-room)
 		end := start + room
 		view := append([]string(nil), lines[start:end]...)
 		if start > 0 {
-			view[0] = "  " + moreAbove(start)
+			view[0] = "  " + moreAbove(start+1)
 		}
 		if end < len(lines) {
-			view[len(view)-1] = "  " + moreBelow(len(lines)-end)
+			view[len(view)-1] = "  " + moreBelow(len(lines)-end+1)
 		}
 		lines = view
 	}
-	// The keys stay at the bottom of the screen, as on every other one.
 	for m.height > 0 && len(lines) < room {
 		lines = append(lines, "")
+	}
+	if split {
+		pane := m.previewPane(curItem, paneW, len(lines))
+		sep := faintStyle.Render(gl.VBar)
+		joined := make([]string, len(lines))
+		for i := range lines {
+			r := ""
+			if i < len(pane) {
+				r = pane[i]
+			}
+			joined[i] = fit(lines[i], listW) + " " + sep + " " + fit(r, paneW)
+		}
+		lines = joined
 	}
 	return head + "\n\n" + strings.Join(lines, "\n") + "\n" + keyLine
 }
@@ -389,7 +523,11 @@ func RunMenu(info MenuInfo, items []MenuItem) (args []string, ok bool, err error
 	lipgloss.HasDarkBackground()
 	defer watchStats()()
 	m := newMenu(info, items)
-	final, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
+	opts := []tea.ProgramOption{tea.WithAltScreen()}
+	if mouseWanted() {
+		opts = append(opts, tea.WithMouseCellMotion())
+	}
+	final, err := tea.NewProgram(m, opts...).Run()
 	if err != nil {
 		return nil, false, err
 	}

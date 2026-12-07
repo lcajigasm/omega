@@ -347,7 +347,7 @@ func macPermissions(inv *macos.Inventory, tty bool) error {
 		changes[c.ID] = c
 		detail := x.Client
 		if x.IsPath {
-			detail = strings.Replace(x.Client, macos.Home, "~", 1)
+			detail = tildeWithHome(x.Client, macos.Home)
 		}
 		opts = append(opts, ui.Option{ID: c.ID, Label: x.Label(), Detail: detail, Badge: permWhy(x),
 			Risk: verdictRisk(x.Verdict), Selected: x.Verdict == macos.Disable})
@@ -467,7 +467,7 @@ func applyChanges(changes []macos.Change) error {
 		r.Hint(i18n.T("mac.undo_hint"))
 	}
 	if failed > 0 {
-		return fmt.Errorf("%s", i18n.T("steps.failed_summary", failed))
+		return fmt.Errorf("%s", i18n.N("steps.failed_summary", failed))
 	}
 	return nil
 }
@@ -557,6 +557,10 @@ func macMenuBar(inv *macos.Inventory, tty bool) error {
 
 func macDock(inv *macos.Inventory, tty bool) error {
 	d := inv.Dock
+	if d == nil {
+		macNotice(ui.NewReport(os.Stdout), ui.MarkOK, i18n.T("mac.none_found"))
+		return nil
+	}
 	remove, why, add := inv.DockSuggestions()
 	suggested := map[string]string{}
 	for _, a := range remove {
@@ -628,7 +632,11 @@ func macShortcuts(inv *macos.Inventory, tty bool) error {
 		owner := "none"
 		keep := -1
 		if ids[0] != "none" {
-			keep, _ = strconv.Atoi(ids[0])
+			k, err := strconv.Atoi(ids[0])
+			if err != nil || k < 0 || k >= len(c.Hotkeys) {
+				continue
+			}
+			keep = k
 			owner = c.Hotkeys[keep].Owner
 		}
 		for i, h := range c.Hotkeys {
@@ -742,6 +750,11 @@ func macUndoCmd() *cobra.Command {
 				return nil
 			}
 			done := map[time.Time]bool{}
+			defer func() {
+				if len(done) > 0 {
+					_ = macos.MarkUndone(done)
+				}
+			}()
 			failed := 0
 			// Undoing a change that needed administrator access needs it too,
 			// the same way applyChanges gets it.
@@ -778,8 +791,9 @@ func macUndoCmd() *cobra.Command {
 			if err := macos.MarkUndone(done); err != nil {
 				return err
 			}
+			clear(done)
 			if failed > 0 {
-				return fmt.Errorf("%s", i18n.T("steps.failed_summary", failed))
+				return fmt.Errorf("%s", i18n.N("steps.failed_summary", failed))
 			}
 			return nil
 		},
@@ -844,7 +858,7 @@ func offerFullDiskAccess() {
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 		return
 	}
-	if a := strings.ToLower(ask(i18n.T("mac.no_tcc_open")+" [y/N]", "")); a == "" || !strings.ContainsAny(a[:1], "ysojd") {
+	if a := ask(i18n.T("mac.no_tcc_open")+" [y/N]", ""); !i18n.IsYes(a) {
 		return
 	}
 	r := ui.NewReport(os.Stdout)

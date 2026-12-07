@@ -512,10 +512,25 @@ var cliMessages = map[string][]string{
 	},
 	"flag.man_output": {"write omega.1 into this folder instead of showing it", "escribir omega.1 en esta carpeta en vez de mostrarla", "écrire omega.1 dans ce dossier au lieu de l'afficher", "omega.1 in diesen Ordner schreiben statt sie zu zeigen", "escrever omega.1 nesta pasta em vez de a mostrar"},
 	"man.written":     {"Man page written: %s", "Página man escrita: %s", "Page man écrite : %s", "Manpage geschrieben: %s", "Página man escrita: %s"},
-	"config.unknown_key": {
+	"config.file_unknown_key": {
 		"config.toml: unknown key %q, ignored (a typo? omega config show lists the keys)", "config.toml: clave desconocida %q, se ignora (¿una errata? omega config show lista las claves)",
 		"config.toml : clé inconnue %q, ignorée (une coquille ? omega config show liste les clés)", "config.toml: unbekannter Schlüssel %q, ignoriert (Tippfehler? omega config show listet die Schlüssel)",
 		"config.toml: chave desconhecida %q, ignorada (uma gralha? omega config show lista as chaves)",
+	},
+	"config.bad_catalog": {
+		"model_catalog must be live or off (got %q)", "model_catalog debe ser live u off (recibido %q)",
+		"model_catalog doit être live ou off (reçu %q)", "model_catalog muss live oder off sein (erhalten %q)",
+		"model_catalog tem de ser live ou off (recebido %q)",
+	},
+	"auth.removed": {
+		"Removed the API key for %s.", "Clave de API de %s eliminada.",
+		"Clé API de %s supprimée.", "API-Key für %s entfernt.",
+		"Chave de API de %s removida.",
+	},
+	"notes.clear_need_yes": {
+		"omega notes clear needs --yes outside a terminal.", "omega notes clear necesita --yes fuera de un terminal.",
+		"omega notes clear demande --yes hors d'un terminal.", "omega notes clear braucht --yes außerhalb eines Terminals.",
+		"omega notes clear precisa de --yes fora de um terminal.",
 	},
 
 	// ---- the longer description of commands whose Short became shorter ----

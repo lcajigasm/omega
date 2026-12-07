@@ -6,6 +6,7 @@ package macos
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -20,10 +21,13 @@ import (
 	"github.com/lcajigasm/omega/internal/config"
 )
 
-// Output runs a read-only command and returns its standard output. Tests
-// replace it with canned output.
+// Output runs a read-only command and returns its standard output, bounded so
+// an ignored dialog or wedged daemon cannot hang forever. Tests replace it
+// with canned output.
 var Output = func(name string, args ...string) ([]byte, error) {
-	return exec.Command(name, args...).Output()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, name, args...).Output()
 }
 
 // Home is the user's home directory; tests point it at a fixture tree.

@@ -20,6 +20,7 @@ import (
 	"github.com/lcajigasm/omega/internal/demo"
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/llm"
+	"github.com/lcajigasm/omega/internal/steps"
 	"github.com/lcajigasm/omega/internal/ui"
 )
 
@@ -112,6 +113,69 @@ func ultraEffort(configured string) string {
 	return "high"
 }
 
+// suiteConfig customizes the two-stage suite titles and branding between
+// omega ultra and omega magic, which share the exact same audit/review/run engine.
+type suiteConfig struct {
+	magic      bool
+	introKey   string
+	auditTitle string
+	auditNote  string
+	runTitle   string
+	runNote    string
+	needTTYKey string
+}
+
+func ultraSuiteConfig() suiteConfig {
+	return suiteConfig{
+		magic:      false,
+		introKey:   "ultra.intro",
+		auditTitle: "ultra.audit_title",
+		auditNote:  "ultra.audit_note",
+		runTitle:   "ultra.run_title",
+		runNote:    "ultra.run_note",
+		needTTYKey: "ultra.need_tty",
+	}
+}
+
+func validateSuiteFlags(cmd *cobra.Command, f runFlags, review bool, only, skip []string) error {
+	if err := f.validate(); err != nil {
+		return err
+	}
+	// Ultra/magic are the runs where a person chooses every change: the
+	// flags that answer for them or override stage prompts have no place.
+	for _, fl := range []struct {
+		on   bool
+		name string
+	}{
+		{f.yes, "--yes"},
+		{f.auto, "--auto"},
+		{f.noAI, "--no-ai"},
+		{f.offline, "--offline"},
+		{f.wantsJSON(), "--json"},
+		{f.prompt != "", "--prompt"},
+	} {
+		if fl.on {
+			return usageErr(cmd, i18n.T("ultra.flag_refused", fl.name))
+		}
+	}
+	if review && (len(only) > 0 || len(skip) > 0) {
+		return usageErr(cmd, i18n.T("err.flags_together", "--review, --only, --skip"))
+	}
+	return nil
+}
+
+func bindSuiteFlags(c *cobra.Command, f *runFlags, skip, only *[]string, review *bool) {
+	bindRunFlags(c.Flags(), f)
+	// What ultra/magic refuses or has no use for is not offered in its help.
+	for _, name := range []string{"prompt", "once", "yes", "auto", "no-ai", "offline", "json", "format", "quiet", "verbose",
+		"fail-on-warning", "fail-on-outdated", "fail-on-critical", "debug"} {
+		c.Flags().MarkHidden(name)
+	}
+	c.Flags().StringSliceVar(skip, "skip", nil, i18n.T("flag.full_skip", ultraStageIDList()))
+	c.Flags().StringSliceVar(only, "only", nil, i18n.T("flag.full_only"))
+	c.Flags().BoolVar(review, "review", false, i18n.T("flag.ultra_review"))
+}
+
 func ultraCmd() *cobra.Command {
 	var f runFlags
 	var skip, only []string
@@ -124,61 +188,48 @@ func ultraCmd() *cobra.Command {
 		Example: "  omega ultra\n  omega ultra --review\n  omega ultra --only deep,care\n  omega ultra --skip update,mac\n  omega ultra --dry-run",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := f.validate(); err != nil {
+			if err := validateSuiteFlags(cmd, f, review, only, skip); err != nil {
 				return err
-			}
-			// Ultra is the run where a person chooses every change: the
-			// flags that answer for them have no place in it.
-			for _, fl := range []struct {
-				on   bool
-				name string
-			}{{f.yes, "--yes"}, {f.auto, "--auto"}, {f.noAI, "--no-ai"}, {f.offline, "--offline"}, {f.wantsJSON(), "--json"}} {
-				if fl.on {
-					return usageErr(cmd, i18n.T("ultra.flag_refused", fl.name))
-				}
 			}
 			if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 				return fmt.Errorf("%s", i18n.T("ultra.need_tty"))
 			}
 			if review {
-				return ultraReview(os.Stdout, f)
+				return reviewSuite(cmd.OutOrStdout(), f, ultraSuiteConfig())
 			}
 			here := ultraStagesHere()
 			chosen, err := pickUltraStages(here, only, skip)
 			if err != nil {
 				return err
 			}
-			return runUltra(os.Stdout, here, chosen, f)
+			return runSuite(cmd.OutOrStdout(), here, chosen, f, ultraSuiteConfig())
 		},
 	}
-	bindRunFlags(c.Flags(), &f)
-	// What ultra refuses or has no use for is not offered in its help.
-	for _, name := range []string{"prompt", "once", "yes", "auto", "no-ai", "offline", "json", "format", "quiet", "verbose",
-		"fail-on-warning", "fail-on-outdated", "fail-on-critical", "debug"} {
-		c.Flags().MarkHidden(name)
-	}
-	c.Flags().StringSliceVar(&skip, "skip", nil, i18n.T("flag.full_skip", ultraStageIDList()))
-	c.Flags().StringSliceVar(&only, "only", nil, i18n.T("flag.full_only"))
-	c.Flags().BoolVar(&review, "review", false, i18n.T("flag.ultra_review"))
+	bindSuiteFlags(c, &f, &skip, &only, &review)
 	return c
 }
 
 // Seams the tests replace.
 var (
-	reviewPlan  = ui.RunPlanReview
-	freeSpace   = systemFree
-	planScreen  = func(noTUI bool) bool { return ui.WantTUI(noTUI) }
-	ultraBefore uint64 // free space before the audit, for the closing report
+	reviewPlan = ui.RunPlanReview
+	freeSpace  = systemFree
+	planScreen = func(noTUI bool) bool { return ui.WantTUI(noTUI) }
 )
 
-// runUltra is omega ultra: the audit, then the review, then the plan.
-//
-// Stage 1, the audit, needs nobody: the sudo password is asked once at the
-// start, and every stage looks at the machine read-only, on the ultra
-// models, and puts every change it recommends in the plan. Stage 2 shows
-// the plan; the person ticks what they want, and omega carries out exactly
-// those steps, with no model and nothing more to answer.
+// runUltra keeps the test entry point calling runSuite with ultra branding.
 func runUltra(w io.Writer, here []fullStage, chosen map[string]bool, f runFlags) error {
+	return runSuite(w, here, chosen, f, ultraSuiteConfig())
+}
+
+// ultraReview keeps the test entry point calling reviewSuite with ultra branding.
+func ultraReview(w io.Writer, f runFlags) error {
+	return reviewSuite(w, f, ultraSuiteConfig())
+}
+
+// runSuite is the shared two-stage engine for omega ultra and omega magic:
+// Stage 1 runs every stage read-only on the strongest models and gathers
+// planned actions; Stage 2 reviews the plan and executes only what was ticked.
+func runSuite(w io.Writer, here []fullStage, chosen map[string]bool, f runFlags, sc suiteConfig) error {
 	byID := map[string]fullStage{}
 	var stages []ui.GuideStage
 	for _, s := range here {
@@ -188,24 +239,26 @@ func runUltra(w io.Writer, here []fullStage, chosen map[string]bool, f runFlags)
 	plan := agent.NewPlan()
 	f.stage, f.ultra, f.audit = true, true, plan
 	f.share = newStageShare()
-	fmt.Fprintln(w, i18n.T("ultra.intro"))
-	if err := ultraSudo(w, &f); err != nil {
+	fmt.Fprintln(w, i18n.T(sc.introKey))
+	cleanupSudo, err := ultraSudo(w, &f)
+	if err != nil {
 		return err
 	}
+	defer cleanupSudo()
+	var before uint64
 	if free, ok := freeSpace(); ok {
-		ultraBefore = free
+		before = free
 	}
 	began := time.Now()
 	var res []ui.StageResult
 	if planScreen(f.noTUI) {
-		info := ui.PilotInfo{Version: version, Title: i18n.T("ultra.audit_title"), Ultra: true, Found: plan.Count,
-			Note: i18n.T("ultra.audit_note")}
+		info := ui.PilotInfo{Version: version, Title: i18n.T(sc.auditTitle), Ultra: !sc.magic, Magic: sc.magic, Found: plan.Count,
+			Note: i18n.T(sc.auditNote)}
 		if m := ultraModelLabel(f); m != "" {
 			info.Flags = append(info.Flags, m)
 		}
 		info.Flags = append(info.Flags, ultraFlags(f)...)
 		var report []string
-		var err error
 		res, report, err = runPilot(info, stages, func(id string, out io.Writer) error { return runStage(byID[id], f, out) })
 		if err != nil {
 			return err
@@ -230,22 +283,26 @@ func runUltra(w io.Writer, here []fullStage, chosen map[string]bool, f runFlags)
 	cost, known := 0.0, true
 	for _, r := range res {
 		cost += r.Cost
-		known = known && (r.CostKnown || r.Cost == 0)
+		if r.Cost > 0 && !r.CostKnown {
+			known = false
+		}
 	}
 	acts := plan.List()
 	fmt.Fprintln(w, i18n.N("ultra.audit_done", len(acts), ui.Duration(time.Since(began)), len(acts)))
 	if len(acts) == 0 {
+		if fullFailed(res) {
+			return exitCode(1)
+		}
 		fmt.Fprintln(w, i18n.T("ultra.nothing"))
 		return nil
 	}
 	info := ui.PlanReviewInfo{Version: version, Audit: time.Since(began), Cost: cost, CostKnown: known, StageTitle: ultraStageTitle,
-		DryRun: f.dryRun, Flags: ultraFlags(f)}
-	return reviewAndRun(w, plan, acts, info, f)
+		DryRun: f.dryRun, Magic: sc.magic, Flags: ultraFlags(f)}
+	return reviewAndRun(w, plan, acts, info, f, sc, before)
 }
 
-// ultraReview is omega ultra --review: the plan of the last audit, without
-// auditing again.
-func ultraReview(w io.Writer, f runFlags) error {
+// reviewSuite reopens the last audit's plan without auditing again.
+func reviewSuite(w io.Writer, f runFlags, sc suiteConfig) error {
 	plan, err := agent.LoadPlan()
 	if errors.Is(err, agent.ErrNoPlan) {
 		return fmt.Errorf("%s", i18n.T("ultra.no_plan"))
@@ -266,28 +323,33 @@ func ultraReview(w io.Writer, f runFlags) error {
 	age := time.Since(plan.Created)
 	fmt.Fprintln(w, i18n.T("ultra.review_age", ui.Duration(age.Round(time.Minute)), len(acts)))
 	f.ultra = true
-	if err := ultraSudo(w, &f); err != nil {
-		return err
-	}
-	if free, ok := freeSpace(); ok {
-		ultraBefore = free
-	}
-	info := ui.PlanReviewInfo{Version: version, StageTitle: ultraStageTitle, DryRun: f.dryRun, Flags: ultraFlags(f)}
-	return reviewAndRun(w, plan, acts, info, f)
-}
-
-// ultraSudo asks for the sudo password once, before any screen takes the
-// terminal; nothing else is asked until the plan is shown.
-func ultraSudo(w io.Writer, f *runFlags) error {
-	if goos == "windows" || f.dryRun || f.demo || sudoPasswordless() {
-		return nil
-	}
-	pw, err := askSudoOnce()
+	cleanupSudo, err := ultraSudo(w, &f)
 	if err != nil {
 		return err
 	}
+	defer cleanupSudo()
+	var before uint64
+	if free, ok := freeSpace(); ok {
+		before = free
+	}
+	info := ui.PlanReviewInfo{Version: version, StageTitle: ultraStageTitle, DryRun: f.dryRun, Magic: sc.magic, Flags: ultraFlags(f)}
+	return reviewAndRun(w, plan, acts, info, f, sc, before)
+}
+
+// ultraSudo asks for the sudo password once, before any screen takes the
+// terminal; nothing else is asked until the plan is shown. The returned
+// cleanup wipes the cached password from memory when the run ends.
+func ultraSudo(w io.Writer, f *runFlags) (func(), error) {
+	noop := func() {}
+	if goos == "windows" || f.dryRun || f.demo || sudoPasswordless() {
+		return noop, nil
+	}
+	pw, err := askSudoOnce()
+	if err != nil {
+		return noop, err
+	}
 	sudoAsked, f.sudo = pw, true
-	return nil
+	return func() { sudoAsked = "" }, nil
 }
 
 func ultraFlags(f runFlags) []string {
@@ -322,7 +384,7 @@ func stoppedRun(res []ui.StageResult) bool {
 }
 
 // reviewAndRun shows the plan, then carries out what was ticked.
-func reviewAndRun(w io.Writer, plan *agent.Plan, acts []agent.PlannedAction, info ui.PlanReviewInfo, f runFlags) error {
+func reviewAndRun(w io.Writer, plan *agent.Plan, acts []agent.PlannedAction, info ui.PlanReviewInfo, f runFlags, sc suiteConfig, before uint64) error {
 	var ids []string
 	if planScreen(f.noTUI) {
 		picked, ok, err := reviewPlan(info, acts)
@@ -356,16 +418,23 @@ func reviewAndRun(w io.Writer, plan *agent.Plan, acts []agent.PlannedAction, inf
 		return nil
 	}
 	if f.dryRun {
-		fmt.Fprintln(w, i18n.T("ultra.dry"))
+		r := ui.NewReport(w)
+		r.Blank()
+		r.Line(r.Bold(i18n.T("ultra.dry")))
 		for _, a := range todo {
-			fmt.Fprintf(w, "\n  %s %s\n", planRiskWord(a.Risk), a.Title)
+			mark := ui.MarkInfo
+			if a.Risk == "dangerous" {
+				mark = ui.MarkWarn
+			}
+			r.Blank()
+			r.Line(r.Glyph(mark) + " " + r.Bold(a.Title))
 			for _, s := range a.Steps {
-				fmt.Fprintf(w, "    $ %s\n", s.Show)
+				r.Detail("$ " + steps.Brief(s.Show))
 			}
 		}
 		return nil
 	}
-	return executePlan(w, plan, todo, f)
+	return executePlan(w, plan, todo, f, sc, before)
 }
 
 func planImpact(a agent.PlannedAction) string {
@@ -417,7 +486,7 @@ func planGroups(todo []agent.PlannedAction) (order []string, groups map[string][
 
 // executePlan carries out the ticked actions on the same screen the audit
 // had, stage by stage, and reports how each one ended and the space freed.
-func executePlan(w io.Writer, plan *agent.Plan, todo []agent.PlannedAction, f runFlags) error {
+func executePlan(w io.Writer, plan *agent.Plan, todo []agent.PlannedAction, f runFlags, sc suiteConfig, before uint64) error {
 	order, groups := planGroups(todo)
 	var stages []ui.GuideStage
 	for _, st := range order {
@@ -434,13 +503,13 @@ func executePlan(w io.Writer, plan *agent.Plan, todo []agent.PlannedAction, f ru
 				risk = "dangerous"
 			}
 		}
-		stages = append(stages, ui.GuideStage{ID: st, Title: title, Command: i18n.T("ultra.n_actions", len(acts)), Risk: risk, Selected: true,
+		stages = append(stages, ui.GuideStage{ID: st, Title: title, Command: i18n.N("ultra.n_actions", len(acts)), Risk: risk, Selected: true,
 			What: strings.Join(names, " · "), Why: i18n.T("ultra.run_why")})
 	}
 	run := func(id string, out io.Writer) error { return runPlanned(groups[id], f, plan) }
 	var res []ui.StageResult
 	if planScreen(f.noTUI) {
-		info := ui.PilotInfo{Version: version, Title: i18n.T("ultra.run_title"), Ultra: true, Note: i18n.T("ultra.run_note"), Flags: ultraFlags(f)}
+		info := ui.PilotInfo{Version: version, Title: i18n.T(sc.runTitle), Ultra: !sc.magic, Magic: sc.magic, Note: i18n.T(sc.runNote), Flags: ultraFlags(f)}
 		var err error
 		res, _, err = runPilot(info, stages, run)
 		if err != nil {
@@ -454,7 +523,7 @@ func executePlan(w io.Writer, plan *agent.Plan, todo []agent.PlannedAction, f ru
 	if err := plan.Save(); err != nil {
 		fmt.Fprintln(w, "omega:", err)
 	}
-	planReport(w, plan, todo)
+	planReport(w, plan, todo, before)
 	fmt.Fprint(w, "\a")
 	if fullFailed(res) {
 		return exitCode(1)
@@ -464,42 +533,44 @@ func executePlan(w io.Writer, plan *agent.Plan, todo []agent.PlannedAction, f ru
 
 // planReport is what stays on the terminal: every action and how it ended,
 // the space measured before and after, and where the plan and logs are.
-func planReport(w io.Writer, plan *agent.Plan, todo []agent.PlannedAction) {
+func planReport(w io.Writer, plan *agent.Plan, todo []agent.PlannedAction, before uint64) {
 	status := map[string]agent.PlannedAction{}
 	for _, a := range plan.List() {
 		status[a.ID] = a
 	}
-	fmt.Fprintf(w, "\n%s\n", i18n.T("ultra.results"))
+	r := ui.NewReport(w)
+	r.Section(i18n.T("ultra.results"), len(todo))
 	done, failed := 0, 0
 	for _, a := range todo {
 		got := status[a.ID]
-		mark, note := "·", i18n.T("ultra.not_run")
+		mark, note := ui.MarkOff, i18n.T("ultra.not_run")
 		switch got.Status {
 		case agent.ActionDone:
-			mark, note = "✓", planImpact(a)
+			mark, note = ui.MarkOK, planImpact(a)
 			done++
 		case agent.ActionFailed:
-			mark, note = "✗", got.Result
+			mark, note = ui.MarkErr, got.Result
 			failed++
 		}
-		line := fmt.Sprintf("  %s %s", mark, a.Title)
+		line := r.Glyph(mark) + " " + a.Title
 		if note != "" {
-			line += " · " + note
+			line += " " + r.Muted("· "+note)
 		}
-		fmt.Fprintln(w, line)
+		r.Line(line)
 	}
-	fmt.Fprintln(w, "  "+i18n.T("ultra.tally", done, failed, len(todo)-done-failed))
-	if after, ok := freeSpace(); ok && ultraBefore > 0 {
-		diff := int64(after) - int64(ultraBefore)
+	r.Blank()
+	r.Line(i18n.T("ultra.tally", done, failed, len(todo)-done-failed))
+	if after, ok := freeSpace(); ok && before > 0 {
+		diff := int64(after) - int64(before)
 		sign := "+"
 		if diff < 0 {
 			sign, diff = "−", -diff
 		}
-		fmt.Fprintln(w, "  "+i18n.T("ultra.freed", ui.Bytes(int64(ultraBefore)), ui.Bytes(int64(after)), sign+ui.Bytes(diff)))
+		r.Line(i18n.T("ultra.freed", ui.Bytes(int64(before)), ui.Bytes(int64(after)), sign+ui.Bytes(diff)))
 	}
-	fmt.Fprintln(w, "  "+i18n.T("ultra.plan_at", agent.PlanPath()))
+	r.Line(r.Muted(i18n.T("ultra.plan_at", agent.PlanPath())))
 	if dir := agent.RunsDir(); dir != "" {
-		fmt.Fprintln(w, "  "+i18n.T("full.logs", dir))
+		r.Line(r.Muted(i18n.T("full.logs", dir)))
 	}
 }
 
@@ -592,7 +663,7 @@ func pickUltraStages(stages []fullStage, only, skip []string) (map[string]bool, 
 					continue
 				}
 				if !known[id] {
-					return nil, fmt.Errorf("%s", i18n.T("full.unknown_stage", id, ultraStageIDList()))
+					return nil, usageErr(nil, i18n.T("full.unknown_stage", id, ultraStageIDList()))
 				}
 				out[id] = true
 			}

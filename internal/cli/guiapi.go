@@ -35,28 +35,43 @@ func SetConfig(k, v string) error {
 		cfg.Provider = v
 		cfg.Model = cfg.Providers[v].Model
 	case "model":
+		if strings.EqualFold(strings.TrimSpace(v), "auto") {
+			v = ""
+		}
 		cfg.Model = v
 		pc := cfg.Providers[cfg.Provider]
 		pc.Model = v
 		cfg.Providers[cfg.Provider] = pc
 	case "effort":
+		v = strings.ToLower(strings.TrimSpace(v))
+		if v != "" && !slices.Contains(efforts, v) {
+			return usageErr(nil, i18n.T("err.bad_effort", v, strings.Join(efforts, ", ")))
+		}
 		cfg.Effort = v
 	case "approval":
 		if v != config.ApproveDangerous && v != config.ApproveAll && v != config.ApproveNever {
-			return fmt.Errorf("%s", i18n.T("config.bad_approval"))
+			return usageErr(nil, i18n.T("config.bad_approval"))
 		}
 		cfg.Approval = v
 	case "language":
 		if v != "auto" && i18n.Normalize(v) == "" {
-			return fmt.Errorf("%s", i18n.T("config.bad_language", v))
+			return usageErr(nil, i18n.T("config.bad_language", v))
 		}
 		cfg.Language = v
 	case "command_timeout":
-		if _, err := time.ParseDuration(v); err != nil {
-			return fmt.Errorf("%s", i18n.T("config.bad_duration", err))
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			if err == nil {
+				err = fmt.Errorf("must be greater than zero")
+			}
+			return usageErr(nil, i18n.T("config.bad_duration", err))
 		}
 		cfg.Timeout = v
 	case "model_catalog":
+		v = strings.ToLower(strings.TrimSpace(v))
+		if v != "" && v != config.CatalogLive && v != config.CatalogOff {
+			return usageErr(nil, i18n.T("config.bad_catalog", v))
+		}
 		cfg.Catalog = v
 	case "skip_steps":
 		cfg.SkipSteps = nil
@@ -66,7 +81,10 @@ func SetConfig(k, v string) error {
 			}
 		}
 	default:
-		return fmt.Errorf("%s", i18n.T("config.unknown_key", k))
+		return usageErr(nil, i18n.T("config.unknown_key", k))
+	}
+	if err := cfg.Validate(); err != nil {
+		return err
 	}
 	if err := cfg.Save(); err != nil {
 		return err
@@ -125,6 +143,7 @@ func ModelChoices() ([]ModelChoice, error) {
 	var opts []ui.Option
 	p, err := newProvider(cfg, info, "")
 	if err == nil {
+		loadModels(cfg, info, p, false)
 		opts, _, _, err = modelOptions(cfg, info, p)
 	}
 	out := []ModelChoice{}

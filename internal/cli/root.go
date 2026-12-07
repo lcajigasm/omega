@@ -218,7 +218,7 @@ func newRoot(f *runFlags) *cobra.Command {
 	_ = root.PersistentFlags().MarkHidden(strings.TrimPrefix(scheduler.FlagScheduled, "--"))
 
 	root.AddCommand(
-		fullCmd(), ultraCmd(), quickCmd(f), customCmd(), fixCmd(f), setupCmd(), group(authCmd()), modelCmd(), modelsCmd(),
+		fullCmd(), ultraCmd(), magicCmd(), quickCmd(f), customCmd(), fixCmd(f), setupCmd(), group(authCmd()), modelCmd(), modelsCmd(),
 		taskCmd(f, agent.TaskUpdate), taskCmd(f, agent.TaskClean), taskCmd(f, agent.TaskAnalyze),
 		taskCmd(f, agent.TaskHealth), taskCmd(f, agent.TaskTune), historyCmd(),
 		dockerCmd(), macCmd(), devCmd(), menuCmd(), group(configCmd()), stepsCmd(), notesCmd(), pendingCmd(),
@@ -238,7 +238,7 @@ var commandGroups = []struct {
 	id, title string
 	names     []string
 }{
-	{"run", "help.g.run", []string{"full", "ultra", "quick", "update", "clean", "analyze", "health", "tune", "custom", "fix", "menu", "shell", "schedule", "rollback"}},
+	{"run", "help.g.run", []string{"full", "ultra", "magic", "quick", "update", "clean", "analyze", "health", "tune", "custom", "fix", "menu", "shell", "schedule", "rollback"}},
 	{"tools", "help.g.tools", []string{"assist", "agents", "skills", "dev", "docker", "mac", "uninstall"}},
 	{"system", "help.g.system", []string{"disk", "net", "git", "audit", "privacy"}},
 	{"setup", "help.g.setup", []string{"setup", "auth", "model", "models", "config", "steps", "history", "notes", "pending", "logs", "doctor", "export", "bootstrap"}},
@@ -338,7 +338,8 @@ var shortcuts = map[string][]string{
 	"diagnose": {"doctor"}, "status": {"doctor"}, "check": {"doctor"}, "estado": {"doctor"}, "ranking": {"models"}, "modelos": {"models"},
 	"memory": {"notes"}, "notas": {"notes"}, "pendientes": {"pending"}, "pasos": {"steps"}, "wizard": {"setup"}, "configure": {"setup"}, "init": {"setup"},
 	"unattended": {"full", "--unattended"}, "desatendido": {"full", "--unattended"}, "autopilot": {"full", "--unattended"},
-	"cron": {"schedule"}, "daemon": {"schedule"},
+	"magia": {"magic"},
+	"cron":  {"schedule"}, "daemon": {"schedule"},
 }
 
 // expandShortcut rewrites a command line whose first word is a shortcut.
@@ -515,8 +516,8 @@ func bindNoAIFlags(pf *pflag.FlagSet, f *runFlags) {
 // and does nothing with.
 func (f runFlags) noAIOnly() []string {
 	var out []string
-	for name, set := range map[string]bool{"--verbose": f.verbose, "--fail-on-warning": f.failOnWarning,
-		"--fail-on-outdated": f.failOnOutdated, "--fail-on-critical": f.failOnCritical} {
+	for name, set := range map[string]bool{"--verbose": f.verbose, "--quiet": f.quiet, "--format": f.format != "",
+		"--fail-on-warning": f.failOnWarning, "--fail-on-outdated": f.failOnOutdated, "--fail-on-critical": f.failOnCritical} {
 		if set {
 			out = append(out, name)
 		}
@@ -601,6 +602,9 @@ func prepareRun(task string, f runFlags) (*run, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
 	prompt := f.prompt
 	if prompt == "" {
 		var ok bool
@@ -659,9 +663,6 @@ func prepareRun(task string, f runFlags) (*run, error) {
 		if info, ok := llm.Lookup(p.Name()); ok {
 			plan = ultraPlan(cfg, info, f.model, task)
 		}
-	}
-	if err := cfg.Validate(); err != nil {
-		return nil, err
 	}
 	timeout, parseErr := time.ParseDuration(cfg.Timeout)
 	if parseErr != nil || timeout <= 0 {

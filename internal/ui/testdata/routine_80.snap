@@ -18,6 +18,6 @@
  brew  Homebrew  · changes  · stops the run if it fails
  $ brew upgrade
 ────────────────────────────────────────────────────────────────────────────────
-  ↑↓ move · space add/remove · shift+↑↓/J/K reorder · c clear · u undo
-  enter save · esc leave · f stop if it fails · b only below N GB free
-  w only on some days
+  ↑↓ move · space add/remove · shift+↑↓/J/K reorder · / filter · c clear
+  u undo · enter save · ? help · esc leave · f stop if it fails
+  b only below N GB free · w only on some days

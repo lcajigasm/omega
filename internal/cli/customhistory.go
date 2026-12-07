@@ -97,9 +97,26 @@ func (h customHistory) save() error {
 	if err := os.MkdirAll(config.StateDir(), 0o755); err != nil {
 		return err
 	}
-	tmp := customHistoryPath() + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+	return writeAtomicFile(customHistoryPath(), b, 0o644)
+}
+
+func writeAtomicFile(path string, data []byte, perm os.FileMode) error {
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, customHistoryPath())
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if err := f.Chmod(perm); err != nil {
+		f.Close()
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }

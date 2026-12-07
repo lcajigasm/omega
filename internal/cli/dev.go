@@ -139,12 +139,7 @@ func orDash(s string) string {
 	return s
 }
 
-func homeShort(p string) string {
-	if h, err := os.UserHomeDir(); err == nil && h != "" && strings.HasPrefix(p, h) {
-		return "~" + strings.TrimPrefix(p, h)
-	}
-	return p
-}
+func homeShort(p string) string { return tildePath(p) }
 
 func homeShortAll(in []string) []string {
 	out := make([]string, len(in))
@@ -236,7 +231,7 @@ func devInstall(names []string, tty bool) error {
 		return err
 	}
 	if failed > 0 {
-		return fmt.Errorf("%s", i18n.T("steps.failed_summary", failed))
+		return fmt.Errorf("%s", i18n.N("steps.failed_summary", failed))
 	}
 	return nil
 }

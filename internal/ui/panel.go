@@ -88,10 +88,14 @@ func (m *model) panelView(height int) string {
 	var lines []string
 	add := func(s string) { lines = append(lines, s) }
 	row := func(k, v string) {
-		add(faintStyle.Render(lipgloss.NewStyle().Width(9).Render(k)) + v)
+		add(faintStyle.Render(pad(truncate(k, 9), 9)) + v)
 	}
 	if m.g != nil {
-		lines = append(lines, m.routeLines(inner)...)
+		rl := m.routeLines(inner)
+		if capRows := max(4, height/3); len(rl) > capRows {
+			rl = rl[:capRows]
+		}
+		lines = append(lines, rl...)
 	}
 	add(panelHead(i18n.T("panel.session"), "", inner))
 	row(i18n.T("ui.label_task"), truncate(m.header.Task, inner-9))
@@ -201,8 +205,9 @@ func (m *model) panelView(height int) string {
 	for len(lines) < height {
 		lines = append(lines, "")
 	}
+	sep := faintStyle.Render(gl.VBar)
 	for i, l := range lines {
-		lines[i] = "  " + fit(l, inner) + "  "
+		lines[i] = sep + " " + fit(l, inner) + "  "
 	}
 	return strings.Join(lines, "\n")
 }

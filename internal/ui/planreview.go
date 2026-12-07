@@ -44,6 +44,8 @@ type PlanReviewInfo struct {
 	// DryRun says the plan is only shown: enter ends the review without
 	// running anything.
 	DryRun bool
+	// Magic marks omega magic's review with the MAGIC badge instead of ULTRA.
+	Magic bool
 }
 
 type reviewGroup struct {
@@ -68,6 +70,10 @@ type reviewModel struct {
 	width, height int
 	confirming    bool
 	quitting      bool
+	help          bool
+	filtering     bool   // typing in the / search bar
+	filter        string // text filter on title/why/what/id/category
+	filterMode    int    // 0: all, 1: recommended, 2: high risk, 3: ticked
 	warn          string // a short note under the summary: nothing ticked
 	done, ok      bool
 }
@@ -111,7 +117,11 @@ func RunPlanReview(info PlanReviewInfo, acts []agent.PlannedAction) (ids []strin
 	lipgloss.HasDarkBackground()
 	defer watchStats()()
 	m := newReviewModel(info, acts)
-	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithOutput(os.Stdout))
+	opts := []tea.ProgramOption{tea.WithAltScreen(), tea.WithOutput(os.Stdout)}
+	if mouseWanted() {
+		opts = append(opts, tea.WithMouseCellMotion())
+	}
+	p := tea.NewProgram(m, opts...)
 	if _, err := p.Run(); err != nil {
 		return nil, false, err
 	}
@@ -131,14 +141,59 @@ func (m *reviewModel) picked() []string {
 	return ids
 }
 
+func (m *reviewModel) matchesFilter(i int) bool {
+	a := m.acts[i]
+	switch m.filterMode {
+	case 1:
+		if !a.Recommended {
+			return false
+		}
+	case 2:
+		if a.Risk != "dangerous" {
+			return false
+		}
+	case 3:
+		if !m.sel[i] {
+			return false
+		}
+	}
+	if m.filter == "" {
+		return true
+	}
+	q := strings.ToLower(m.filter)
+	hay := strings.ToLower(a.Title + " " + a.Why + " " + a.What + " " + a.ID + " " + a.Category)
+	return strings.Contains(hay, q)
+}
+
+func (m *reviewModel) filterModeLabel() string {
+	switch m.filterMode {
+	case 1:
+		return i18n.T("uix.filter_rec")
+	case 2:
+		return i18n.T("uix.filter_risky")
+	case 3:
+		return i18n.T("uix.filter_sel")
+	}
+	return i18n.T("uix.filter_all")
+}
+
 func (m *reviewModel) rows() []reviewRow {
 	var out []reviewRow
 	for g, grp := range m.groups {
+		var matched []int
+		for _, a := range grp.acts {
+			if m.matchesFilter(a) {
+				matched = append(matched, a)
+			}
+		}
+		if len(matched) == 0 && (m.filter != "" || m.filterMode != 0) {
+			continue
+		}
 		out = append(out, reviewRow{group: g, act: -1})
 		if grp.collapsed {
 			continue
 		}
-		for _, a := range grp.acts {
+		for _, a := range matched {
 			out = append(out, reviewRow{group: g, act: a})
 		}
 	}
@@ -163,7 +218,11 @@ func (m *reviewModel) current() int {
 }
 
 func (m *reviewModel) Init() tea.Cmd {
-	return tea.Batch(statsTick(), tea.SetWindowTitle(gl.Brand+" omega ultra "+gl.Sep+" "+i18n.T("plan.title")))
+	mode := "ultra"
+	if m.info.Magic {
+		mode = "magic"
+	}
+	return tea.Batch(statsTick(), tea.SetWindowTitle(gl.Brand+" "+mode+" "+gl.Sep+" "+i18n.T("plan.title")))
 }
 
 func (m *reviewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -172,8 +231,81 @@ func (m *reviewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 	case statsTickMsg:
 		return m, statsTick()
+	case tea.MouseMsg:
+		if m.confirming || m.quitting || m.help {
+			return m, nil
+		}
+		rows := m.rows()
+		listW := m.width
+		if m.splitWide() {
+			listW = min(max(44, m.width*11/20), m.width-36)
+		}
+		inDetails := m.splitWide() && msg.X > listW+1
+		switch msg.Button {
+		case tea.MouseButtonWheelUp:
+			if inDetails {
+				m.detail = max(0, m.detail-3)
+			} else if len(rows) > 0 {
+				m.cursor = max(0, m.cursor-1)
+				m.detail = 0
+			}
+		case tea.MouseButtonWheelDown:
+			if inDetails {
+				m.detail += 3
+			} else if len(rows) > 0 {
+				m.cursor = min(len(rows)-1, m.cursor+1)
+				m.detail = 0
+			}
+		case tea.MouseButtonLeft:
+			if msg.Action == tea.MouseActionPress && !inDetails {
+				rowIdx := msg.Y - 5 // 4 top lines + 1 list header
+				if rowIdx >= 0 {
+					idx := m.top + rowIdx
+					if idx >= 0 && idx < len(rows) {
+						if idx == m.cursor {
+							return m.key(" ")
+						}
+						m.cursor, m.detail = idx, 0
+					}
+				}
+			}
+		}
 	case tea.KeyMsg:
+		if m.filtering {
+			return m.filterKey(msg)
+		}
 		return m.key(msg.String())
+	}
+	return m, nil
+}
+
+func (m *reviewModel) filterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "ctrl+c":
+		m.done = true
+		return m, tea.Quit
+	case "esc":
+		m.filtering = false
+		m.filter = ""
+		m.cursor, m.top, m.detail = 0, 0, 0
+	case "enter":
+		m.filtering = false
+	case "backspace":
+		if r := []rune(m.filter); len(r) > 0 {
+			m.filter = string(r[:len(r)-1])
+			m.cursor, m.top, m.detail = 0, 0, 0
+		}
+	case "ctrl+u":
+		m.filter = ""
+		m.cursor, m.top, m.detail = 0, 0, 0
+	default:
+		if msg.Type == tea.KeySpace {
+			m.filter += " "
+			m.cursor, m.top, m.detail = 0, 0, 0
+		} else if msg.Type == tea.KeyRunes && !msg.Alt {
+			m.filter += string(msg.Runes)
+			m.cursor, m.top, m.detail = 0, 0, 0
+		}
 	}
 	return m, nil
 }
@@ -182,6 +314,13 @@ func (m *reviewModel) key(k string) (tea.Model, tea.Cmd) {
 	if k == "ctrl+c" {
 		m.done = true
 		return m, tea.Quit
+	}
+	if m.help {
+		switch k {
+		case "?", "esc", "q", "enter":
+			m.help = false
+		}
+		return m, nil
 	}
 	if m.confirming {
 		switch k {
@@ -284,17 +423,37 @@ func (m *reviewModel) key(k string) (tea.Model, tea.Cmd) {
 		for i := range m.sel {
 			m.sel[i] = m.acts[i].Recommended
 		}
-	case "J", "shift+down", "ctrl+d":
+	case "?":
+		m.help = true
+	case "/":
+		m.filtering = true
+	case "!":
+		m.filterMode = (m.filterMode + 1) % 4
+		m.cursor, m.top, m.detail = 0, 0, 0
+	case "J", "shift+down":
 		m.detail++
-	case "K", "shift+up", "ctrl+u":
+	case "K", "shift+up":
 		m.detail = max(0, m.detail-1)
+	case "ctrl+d":
+		m.detail += max(3, m.listHeight()/2)
+	case "ctrl+u":
+		m.detail = max(0, m.detail-max(3, m.listHeight()/2))
 	case "enter":
+		if len(rows) > 0 && rows[m.cursor].act < 0 && m.groups[rows[m.cursor].group].collapsed {
+			m.groups[rows[m.cursor].group].collapsed = false
+			break
+		}
 		if len(m.picked()) == 0 {
 			m.warn = i18n.T("plan.none_ticked")
 			break
 		}
 		m.confirming = true
 	case "q", "esc":
+		if m.filter != "" || m.filterMode != 0 {
+			m.filter, m.filterMode = "", 0
+			m.cursor, m.top, m.detail = 0, 0, 0
+			break
+		}
 		if len(m.picked()) == 0 {
 			m.done = true
 			return m, tea.Quit
@@ -334,7 +493,11 @@ func (m *reviewModel) headLine(w int) string {
 	if m.info.CostKnown && m.info.Cost > 0 {
 		right = append(right, FormatCost(m.info.Cost))
 	}
-	return topBar(i18n.T("plan.title")+" "+ultraBadge.Render(" ULTRA "), info, rightInfo(right...), w)
+	badge := ultraBadge.Render(" ULTRA ")
+	if m.info.Magic {
+		badge = magicBadge.Render(" MAGIC ")
+	}
+	return topBar(i18n.T("plan.title")+" "+badge, info, rightInfo(right...), w)
 }
 
 // summaryLine is the plan in figures: how many, how many ticked, how many
@@ -344,7 +507,17 @@ func (m *reviewModel) summaryLine(w int) string {
 	left := " " + cmdStyle.Render(i18n.N("plan.n_actions", len(m.acts))) + faintStyle.Render(" "+gl.Sep+" ") +
 		titleStyle.Render(fmt.Sprintf("%s %s", gl.BoxOn, i18n.T("plan.n_ticked", ticked)))
 	if risky > 0 {
-		left += faintStyle.Render(" "+gl.Sep+" ") + warnPlainStyle.Render("▲ "+i18n.T("plan.n_risky", risky))
+		left += faintStyle.Render(" "+gl.Sep+" ") + warnPlainStyle.Render(gl.Warn+" "+i18n.T("plan.n_risky", risky))
+	}
+	if m.filterMode != 0 {
+		left += faintStyle.Render(" "+gl.Sep+" ") + accentStyle.Render(m.filterModeLabel())
+	}
+	if m.filtering || m.filter != "" {
+		cur := ""
+		if m.filtering {
+			cur = gl.Cursor
+		}
+		left += faintStyle.Render(" "+gl.Sep+" ") + titleStyle.Render("/"+m.filter+cur)
 	}
 	if m.warn != "" {
 		left += "   " + warnStyle.Render(m.warn)
@@ -382,9 +555,9 @@ func (m *reviewModel) listHeight() int {
 
 func planRiskMark(risk string) string {
 	if risk == "dangerous" {
-		return warnPlainStyle.Render("▲")
+		return warnPlainStyle.Render(gl.Warn)
 	}
-	return okStyle.Render("●")
+	return okStyle.Render(gl.Tool)
 }
 
 func (m *reviewModel) impact(a agent.PlannedAction) string {
@@ -409,7 +582,7 @@ func (m *reviewModel) listLines(w, h int) []string {
 	m.top = max(0, min(m.top, max(0, len(rows)-(h-1))))
 	head := " " + faintStyle.Render(i18n.T("plan.list_head"))
 	if len(rows) > h-1 {
-		head = spread(head, faintStyle.Render(fmt.Sprintf("%d–%d/%d", m.top+1, min(len(rows), m.top+h-1), len(rows))), w)
+		head = spread(head, faintStyle.Render(fmt.Sprintf("%d%s%d/%d", m.top+1, gl.Dash, min(len(rows), m.top+h-1), len(rows))), w)
 	}
 	lines := []string{head}
 	for i := m.top; i < len(rows) && len(lines) < h; i++ {
@@ -434,23 +607,24 @@ func (m *reviewModel) groupLine(g, w int, focus bool) string {
 			bytes += m.acts[a].Bytes
 		}
 	}
-	fold := "▾"
+	fold := gl.FoldOpen
 	if grp.collapsed {
-		fold = "▸"
-	}
-	if gl.Up != "↑" {
-		fold = map[bool]string{true: "+", false: "-"}[grp.collapsed]
+		fold = gl.FoldClosed
 	}
 	lead := " "
 	if focus {
-		lead = titleStyle.Render("▌")
+		lead = titleStyle.Render(gl.Bar)
 	}
 	name := titleStyle.Render(fold + " " + strings.ToUpper(grp.name))
 	count := fmt.Sprintf("%d/%d", on, len(grp.acts))
 	if bytes > 0 {
 		count += " " + gl.Sep + " " + Bytes(bytes)
 	}
-	return spread(lead+name, mutedStyle.Render(count)+" ", w)
+	line := spread(lead+name, mutedStyle.Render(count)+" ", w)
+	if focus {
+		return activeRowStyle.Render(fit(line, w))
+	}
+	return line
 }
 
 func (m *reviewModel) actionLine(i, w int, focus bool) string {
@@ -462,7 +636,7 @@ func (m *reviewModel) actionLine(i, w int, focus bool) string {
 	lead := "  "
 	title := a.Title
 	if focus {
-		lead = titleStyle.Render("▌") + " "
+		lead = titleStyle.Render(gl.Bar) + " "
 		title = cmdStyle.Render(title)
 	} else if !m.sel[i] {
 		title = mutedStyle.Render(title)
@@ -472,7 +646,11 @@ func (m *reviewModel) actionLine(i, w int, focus bool) string {
 		rec = " " + dimStyle.Render(gl.Note)
 	}
 	left := lead + box + " " + planRiskMark(a.Risk) + " " + title + rec
-	return spread(left, mutedStyle.Render(m.impact(a))+" ", w)
+	line := spread(left, mutedStyle.Render(m.impact(a))+" ", w)
+	if focus {
+		return activeRowStyle.Render(fit(line, w))
+	}
+	return line
 }
 
 // detailLines is everything about the action under the cursor.
@@ -489,15 +667,15 @@ func (m *reviewModel) detailLines(w int) []string {
 	}
 	tags := []string{}
 	if a.Risk == "dangerous" {
-		tags = append(tags, warnPlainStyle.Render("▲ "+i18n.T("plan.risk_dangerous")))
+		tags = append(tags, warnPlainStyle.Render(gl.Warn+" "+i18n.T("plan.risk_dangerous")))
 	} else {
-		tags = append(tags, okStyle.Render("● "+i18n.T("plan.risk_normal")))
+		tags = append(tags, okStyle.Render(gl.Tool+" "+i18n.T("plan.risk_normal")))
 	}
 	if a.Recommended {
 		tags = append(tags, titleStyle.Render(gl.Note+" "+i18n.T("plan.recommended")))
 	}
 	if a.Reversible {
-		tags = append(tags, mutedStyle.Render("↺ "+i18n.T("plan.reversible")))
+		tags = append(tags, mutedStyle.Render(gl.Undo+" "+i18n.T("plan.reversible")))
 	}
 	if imp := m.impact(a); imp != "" {
 		tags = append(tags, mutedStyle.Render(imp))
@@ -552,19 +730,26 @@ func (m *reviewModel) detailLines(w int) []string {
 func (m *reviewModel) scrolled(lines []string, h int) []string {
 	if over := len(lines) - h; over > 0 {
 		m.detail = min(m.detail, over)
-		lines = lines[m.detail:]
-		if len(lines) > h {
-			lines = lines[:h]
-			lines[h-1] = faintStyle.Render(gl.Down + " " + i18n.T("plan.more_details"))
+		out := append([]string(nil), lines[m.detail:]...)
+		if m.detail > 0 && len(out) > 1 {
+			out[0] = faintStyle.Render(gl.Up + " " + i18n.T("uix.more_above"))
 		}
-	} else {
-		m.detail = 0
+		if len(out) > h {
+			out = out[:h]
+			out[h-1] = faintStyle.Render(gl.Down + " " + i18n.T("plan.more_details"))
+		}
+		return out
 	}
+	m.detail = 0
 	return lines
 }
 
 func (m *reviewModel) footer(w int) []string {
 	switch {
+	case m.help:
+		return chromeFooter(w, "", hk("?/esc", "uix.close_help").must())
+	case m.filtering:
+		return chromeFooter(w, "", hint{key: "/" + m.filter}.must(), hk("enter", "uix.confirm").must(), hk("ctrl+u", "uix.clear"), hk("esc", "uix.cancel").must())
 	case m.confirming:
 		return chromeFooter(w, "", hk("enter", "plan.k_run").must(), hk("esc", "uix.back").must())
 	case m.quitting:
@@ -580,8 +765,9 @@ func (m *reviewModel) footer(w int) []string {
 	}
 	return chromeFooter(w, note,
 		hk("↑↓", "uix.move"), hk("space", "plan.k_toggle").must(), hk("enter", run).must(),
+		hk("/", "uix.filter"), hk("!", "uix.filter_risk"),
 		hk("a", "plan.k_all"), hk("n", "plan.k_none"), hk("r", "plan.k_rec"),
-		hk("tab", "plan.k_group"), hk("←→", "plan.k_fold"), hk("J/K", "plan.k_details"), hk("q", "plan.k_quit").must())
+		hk("?", "uix.help").must(), hk("q", "plan.k_quit").must())
 }
 
 // modal is a card in the middle of the screen: the confirmation, or the
@@ -616,7 +802,7 @@ func (m *reviewModel) modal(w int) []string {
 						body = append(body, faintStyle.Render("  "+gl.Ellipsis))
 						break
 					}
-					body = append(body, "  "+warnPlainStyle.Render("▲ ")+truncate(a.Title, inner-4))
+					body = append(body, "  "+warnPlainStyle.Render(gl.Warn+" ")+truncate(a.Title, inner-4))
 					shown++
 				}
 			}
@@ -655,6 +841,24 @@ func (m *reviewModel) View() string {
 	bodyH := max(4, h-len(top)-len(foot))
 	var body []string
 	switch {
+	case m.help:
+		card := renderHelpOverlay(i18n.T("slash.keys_title"), []helpSection{
+			{title: i18n.T("uix.keys_nav"), items: []helpItem{
+				{"↑↓/j/k", i18n.T("uix.move")},
+				{"tab", i18n.T("plan.k_group")},
+				{"←→", i18n.T("plan.k_fold")},
+				{"J/K/ctrl+d/u", i18n.T("plan.k_details")},
+			}},
+			{title: i18n.T("uix.keys_actions"), items: []helpItem{
+				{"space", i18n.T("plan.k_toggle")},
+				{"a / n / r", i18n.T("plan.k_all") + " / " + i18n.T("plan.k_none") + " / " + i18n.T("plan.k_rec")},
+				{"/", i18n.T("uix.filter")},
+				{"!", i18n.T("uix.filter_risk")},
+				{"enter", i18n.T("plan.k_run")},
+				{"q", i18n.T("plan.k_quit")},
+			}},
+		}, w, bodyH)
+		body = append(body, strings.Split(card, "\n")...)
 	case m.confirming || m.quitting:
 		card := m.modal(w)
 		gap := max(0, (bodyH-len(card))/2)

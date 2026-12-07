@@ -163,10 +163,11 @@ func manualAnswerContext(q string, n int) string {
 }
 
 func trimBody(s string, n int) string {
-	if len(s) <= n {
+	r := []rune(s)
+	if len(r) <= n {
 		return s
 	}
-	return s[:n] + "\n…"
+	return string(r[:n]) + "\n…"
 }
 
 // commandSummary is every command with its one-line help.

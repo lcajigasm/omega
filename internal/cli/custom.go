@@ -401,7 +401,22 @@ func keepMissing(old config.Routine, c ui.RoutineChoice) (ids, stops []string, b
 }
 
 func tildePath(p string) string {
-	if home, err := os.UserHomeDir(); err == nil && strings.HasPrefix(p, home) {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return p
+	}
+	return tildeWithHome(p, home)
+}
+
+func tildeWithHome(p, home string) string {
+	if home == "" {
+		return p
+	}
+	if p == home {
+		return "~"
+	}
+	sep := string(os.PathSeparator)
+	if strings.HasPrefix(p, home+sep) {
 		return "~" + strings.TrimPrefix(p, home)
 	}
 	return p
@@ -587,9 +602,10 @@ func (c customRun) run(ctx context.Context, ids []string) error {
 			results = append(results, customResult{id, ui.MarkOff, i18n.T("custom.not_installed"), 0})
 			continue
 		}
+		brief := steps.Brief(s.Command)
 		fmt.Fprintln(c.out)
 		fmt.Fprintln(c.out, r.Accent("▸ "+i18n.T("custom.step_head", n+1, len(ids)))+"  "+r.Bold(s.ID)+"  "+r.Muted(i18n.TOr("step."+s.ID, s.Name)))
-		fmt.Fprintln(c.out, "  "+r.Faint("$ "+r.Clip(s.Command, 4)))
+		fmt.Fprintln(c.out, "  "+r.Faint("$ "+r.Clip(brief, 4)))
 		if c.dryRun {
 			results = append(results, customResult{id, ui.MarkInfo, i18n.T("custom.r_dry"), 0})
 			continue
@@ -601,7 +617,7 @@ func (c customRun) run(ctx context.Context, ids []string) error {
 				results = append(results, customResult{id, ui.MarkWarn, i18n.T("custom.r_skipped"), 0})
 				continue
 			}
-			if !c.confirm("  " + i18n.T("steps.confirm", i18n.TOr("step."+s.ID, s.Name), s.Command)) {
+			if !c.confirm("  " + i18n.T("steps.confirm", i18n.TOr("step."+s.ID, s.Name), brief)) {
 				notRun++
 				results = append(results, customResult{id, ui.MarkSkip, i18n.T("custom.r_declined"), 0})
 				continue

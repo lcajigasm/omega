@@ -35,11 +35,7 @@ cask "omega-app" do
   # command too (brew install lcajigasm/tap/omega), which shares them.
 
   caveats <<~EOS
-    Omega.app is ad-hoc signed and is not notarized, so Gatekeeper
-    quarantines it. Clear the quarantine attribute after every install or
-    upgrade (brew quarantines each new download):
-
-      xattr -dr com.apple.quarantine /Applications/Omega.app
+    Omega.app is signed with Developer ID and notarized by Apple.
 
     The app and the omega command share their configuration and API keys.
     The command is a separate formula:

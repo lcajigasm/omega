@@ -47,7 +47,7 @@ func macAccessCmd() *cobra.Command {
 				return accessExit(checks)
 			}
 			checks = setupAccess(w, checks)
-			if accessMissing(checks) == 0 {
+			if accessNotReady(checks) == 0 {
 				r := ui.NewReport(w)
 				r.Blank()
 				r.Hint(i18n.T("access.all_ok"))
@@ -74,6 +74,18 @@ func accessMissing(checks []macos.AccessCheck) int {
 	n := 0
 	for _, c := range checks {
 		if c.Required && c.State == macos.AccessMissing {
+			n++
+		}
+	}
+	return n
+}
+
+// accessNotReady counts required permissions that are missing, stale, or
+// could not be verified.
+func accessNotReady(checks []macos.AccessCheck) int {
+	n := 0
+	for _, c := range checks {
+		if c.Required && (c.State != macos.AccessGranted || c.Stale) {
 			n++
 		}
 	}
@@ -128,7 +140,7 @@ func holderTitle(h macos.Holder) string {
 		who += " (" + h.Client + ")"
 	}
 	if h.IsPath {
-		who = strings.Replace(h.Client, macos.Home, "~", 1)
+		who = tildeWithHome(h.Client, macos.Home)
 	}
 	key := "access.holder." + h.Kind
 	if h.Current {
@@ -201,11 +213,11 @@ func setupAccess(w io.Writer, checks []macos.AccessCheck) []macos.AccessCheck {
 
 // yes reads a yes in any of omega's languages; empty is def.
 func yes(answer string, def bool) bool {
-	a := strings.ToLower(strings.TrimSpace(answer))
+	a := strings.TrimSpace(answer)
 	if a == "" {
 		return def
 	}
-	return strings.ContainsAny(a[:1], "ysojd")
+	return i18n.IsYes(a)
 }
 
 // setupAutomation makes macOS show its own dialog, with an Apple event that

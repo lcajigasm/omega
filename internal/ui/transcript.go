@@ -100,7 +100,7 @@ func (m *model) renderWelcome() string {
 	b.WriteString(head + "\n")
 	b.WriteString(mutedStyle.Render(i18n.T("ui.welcome_tagline")) + "\n\n")
 	row := func(k, v string) {
-		b.WriteString(faintStyle.Render(fmt.Sprintf("%-10s", k)) + truncateANSI(v, max(10, inner-10)) + "\n")
+		b.WriteString(faintStyle.Render(pad(k, 10)) + truncateANSI(v, max(10, inner-10)) + "\n")
 	}
 	row(i18n.T("ui.label_provider"), m.header.Provider)
 	mdl := cmdStyle.Render(m.header.Model)
@@ -123,8 +123,8 @@ func (m *model) renderKey(e *entry) string {
 		focused = 1
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%d|%d|%d|%t|%d|%s|%s|%s|%t|%t|%s|%d|%d|%s",
-		e.kind, m.tw(), focused, m.expanded, len(e.output),
+	fmt.Fprintf(&b, "%d|%d|%d|%t|%t|%d|%s|%s|%s|%t|%t|%s|%d|%d|%s",
+		e.kind, m.tw(), focused, m.expanded, e.expanded, len(e.output),
 		e.text, e.tool, e.command, e.running, e.failed, e.denied, e.exitCode, e.lines, e.errText)
 	if e.kind == enWelcome {
 		fmt.Fprintf(&b, "|%t|%s|%d", m.panelShown(), m.header.Model, m.mode)
@@ -196,10 +196,12 @@ func (m *model) paintEntry(e *entry) string {
 	}
 	head := mark + dot + " " + cmdStyle.Render(name)
 	if arg != "" {
-		head += mutedStyle.Render("(") + truncate(arg, max(10, w-len(name)-6)) + mutedStyle.Render(")")
+		head += mutedStyle.Render("(") + truncate(arg, max(10, w-lipgloss.Width(mark)-len(name)-8)) + mutedStyle.Render(")")
 	}
 	if strings.HasPrefix(e.tool, "run_step:") && e.command != "" {
-		head += faintStyle.Render("  " + truncate(oneLine(steps.Brief(e.command)), max(10, w-lipgloss.Width(head)-4)))
+		if room := w - lipgloss.Width(head) - 4; room >= 10 {
+			head += faintStyle.Render("  " + truncate(oneLine(steps.Brief(e.command)), room))
+		}
 	}
 
 	var b strings.Builder
@@ -240,13 +242,14 @@ func (m *model) paintEntry(e *entry) string {
 		if len(meta) > 0 {
 			line += mutedStyle.Render(" " + gl.Sep + " " + strings.Join(meta, " "+gl.Sep+" "))
 		}
-		if !m.expanded && e.lines > 0 && !e.failed {
+		showExpanded := m.expanded || e.expanded
+		if !showExpanded && e.lines > 0 && !e.failed {
 			line += faintStyle.Render("  (ctrl+o)")
 		}
 		b.WriteString("\n" + line)
 		var show []string
 		switch {
-		case m.expanded:
+		case showExpanded:
 			show = e.output
 		case e.failed:
 			show = tail(e.output, tailLines)
@@ -322,7 +325,7 @@ func (m *model) refresh() {
 	m.resize()
 	if m.searchOn {
 		if m.searchAt >= 0 && m.searchAt < len(lines) {
-			m.vp.SetYOffset(lines[m.searchAt])
+			m.vp.SetYOffset(max(0, lines[m.searchAt]-2))
 		}
 		m.follow = false
 		return

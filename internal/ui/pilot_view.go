@@ -422,13 +422,17 @@ func actLabel(a pilotAct, w int, withNote bool) string {
 	}
 	plain := truncate(name+arg+note, max(8, w))
 	// Colour what is left after the cut, part by part.
+	// Guard against ASCII ellipsis ("...") extending past name+arg when truncated.
+	pr := []rune(plain)
+	nr := []rune(name)
+	nar := []rune(name + arg)
 	switch {
-	case len([]rune(plain)) <= len([]rune(name)):
+	case len(pr) <= len(nr) || !strings.HasPrefix(plain, name):
 		return plain
-	case len([]rune(plain)) <= len([]rune(name+arg)):
-		return name + mutedStyle.Render(string([]rune(plain)[len([]rune(name)):]))
+	case len(pr) <= len(nar) || !strings.HasPrefix(plain, name+arg):
+		return name + mutedStyle.Render(string(pr[len(nr):]))
 	}
-	return name + mutedStyle.Render(arg) + faintStyle.Render(string([]rune(plain)[len([]rune(name+arg)):]))
+	return name + mutedStyle.Render(arg) + faintStyle.Render(string(pr[len(nar):]))
 }
 
 // actLine is one line of the list of what has run.
@@ -580,6 +584,7 @@ func (m *pilotModel) footer(w int) []string {
 		if len(m.acts) > 1 {
 			keys = append(keys, hk("↑↓", "uix.scroll"))
 		}
+		keys = append(keys, hk("?", "uix.help"))
 		note = mutedStyle.Render(i18n.T("uix.pilot_alone"))
 		if m.info.Note != "" {
 			note = mutedStyle.Render(m.info.Note)
@@ -594,6 +599,23 @@ func (m *pilotModel) View() string {
 		return ""
 	}
 	w = max(w, 20)
+	if m.help {
+		foot := chromeFooter(w, "", hk("?/esc", "uix.close_help").must())
+		top := []string{m.headLine(w), statsLine(w), m.barLine(w), ""}
+		bodyH := max(8, h-len(top)-len(foot))
+		card := renderHelpOverlay(i18n.T("slash.keys_title"), []helpSection{
+			{title: i18n.T("uix.keys_nav"), items: []helpItem{
+				{"↑↓/j/k", i18n.T("uix.scroll")},
+				{"pgup/pgdown", i18n.T("uix.scroll")},
+				{"home/end", i18n.T("uix.to_end")},
+			}},
+			{title: i18n.T("uix.keys_actions"), items: []helpItem{
+				{"s", i18n.T("uix.skip_stage")},
+				{"ctrl+c", i18n.T("uix.stop_run")},
+			}},
+		}, w, bodyH)
+		return strings.Join(append(top, card), "\n") + "\n" + strings.Join(foot, "\n")
+	}
 	top := []string{m.headLine(w), statsLine(w), m.barLine(w), ""}
 	top = append(top, m.hero(w, h)...)
 	foot := m.footer(w)
@@ -637,7 +659,12 @@ func (m *pilotModel) View() string {
 		}
 		join([][]string{left, m.doneLines(w-routeW-2-3, bodyH)}, []int{routeW, w - routeW - 5}, 3)
 	default:
-		join([][]string{m.doneLines(w-2, bodyH)}, []int{w - 2}, 0)
+		col := m.doneLines(w-2, bodyH)
+		if att := m.attention(); len(att) > 0 && bodyH >= 4 {
+			banner := warnStyle.Render(gl.Error+" ") + warnPlainStyle.Render(i18n.T("uix.attention", len(att)))
+			col = append([]string{banner}, m.doneLines(w-2, bodyH-1)...)
+		}
+		join([][]string{col}, []int{w - 2}, 0)
 	}
 	lines := append(append(top, ""), body...)
 	lines = append(lines, foot...)

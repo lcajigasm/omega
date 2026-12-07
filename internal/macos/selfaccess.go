@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"github.com/lcajigasm/omega/internal/config"
 )
 
 // omega checks its own privacy permissions here: which ones it depends on,
@@ -151,7 +153,7 @@ func Holders() []Holder {
 	var out []Holder
 	exe := executable()
 	switch {
-	case getenv("OMEGA_SCHEDULED") != "":
+	case getenv("OMEGA_SCHEDULED") != "" || config.Scheduled():
 		out = append(out, Holder{Kind: HolderJob, Name: posix.Base(exe), Client: exe, IsPath: true, Path: exe, Current: true})
 	default:
 		bundle, name := HostApp()
@@ -195,12 +197,12 @@ func tccRows() (rows []Permission, userOK, systemOK bool) {
 }
 
 // lookup finds the decision for one holder in the rows: found is false when
-// macOS has none (never asked, never added).
-func lookup(rows []Permission, service, target string, h Holder) (allowed, found bool) {
+// macOS has none (never asked, never added). When both databases or both the
+// symlink and real binary have rows, an allow wins over a stale deny.
+func lookup(rows []Permission, service, target string, h Holder, extraClient string) (allowed, found bool) {
 	clients := []string{h.Client}
-	if h.IsPath {
-		// A job file may name the Homebrew link; TCC keeps the real path.
-		clients = append(clients, scheduledBinary())
+	if extraClient != "" && extraClient != h.Client {
+		clients = append(clients, extraClient)
 	}
 	for _, r := range rows {
 		if ShortService(r.Service) != service || (target != "" && r.Target != target) {
@@ -208,11 +210,14 @@ func lookup(rows []Permission, service, target string, h Holder) (allowed, found
 		}
 		for _, c := range clients {
 			if c != "" && r.Client == c {
-				return r.Allowed, true
+				found = true
+				if r.Allowed {
+					return true, true
+				}
 			}
 		}
 	}
-	return false, false
+	return false, found
 }
 
 // CheckAccess checks every permission omega depends on, for every holder.
@@ -241,6 +246,11 @@ func RecheckAccess(c AccessCheck) AccessCheck {
 func checkHolder(h Holder, rows []Permission, userOK, systemOK bool) []AccessCheck {
 	var out []AccessCheck
 	known := h.Client != ""
+	extraClient := ""
+	if h.IsPath {
+		// A job file may name the Homebrew link; TCC keeps the real path.
+		extraClient = scheduledBinary()
+	}
 
 	// Full Disk Access: the privacy database, Mail's and Safari's caches,
 	// ~/Library/Containers. For the running process, opening the user's
@@ -249,7 +259,7 @@ func checkHolder(h Holder, rows []Permission, userOK, systemOK bool) []AccessChe
 	if h.Kind == HolderJob {
 		fda.Why = "access.why.fda_job"
 	}
-	allowed, found := lookup(rows, fda.Service, "", h)
+	allowed, found := lookup(rows, fda.Service, "", h, extraClient)
 	if h.Current {
 		switch err := canRead(tccDBs()[0]); {
 		case err == nil || errors.Is(err, io.EOF):
@@ -277,7 +287,7 @@ func checkHolder(h Holder, rows []Permission, userOK, systemOK bool) []AccessChe
 	// decision lives in the user's database, readable with Full Disk Access.
 	ae := AccessCheck{Service: "AppleEvents", Target: systemEvents, Holder: h, State: AccessUnknown, Required: true, Why: "access.why.automation"}
 	if known && userOK {
-		allowed, found := lookup(rows, ae.Service, ae.Target, h)
+		allowed, found := lookup(rows, ae.Service, ae.Target, h, extraClient)
 		ae.State, ae.Asked = stateOf(allowed, found), found
 	}
 	out = append(out, ae)
@@ -285,7 +295,7 @@ func checkHolder(h Holder, rows []Permission, userOK, systemOK bool) []AccessChe
 	// App Management: moving an app of another developer to the Trash and
 	// letting Homebrew update or remove casks.
 	am := AccessCheck{Service: "SystemPolicyAppBundles", Holder: h, State: AccessUnknown, Required: true, Why: "access.why.apps"}
-	if allowed, found := lookup(rows, am.Service, "", h); known && (found || (userOK && systemOK)) {
+	if allowed, found := lookup(rows, am.Service, "", h, extraClient); known && (found || (userOK && systemOK)) {
 		am.State = stateOf(allowed, found)
 	}
 	out = append(out, am)
@@ -294,7 +304,7 @@ func checkHolder(h Holder, rows []Permission, userOK, systemOK bool) []AccessChe
 	// app runs, so updates and builds run faster. Nothing fails without it.
 	if h.Kind == HolderTerminal {
 		dt := AccessCheck{Service: "DeveloperTool", Holder: h, State: AccessUnknown, Why: "access.why.devtools"}
-		if allowed, found := lookup(rows, dt.Service, "", h); known && (found || systemOK) {
+		if allowed, found := lookup(rows, dt.Service, "", h, extraClient); known && (found || systemOK) {
 			dt.State = stateOf(allowed, found)
 		}
 		out = append(out, dt)

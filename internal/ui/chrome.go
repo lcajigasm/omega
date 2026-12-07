@@ -200,6 +200,8 @@ func memAmount(used, total uint64) string {
 func rateText(bps float64) string {
 	var t string
 	switch {
+	case bps < 1<<10:
+		return fmt.Sprintf("%.0f B/s", bps)
 	case bps < 1<<20:
 		return fmt.Sprintf("%.0f KB/s", bps/(1<<10))
 	case bps < 10<<20:

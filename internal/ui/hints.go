@@ -63,7 +63,8 @@ func keyName(k string) string {
 	if gl.Up != "↑" {
 		// The ASCII set has no arrows.
 		k = strings.NewReplacer("↑↓", i18n.T("uix.k_up")+"/"+i18n.T("uix.k_down"),
-			"↑", i18n.T("uix.k_up"), "↓", i18n.T("uix.k_down"), "←", "left", "→", "right").Replace(k)
+			"↑", i18n.T("uix.k_up"), "↓", i18n.T("uix.k_down"),
+			"←", i18n.T("uix.k_left"), "→", i18n.T("uix.k_right")).Replace(k)
 	}
 	return k
 }
@@ -177,25 +178,6 @@ func renderLines(lines [][]hint, indent string) string {
 		}
 	}
 	return b.String()
-}
-
-// wrapHints breaks a key line ("a do · b do · …") between hints, never
-// inside one, so no hint is cut off on a narrow terminal.
-func wrapHints(s string, width int) []string {
-	var out []string
-	line := ""
-	for _, h := range strings.Split(s, " · ") {
-		switch {
-		case line == "":
-			line = h
-		case lipgloss.Width(line)+3+lipgloss.Width(h) <= width:
-			line += " · " + h
-		default:
-			out = append(out, line)
-			line = h
-		}
-	}
-	return append(out, line)
 }
 
 // moreAbove and moreBelow say how many rows of a list are out of sight.

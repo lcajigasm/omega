@@ -45,13 +45,26 @@ var ErrCancelled = errors.New("cancelled")
 const pickerRows = 10
 
 // setHeight fits the card to a terminal h rows high: at most pickerRows
-// options, fewer when the terminal is short.
+// options, fewer when the terminal is short or multi-select shows details.
 func (p *Picker) setHeight(h int) {
 	if h <= 0 {
 		p.rows = 0
 		return
 	}
-	p.rows = max(3, min(pickerRows, h-8))
+	avail := max(3, h-8)
+	if p.Multi {
+		hasDetail := false
+		for _, o := range p.Options {
+			if o.Detail != "" {
+				hasDetail = true
+				break
+			}
+		}
+		if hasDetail {
+			avail = max(2, avail/2)
+		}
+	}
+	p.rows = min(pickerRows, avail)
 }
 
 func (p *Picker) maxRows() int {
@@ -135,10 +148,15 @@ func (p *Picker) HandleKey(k tea.KeyMsg) (done, cancelled bool) {
 		}
 		return
 	case tea.KeySpace:
-		if p.Multi && len(p.visible) > 0 {
-			o := &p.Options[p.visible[p.cursor]]
-			o.Selected = !o.Selected
+		if p.Multi {
+			if len(p.visible) > 0 {
+				o := &p.Options[p.visible[p.cursor]]
+				o.Selected = !o.Selected
+			}
+			return
 		}
+		p.filter += " "
+		p.refilter()
 		return
 	case tea.KeyRunes:
 		r := string(k.Runes)
@@ -200,11 +218,13 @@ func (p *Picker) layout(width int) (string, []cardLine) {
 		lines = append(lines, cardLine{role: role, row: row, text: text})
 	}
 
-	title := titleStyle.Render(truncate(p.Title, inner))
 	if !p.Multi && p.filter != "" {
-		title += mutedStyle.Render("  " + i18n.T("pick.filter", p.filter))
+		ft := mutedStyle.Render("  " + i18n.T("pick.filter", p.filter))
+		room := max(10, inner-lipgloss.Width(ft))
+		add(truncateANSI(titleStyle.Render(truncate(p.Title, room))+ft, inner), roleText, 0)
+	} else {
+		add(truncateANSI(titleStyle.Render(truncate(p.Title, inner)), inner), roleText, 0)
 	}
-	add(truncateANSI(title, inner), roleText, 0)
 	if p.Hint != "" {
 		add(mutedStyle.Render(truncate(p.Hint, inner)), roleText, 0)
 	}
@@ -264,7 +284,11 @@ func (p *Picker) layout(width int) (string, []cardLine) {
 		if o.Badge != "" {
 			badge = "  " + riskStyle(o.Risk).Render(o.Badge)
 		}
-		add(truncateANSI(pointer+mark+label+badge, inner), roleRow, row)
+		rowText := truncateANSI(pointer+mark+label+badge, inner)
+		if active {
+			rowText = activeRowStyle.Render(fit(rowText, inner))
+		}
+		add(rowText, roleRow, row)
 		if o.Detail != "" && (active || p.Multi) {
 			add(mutedStyle.Render("    "+truncate(o.Detail, inner-4)), roleText, 0)
 		}
@@ -314,11 +338,24 @@ func (p *Picker) Click(x, y, width int) (done, cancelled bool) {
 		}
 		return false, false
 	case roleKeys:
+		// Detect a click on the trailing "esc ..." cancel/none hint so
+		// clicking it cancels instead of confirming.
+		plain := stripANSI(line.text)
+		escWord := keyLabel("esc")
+		if idx := strings.LastIndex(plain, escWord); idx >= 0 {
+			padLeft := 2 // card border + padding
+			if width < compactWidth {
+				padLeft = 0
+			}
+			col := lipgloss.Width(plain[:idx]) + padLeft
+			if x >= col {
+				return true, true
+			}
+		}
 		if p.Multi || len(p.visible) > 0 {
 			return true, false
 		}
 	}
-	_ = x
 	return false, false
 }
 
@@ -414,7 +451,11 @@ func Pick(title, hint string, opts []Option, multi bool, tty bool, in io.Reader,
 		lipgloss.HasDarkBackground()
 		defer watchStats()()
 		m := &pickerProgram{p: p}
-		if _, err := tea.NewProgram(m).Run(); err != nil {
+		var opts []tea.ProgramOption
+		if mouseWanted() {
+			opts = append(opts, tea.WithMouseCellMotion())
+		}
+		if _, err := tea.NewProgram(m, opts...).Run(); err != nil {
 			return nil, err
 		}
 		if m.cancelled {

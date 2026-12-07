@@ -305,8 +305,8 @@ var runOmega = func(ctx context.Context, args ...string) (string, error) {
 	out, err := cmd.CombinedOutput()
 	text := strings.TrimSpace(stripANSI(string(out)))
 	const max = 60000
-	if len(text) > max {
-		text = text[:max] + "\n… (cut)"
+	if r := []rune(text); len(r) > max {
+		text = string(r[:max]) + "\n… (cut)"
 	}
 	if err != nil {
 		if text == "" {

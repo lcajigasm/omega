@@ -537,9 +537,13 @@ func (m *model) planKey(msg tea.KeyMsg) tea.Cmd {
 	case "home", "g":
 		g.cursor = 0
 	case "end", "G":
-		g.cursor = len(g.stages) - 1
+		if len(g.stages) > 0 {
+			g.cursor = len(g.stages) - 1
+		}
 	case " ", "x":
-		g.toggle(g.cursor, !(g.stages[g.cursor].Selected && g.res[g.cursor].Status == StagePending))
+		if len(g.stages) > 0 {
+			g.toggle(g.cursor, !(g.stages[g.cursor].Selected && g.res[g.cursor].Status == StagePending))
+		}
 	case "a":
 		all := true
 		for i, s := range g.stages {

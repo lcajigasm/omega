@@ -14,6 +14,7 @@ import (
 
 	"github.com/lcajigasm/omega/internal/config"
 	"github.com/lcajigasm/omega/internal/deepclean"
+	"github.com/lcajigasm/omega/internal/devtools"
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/llm"
 	"github.com/lcajigasm/omega/internal/runner"
@@ -55,14 +56,14 @@ type PlannedAction struct {
 	// Why is what the audit found, in plain words with its figures.
 	Why string `json:"why"`
 	// What is what happens if it is ticked, and whether it can be undone.
-	What        string `json:"what"`
-	Impact      string `json:"impact,omitempty"`
-	Bytes       int64  `json:"bytes,omitempty"`
-	Risk        string `json:"risk"`
-	Evidence    string `json:"evidence"`
-	Recommended bool   `json:"recommended,omitempty"`
-	Reversible  bool   `json:"reversible,omitempty"`
-	Steps       []PlanStep
+	What        string     `json:"what"`
+	Impact      string     `json:"impact,omitempty"`
+	Bytes       int64      `json:"bytes,omitempty"`
+	Risk        string     `json:"risk"`
+	Evidence    string     `json:"evidence"`
+	Recommended bool       `json:"recommended,omitempty"`
+	Reversible  bool       `json:"reversible,omitempty"`
+	Steps       []PlanStep `json:"steps"`
 	// Findings are the deep_scan findings its deep_clean steps remove, as
 	// the scan saw them: they are checked again just before.
 	Findings []deepclean.Finding `json:"findings,omitempty"`
@@ -148,8 +149,21 @@ func (p *Plan) Save() error {
 	if err := os.MkdirAll(config.StateDir(), 0o700); err != nil {
 		return err
 	}
-	tmp := PlanPath() + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	f, err := os.CreateTemp(config.StateDir(), ".ultra-plan-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if err := f.Chmod(0o600); err != nil {
+		f.Close()
+		return err
+	}
+	if _, err := f.Write(b); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
 		return err
 	}
 	return os.Rename(tmp, PlanPath())
@@ -429,19 +443,27 @@ func (a *Agent) checkStep(tool string, in map[string]any) (string, safety.Risk, 
 		if !ok {
 			return "", 0, nil, fmt.Errorf("no step %q; use list_steps", id)
 		}
+		if a.opts.Config != nil && a.opts.Config.Skipped(id) {
+			return "", 0, nil, fmt.Errorf("step %q is skipped by configuration", id)
+		}
 		if !a.opts.SkipDetect && !s.Available() {
 			return "", 0, nil, fmt.Errorf("step %q is not available on this machine", id)
 		}
-		if safety.Classify(s.Command) == safety.Blocked {
+		risk := safety.Classify(s.Command)
+		if risk == safety.Blocked {
 			return "", 0, nil, fmt.Errorf("step %q is blocked by omega's safety policy", id)
+		}
+		if risk == safety.Safe {
+			return "", 0, nil, fmt.Errorf("step %q only reads: run it during the audit instead of putting it in the plan", id)
 		}
 		// A catalogue step is omega's own, reviewed with its risk: it is
 		// high risk when it deletes what may be wanted, not because it
 		// changes something.
+		show := steps.Brief(s.Command)
 		if s.AlwaysConfirm || safety.AlwaysConfirm(s.Command) {
-			return s.Command, safety.Dangerous, nil, nil
+			return show, safety.Dangerous, nil, nil
 		}
-		return s.Command, safety.Normal, nil, nil
+		return show, safety.Normal, nil, nil
 	case "run_command":
 		cmd := getString(in, "command")
 		if cmd == "" {
@@ -529,11 +551,20 @@ func (a *Agent) checkStep(tool string, in map[string]any) (string, safety.Risk, 
 		if len(tools) == 0 {
 			return "", 0, nil, fmt.Errorf("tools is empty")
 		}
-		verb := "install"
 		if tool == "dev_activate" {
-			verb = "activate in the shell"
+			return "activate in the shell: " + strings.Join(tools, ", "), safety.Dangerous, nil, nil
 		}
-		return verb + ": " + strings.Join(tools, ", "), safety.Normal, nil, nil
+		risk := safety.Normal
+		for _, n := range tools {
+			t, ok := devtools.Find(n)
+			if !ok {
+				return "", 0, nil, fmt.Errorf("unknown tool %q", n)
+			}
+			if devtools.FromInstaller(t.Install) {
+				risk = safety.Dangerous
+			}
+		}
+		return "install: " + strings.Join(tools, ", "), risk, nil, nil
 	}
 	return "", 0, nil, fmt.Errorf("unknown tool")
 }
@@ -664,8 +695,8 @@ func firstLine(s string) string {
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
 		s = s[:i]
 	}
-	if len(s) > 200 {
-		s = s[:200] + "…"
+	if r := []rune(s); len(r) > 200 {
+		s = string(r[:200]) + "…"
 	}
 	return s
 }
@@ -675,8 +706,8 @@ func lastLine(s string) string {
 	if i := strings.LastIndexByte(s, '\n'); i >= 0 {
 		s = s[i+1:]
 	}
-	if len(s) > 200 {
-		s = s[:200] + "…"
+	if r := []rune(s); len(r) > 200 {
+		s = string(r[:200]) + "…"
 	}
 	return s
 }
