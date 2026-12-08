@@ -108,6 +108,13 @@ func probeLocal(baseURL string) bool {
 	return up
 }
 
+// probeLocalAuth reports whether a local OpenAI-compatible server answers,
+// sending an optional Bearer token when apiKey is non-empty.
+func probeLocalAuth(baseURL, apiKey string) bool {
+	_, up := localModelsAuth(baseURL, apiKey)
+	return up
+}
+
 func priceBadge(provider, model string) string {
 	p, ok := llm.PriceFor(provider, model)
 	if !ok {
@@ -351,18 +358,22 @@ func modelsList(cfg *config.Config, info llm.Info, available []string, filter st
 	return out
 }
 
-// newProvider builds a provider with its key (none for local servers).
+// newProvider builds a provider with its key (optional for local/custom servers).
 func newProvider(cfg *config.Config, info llm.Info, effort string) (llm.Provider, error) {
 	opts := llm.Options{BaseURL: cfg.BaseURLFor(info.Name), Effort: effort}
 	if info.Local {
-		if key, _, err := getKey(info.Name); err == nil {
+		if key, _, err := getKey(info.Name); err == nil && key != "" {
 			opts.APIKey = key
+			runner.Redact(key)
 		}
 		base := opts.BaseURL
 		if base == "" {
 			base = info.BaseURL
 		}
-		if base != "" && !probeLocal(base) {
+		// Only run the fast local probe for loopback endpoints (Ollama, LM Studio,
+		// localhost custom servers). Remote OpenAI-compatible HTTPS endpoints
+		// configured via "custom" should not be rejected by a 1s local dial probe.
+		if base != "" && (info.Name == "ollama" || info.Name == "lmstudio" || isLoopbackURL(base)) && !probeLocalAuth(base, opts.APIKey) {
 			return nil, fmt.Errorf("%s", i18n.T("model.unreachable", info.Label, base))
 		}
 	} else {

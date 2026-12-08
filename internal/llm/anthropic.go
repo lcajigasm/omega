@@ -18,6 +18,13 @@ type anthropicProvider struct {
 	name   string
 	client anthropic.Client
 	opts   Options
+	oauth  bool
+}
+
+// IsAnthropicOAuthToken reports whether key is a Claude OAuth / setup token
+// (sk-ant-oat...) rather than a standard Anthropic Console API key (sk-ant-api...).
+func IsAnthropicOAuthToken(key string) bool {
+	return strings.HasPrefix(strings.TrimSpace(key), "sk-ant-oat")
 }
 
 func newAnthropic(name string, opts Options) *anthropicProvider {
@@ -25,14 +32,39 @@ func newAnthropic(name string, opts Options) *anthropicProvider {
 	// The SDK's own backoff would stack on top of that one.
 	// A time limit on each attempt, as the OpenAI-compatible client has: a
 	// connection that hangs would otherwise hold a scheduled run for ever.
-	reqOpts := []option.RequestOption{option.WithAPIKey(opts.APIKey), option.WithMaxRetries(0), option.WithRequestTimeout(requestTimeout)}
+	oauth := IsAnthropicOAuthToken(opts.APIKey)
+	reqOpts := []option.RequestOption{option.WithMaxRetries(0), option.WithRequestTimeout(requestTimeout)}
+	if oauth {
+		// Claude OAuth / setup tokens authenticate via Bearer + oauth beta header,
+		// not x-api-key. Explicitly remove x-api-key so an ANTHROPIC_API_KEY env
+		// variable cannot override or collide with the OAuth token.
+		reqOpts = append(reqOpts,
+			option.WithAuthToken(opts.APIKey),
+			option.WithHeaderDel("x-api-key"),
+			option.WithHeaderAdd("anthropic-beta", "oauth-2025-04-20"),
+		)
+	} else {
+		reqOpts = append(reqOpts,
+			option.WithAPIKey(opts.APIKey),
+			option.WithHeaderDel("Authorization"),
+		)
+	}
 	if opts.BaseURL != "" {
 		reqOpts = append(reqOpts, option.WithBaseURL(opts.BaseURL))
 	}
-	return &anthropicProvider{name: name, client: anthropic.NewClient(reqOpts...), opts: opts}
+	return &anthropicProvider{name: name, client: anthropic.NewClient(reqOpts...), opts: opts, oauth: oauth}
 }
 
 func (p *anthropicProvider) Name() string { return p.name }
+
+var defaultAnthropicModels = []string{
+	"claude-haiku-5-5",
+	"claude-sonnet-5-5",
+	"claude-opus-5-5",
+	"claude-haiku-4-5",
+	"claude-sonnet-4-6",
+	"claude-opus-4-6",
+}
 
 func (p *anthropicProvider) Models(ctx context.Context) ([]string, error) {
 	var ids []string
@@ -40,13 +72,43 @@ func (p *anthropicProvider) Models(ctx context.Context) ([]string, error) {
 	for iter.Next() {
 		ids = append(ids, iter.Current().ID)
 	}
-	return ids, iter.Err()
+	if err := iter.Err(); err != nil {
+		if p.oauth {
+			return append([]string(nil), defaultAnthropicModels...), nil
+		}
+		return nil, err
+	}
+	return ids, nil
 }
 
 func (p *anthropicProvider) verify(ctx context.Context) error {
 	_, err := p.client.Models.List(ctx, anthropic.ModelListParams{})
+	if err == nil {
+		return nil
+	}
 	var apierr *anthropic.Error
 	if errors.As(err, &apierr) && (apierr.StatusCode == http.StatusUnauthorized || apierr.StatusCode == http.StatusForbidden) {
+		if p.oauth {
+			// Some Anthropic OAuth tokens are scoped to /v1/messages rather than /v1/models.
+			// Verify directly against Messages with a 1-token ping before rejecting.
+			_, merr := p.client.Messages.New(ctx, anthropic.MessageNewParams{
+				Model:     anthropic.Model("claude-haiku-4-5"),
+				MaxTokens: 1,
+				Messages:  []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock("hi"))},
+			})
+			if merr == nil {
+				return nil
+			}
+			var mapi *anthropic.Error
+			if errors.As(merr, &mapi) {
+				if mapi.StatusCode == http.StatusUnauthorized || mapi.StatusCode == http.StatusForbidden {
+					return fmt.Errorf("%w: %s", ErrUnauthorized, i18n.T("llm.invalid_key"))
+				}
+				// Any other API response (e.g. 400 model name, 429 rate limit) means auth succeeded.
+				return nil
+			}
+			return merr
+		}
 		return fmt.Errorf("%w: %s", ErrUnauthorized, i18n.T("llm.invalid_key"))
 	}
 	return err

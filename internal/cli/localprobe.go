@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -21,13 +22,30 @@ var (
 	localProbeBudget = 3 * time.Second
 )
 
-// localModels probes a local OpenAI-compatible /models endpoint. up is false
-// only when nothing accepts the connection, the request fails after it, or
-// the server answers 5xx. A server that took the request but did not answer
-// within the budget is up: it is there and slow, which is what a local proxy
-// in front of a remote provider looks like. A body that is not a model list,
-// or that did not arrive in time, leaves ids empty.
+// isLoopbackURL reports whether raw points to localhost / loopback.
+func isLoopbackURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	h := strings.ToLower(u.Hostname())
+	if h == "localhost" || h == "127.0.0.1" || h == "::1" || h == "0.0.0.0" {
+		return true
+	}
+	if ip := net.ParseIP(h); ip != nil {
+		return ip.IsLoopback()
+	}
+	return false
+}
+
+// localModels probes a local OpenAI-compatible /models endpoint.
 func localModels(base string) (ids []string, up bool) {
+	return localModelsAuth(base, "")
+}
+
+// localModelsAuth probes an OpenAI-compatible /models endpoint, sending an
+// optional Bearer token when apiKey is non-empty.
+func localModelsAuth(base, apiKey string) (ids []string, up bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), localProbeBudget)
 	defer cancel()
 	var sent atomic.Bool
@@ -39,6 +57,9 @@ func localModels(base string) (ids []string, up bool) {
 	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), http.MethodGet, strings.TrimRight(base, "/")+"/models", nil)
 	if err != nil {
 		return nil, false
+	}
+	if apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
 	tr := &http.Transport{
 		Proxy:               http.ProxyFromEnvironment,

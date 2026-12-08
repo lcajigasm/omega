@@ -107,4 +107,29 @@ func TestSetupProviders(t *testing.T) {
 	if !by["anthropic"].Current || !by["ollama"].Local || !by["custom"].AsksURL {
 		t.Errorf("flags wrong: %+v", list)
 	}
+	if !by["custom"].OptionalKey || !by["ollama"].AsksURL || !by["lmstudio"].AsksURL {
+		t.Errorf("local/custom flags wrong: custom=%+v ollama=%+v lmstudio=%+v", by["custom"], by["ollama"], by["lmstudio"])
+	}
+	for _, want := range []string{"gemini", "groq", "deepseek", "xai", "mistral"} {
+		if _, ok := by[want]; !ok {
+			t.Errorf("missing provider %q in SetupProviders()", want)
+		}
+	}
+}
+
+func TestSaveSetupCustomWithKeyAndOllamaCustomURL(t *testing.T) {
+	saved := isolate(t, nil)
+	if _, err := SaveSetup("ollama", "", "http://192.168.1.50:11434/v1"); err != nil {
+		t.Fatalf("ollama with custom URL: %v", err)
+	}
+	cfg, _ := config.Load()
+	if cfg.BaseURLFor("ollama") != "http://192.168.1.50:11434/v1" {
+		t.Errorf("ollama base_url = %q", cfg.BaseURLFor("ollama"))
+	}
+	if _, err := SaveSetup("custom", "my-bearer-token", "http://127.0.0.1:1/v1"); err != nil {
+		t.Fatalf("custom with optional key: %v", err)
+	}
+	if len(*saved) != 1 || (*saved)[0] != "custom=my-bearer-token" {
+		t.Errorf("expected custom key to be saved, got %v", *saved)
+	}
 }

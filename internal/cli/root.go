@@ -921,7 +921,7 @@ func providerNames() string {
 // withholdProviderKeys keeps every provider's API key variable away from the
 // commands omega runs. omega reads them itself, from its own environment.
 func withholdProviderKeys() {
-	for _, name := range secrets.EnvVar {
+	for _, name := range secrets.AllEnvVars() {
 		runner.Withhold(name)
 	}
 }

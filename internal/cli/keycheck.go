@@ -19,7 +19,11 @@ import (
 var keyPrefix = map[string]string{
 	"anthropic":  "sk-ant-",
 	"openai":     "sk-",
+	"gemini":     "AIza",
 	"openrouter": "sk-or-",
+	"groq":       "gsk_",
+	"deepseek":   "sk-",
+	"xai":        "xai-",
 }
 
 // cleanKey removes what terminals and clipboards wrap around pasted text:
@@ -32,9 +36,19 @@ func cleanKey(k string) string {
 }
 
 // keyLooksWrong reports keys that cannot be API keys, such as URLs or text
-// with spaces.
+// with spaces. Local/custom endpoints may use shorter self-hosted tokens.
 func keyLooksWrong(k string) bool {
 	return strings.Contains(k, "://") || strings.ContainsAny(k, " \t\r\n") || len(k) < 20
+}
+
+func keyLooksWrongFor(k string, local bool) bool {
+	if strings.Contains(k, "://") || strings.ContainsAny(k, " \t\r\n") {
+		return true
+	}
+	if !local && len(k) < 20 {
+		return true
+	}
+	return len(k) == 0
 }
 
 // checkKey validates a key's shape and asks the provider whether it accepts
@@ -48,7 +62,7 @@ func checkKey(cfg *config.Config, provider, key string) error {
 func checkKeyTo(w io.Writer, cfg *config.Config, provider, key string) error {
 	info, _ := llm.Lookup(provider)
 	r := ui.NewReport(w)
-	if keyLooksWrong(key) {
+	if keyLooksWrongFor(key, info.Local) {
 		return fmt.Errorf("%s", i18n.T("setup.key_url", info.KeyURL))
 	}
 	if pre := keyPrefix[provider]; pre != "" && !strings.HasPrefix(key, pre) {

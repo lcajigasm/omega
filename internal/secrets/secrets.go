@@ -24,12 +24,60 @@ import (
 
 const service = "omega-cli"
 
-// EnvVar is the environment variable checked for each provider's key.
+// EnvVar is the primary environment variable checked for each provider's key.
 var EnvVar = map[string]string{
 	"anthropic":  "ANTHROPIC_API_KEY",
 	"openai":     "OPENAI_API_KEY",
+	"gemini":     "GEMINI_API_KEY",
 	"openrouter": "OPENROUTER_API_KEY",
 	"opencode":   "OPENCODE_API_KEY",
+	"groq":       "GROQ_API_KEY",
+	"deepseek":   "DEEPSEEK_API_KEY",
+	"xai":        "XAI_API_KEY",
+	"mistral":    "MISTRAL_API_KEY",
+	"ollama":     "OLLAMA_API_KEY",
+	"lmstudio":   "LMSTUDIO_API_KEY",
+	"custom":     "OMEGA_CUSTOM_API_KEY",
+}
+
+// EnvVars lists all environment variables accepted for each provider, in order
+// of precedence. This allows e.g. ANTHROPIC_AUTH_TOKEN / CLAUDE_CODE_OAUTH_TOKEN
+// for Claude tokens and GOOGLE_API_KEY as an alias for Gemini.
+var EnvVars = map[string][]string{
+	"anthropic":  {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"},
+	"openai":     {"OPENAI_API_KEY"},
+	"gemini":     {"GEMINI_API_KEY", "GOOGLE_API_KEY"},
+	"openrouter": {"OPENROUTER_API_KEY"},
+	"opencode":   {"OPENCODE_API_KEY"},
+	"groq":       {"GROQ_API_KEY"},
+	"deepseek":   {"DEEPSEEK_API_KEY"},
+	"xai":        {"XAI_API_KEY"},
+	"mistral":    {"MISTRAL_API_KEY"},
+	"ollama":     {"OLLAMA_API_KEY"},
+	"lmstudio":   {"LMSTUDIO_API_KEY"},
+	"custom":     {"OMEGA_CUSTOM_API_KEY"},
+}
+
+// AllEnvVars returns every unique environment variable name checked for any provider.
+func AllEnvVars() []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, list := range EnvVars {
+		for _, v := range list {
+			if v != "" && !seen[v] {
+				seen[v] = true
+				out = append(out, v)
+			}
+		}
+	}
+	for _, v := range EnvVar {
+		if v != "" && !seen[v] {
+			seen[v] = true
+			out = append(out, v)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // ErrNotFound means no key is configured for the provider.
@@ -93,8 +141,16 @@ func FilePath() string { return filepath.Join(config.Dir(), "keys") }
 
 // Get returns the API key for a provider and where it was found.
 func Get(provider string) (string, Source, error) {
-	if v := os.Getenv(EnvVar[provider]); v != "" {
-		return v, FromEnv, nil
+	if vars := EnvVars[provider]; len(vars) > 0 {
+		for _, envName := range vars {
+			if v := strings.TrimSpace(os.Getenv(envName)); v != "" {
+				return v, FromEnv, nil
+			}
+		}
+	} else if envName := EnvVar[provider]; envName != "" {
+		if v := strings.TrimSpace(os.Getenv(envName)); v != "" {
+			return v, FromEnv, nil
+		}
 	}
 	switch goos {
 	case "darwin":

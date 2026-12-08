@@ -221,9 +221,14 @@ type Info struct {
 // Providers lists every supported provider, in display order.
 var Providers = []Info{
 	{Name: "anthropic", Label: "Anthropic (Claude)", FastModel: "claude-haiku-5-5", SmartModel: "claude-sonnet-5-5", UltraModel: "claude-opus-5-5", KeyURL: "https://console.anthropic.com/settings/keys"},
-	{Name: "openai", Label: "OpenAI", FastModel: "gpt-5.4-mini", SmartModel: "gpt-5.5", KeyURL: "https://platform.openai.com/api-keys"},
-	{Name: "openrouter", Label: "OpenRouter", FastModel: "anthropic/claude-haiku-5.5", SmartModel: "anthropic/claude-sonnet-5.5", UltraModel: "anthropic/claude-opus-5.5", KeyURL: "https://openrouter.ai/settings/keys"},
+	{Name: "openai", Label: "OpenAI", FastModel: "gpt-5.4-mini", SmartModel: "gpt-5.5", BaseURL: "https://api.openai.com/v1", KeyURL: "https://platform.openai.com/api-keys"},
+	{Name: "gemini", Label: "Google Gemini", FastModel: "gemini-2.5-flash", SmartModel: "gemini-2.5-pro", BaseURL: "https://generativelanguage.googleapis.com/v1beta/openai", KeyURL: "https://aistudio.google.com/apikey"},
+	{Name: "openrouter", Label: "OpenRouter", FastModel: "anthropic/claude-haiku-5.5", SmartModel: "anthropic/claude-sonnet-5.5", UltraModel: "anthropic/claude-opus-5.5", BaseURL: "https://openrouter.ai/api/v1", KeyURL: "https://openrouter.ai/settings/keys"},
 	{Name: "opencode", Label: "OpenCode Zen", FastModel: "claude-sonnet-4-6", SmartModel: "claude-sonnet-4-6", KeyURL: "https://opencode.ai/auth"},
+	{Name: "groq", Label: "Groq", FastModel: "llama-3.3-70b-versatile", SmartModel: "llama-3.3-70b-versatile", BaseURL: "https://api.groq.com/openai/v1", KeyURL: "https://console.groq.com/keys"},
+	{Name: "deepseek", Label: "DeepSeek", FastModel: "deepseek-chat", SmartModel: "deepseek-reasoner", BaseURL: "https://api.deepseek.com/v1", KeyURL: "https://platform.deepseek.com/api_keys"},
+	{Name: "xai", Label: "xAI (Grok)", FastModel: "grok-3-mini", SmartModel: "grok-3", BaseURL: "https://api.x.ai/v1", KeyURL: "https://console.x.ai"},
+	{Name: "mistral", Label: "Mistral", FastModel: "mistral-small-latest", SmartModel: "mistral-large-latest", BaseURL: "https://api.mistral.ai/v1", KeyURL: "https://console.mistral.ai/api-keys"},
 	{Name: "ollama", Label: "Ollama (local)", Local: true, BaseURL: "http://localhost:11434/v1", KeyURL: "https://ollama.com/download"},
 	{Name: "lmstudio", Label: "LM Studio (local)", Local: true, BaseURL: "http://localhost:1234/v1", KeyURL: "https://lmstudio.ai"},
 	{Name: "custom", Label: "OpenAI-compatible endpoint", Local: true, KeyURL: "https://github.com/lcajigasm/omega#local-models"},
@@ -252,14 +257,6 @@ func New(name string, opts Options) (Provider, error) {
 	switch name {
 	case "anthropic":
 		return newAnthropic("anthropic", opts), nil
-	case "openai":
-		if opts.BaseURL == "" {
-			opts.BaseURL = "https://api.openai.com/v1"
-		}
-	case "openrouter":
-		if opts.BaseURL == "" {
-			opts.BaseURL = "https://openrouter.ai/api/v1"
-		}
 	case "opencode":
 		return newOpenCode(opts), nil
 	default:

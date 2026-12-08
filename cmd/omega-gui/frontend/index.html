@@ -346,14 +346,24 @@
         </div>
         <div id="providers" class="providers"></div>
         <div id="key-row" class="field" hidden>
-          <label for="key" data-t="gui.key"></label>
-          <input id="key" type="password" autocomplete="off" spellcheck="false">
+          <label id="key-label" for="key" data-t="gui.key"></label>
+          <div class="input-wrap">
+            <input id="key" type="password" autocomplete="off" spellcheck="false">
+            <button type="button" id="key-toggle" class="ghost small" data-t="gui.show_key"></button>
+          </div>
+          <p id="key-hint" class="muted small" hidden></p>
           <a id="key-link" href="#"></a>
         </div>
         <div id="url-row" class="field" hidden>
-          <label for="url" data-t="gui.base_url"></label>
+          <label id="url-label" for="url" data-t="gui.base_url"></label>
           <input id="url" type="text" autocomplete="off" spellcheck="false" placeholder="http://localhost:8080/v1">
         </div>
+        <details id="url-adv" class="adv-url" hidden>
+          <summary class="muted small" data-t="gui.base_url_optional"></summary>
+          <div class="field">
+            <input id="url-override" type="text" autocomplete="off" spellcheck="false" placeholder="https://api.example.com/v1">
+          </div>
+        </details>
         <div id="setup-result" class="result" hidden></div>
         <div class="buttons"><button id="setup-save" type="submit" class="primary" data-t="gui.save"></button></div>
       </form>
@@ -361,6 +371,13 @@
         <div class="row">
           <div><h2 data-t="gui.set.model"></h2><p class="muted" data-t="gui.set.model_intro"></p><p id="model-note" class="muted small" hidden></p></div>
           <select id="set-model"></select>
+        </div>
+        <div class="row">
+          <div><b data-t="gui.set.model_custom"></b></div>
+          <form id="model-custom-form" class="ask model-custom">
+            <input id="model-custom" type="text" autocomplete="off" spellcheck="false" data-ph="gui.set.model_custom_ph">
+            <button type="submit" data-t="gui.set.model_apply"></button>
+          </form>
         </div>
       </div>
       <div class="panel">

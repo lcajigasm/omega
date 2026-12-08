@@ -12,17 +12,19 @@ import (
 
 // ProviderStatus is one row of the setup screen: what `omega setup` lists.
 type ProviderStatus struct {
-	Name    string `json:"name"`
-	Label   string `json:"label"`
-	KeyURL  string `json:"keyURL"`
-	Local   bool   `json:"local"`   // runs on this machine: no key
-	HasKey  bool   `json:"hasKey"`  // a key is stored or in the environment
-	Status  string `json:"status"`  // "key in Keychain", "running on this Mac"…
-	Current bool   `json:"current"` // the configured provider
-	// AsksURL is set for the provider that is only an endpoint; BaseURL is
-	// the one configured, if any.
-	AsksURL bool   `json:"asksURL"`
-	BaseURL string `json:"baseURL"`
+	Name        string `json:"name"`
+	Label       string `json:"label"`
+	KeyURL      string `json:"keyURL"`
+	Local       bool   `json:"local"`       // runs locally or is a custom endpoint (key optional)
+	OptionalKey bool   `json:"optionalKey"` // API key / token is optional (custom, ollama, lmstudio)
+	HasKey      bool   `json:"hasKey"`      // a key or token is stored or in the environment
+	Status      string `json:"status"`      // "key in Keychain", "running on this Mac"…
+	Current     bool   `json:"current"`     // the configured provider
+	// AsksURL is set when the endpoint URL is shown/editable; BaseURL is
+	// the one configured, and DefaultURL is the provider's built-in endpoint.
+	AsksURL    bool   `json:"asksURL"`
+	BaseURL    string `json:"baseURL"`
+	DefaultURL string `json:"defaultURL"`
 }
 
 // SetupProviders lists the providers with what is known about each, for a
@@ -34,15 +36,32 @@ func SetupProviders() ([]ProviderStatus, error) {
 	}
 	var out []ProviderStatus
 	for _, p := range llm.Providers {
-		st := ProviderStatus{Name: p.Name, Label: p.Label, KeyURL: p.KeyURL, Local: p.Local,
-			Current: p.Name == cfg.Provider, AsksURL: p.Name == "custom", BaseURL: cfg.BaseURLFor(p.Name)}
+		st := ProviderStatus{
+			Name:        p.Name,
+			Label:       p.Label,
+			KeyURL:      p.KeyURL,
+			Local:       p.Local,
+			OptionalKey: p.Local,
+			Current:     p.Name == cfg.Provider,
+			AsksURL:     p.Local,
+			BaseURL:     cfg.BaseURLFor(p.Name),
+			DefaultURL:  p.BaseURL,
+		}
 		if p.Local {
+			var key string
+			if k, src, err := getKey(p.Name); err == nil && k != "" {
+				key = k
+				st.HasKey = true
+				st.Status = i18n.T("setup.key_in", secrets.Describe(src))
+			}
 			base := st.BaseURL
 			if base == "" {
 				base = p.BaseURL
 			}
-			if base != "" && probeLocal(base) {
-				st.Status = i18n.T("setup.local_found")
+			if base != "" && (p.Name == "ollama" || p.Name == "lmstudio" || isLoopbackURL(base)) && probeLocalAuth(base, key) {
+				if st.Status == "" {
+					st.Status = i18n.T("setup.local_found")
+				}
 			}
 		} else if _, src, err := getKey(p.Name); err == nil {
 			st.HasKey = true
@@ -83,8 +102,30 @@ func SaveSetup(provider, key, baseURL string) (SetupResult, error) {
 	}
 	var notes strings.Builder
 	key, baseURL = cleanKey(key), strings.TrimSpace(baseURL)
+
+	// Persist or clear BaseURL override before key verification so checkKeyTo
+	// verifies against the newly entered endpoint URL.
+	if provider == "custom" {
+		if baseURL == "" && cfg.BaseURLFor(provider) == "" {
+			return SetupResult{}, fmt.Errorf("%s", i18n.T("gui.base_url_req"))
+		}
+		if baseURL != "" {
+			pc := cfg.Providers[provider]
+			pc.BaseURL = baseURL
+			cfg.Providers[provider] = pc
+		}
+	} else if baseURL != "" {
+		pc := cfg.Providers[provider]
+		if baseURL == info.BaseURL {
+			pc.BaseURL = ""
+		} else {
+			pc.BaseURL = baseURL
+		}
+		cfg.Providers[provider] = pc
+	}
+
 	switch {
-	case !info.Local && key != "":
+	case key != "":
 		if err := checkKeyTo(&notes, cfg, provider, key); err != nil {
 			return SetupResult{}, err
 		}
@@ -99,15 +140,6 @@ func SaveSetup(provider, key, baseURL string) (SetupResult, error) {
 	case !info.Local:
 		if _, _, err := getKey(provider); err != nil {
 			return SetupResult{}, fmt.Errorf("%s", i18n.T("setup.no_key_entered"))
-		}
-	case provider == "custom":
-		if baseURL == "" && cfg.BaseURLFor(provider) == "" {
-			return SetupResult{}, fmt.Errorf("%s", i18n.T("gui.base_url_req"))
-		}
-		if baseURL != "" {
-			pc := cfg.Providers[provider]
-			pc.BaseURL = baseURL
-			cfg.Providers[provider] = pc
 		}
 	}
 

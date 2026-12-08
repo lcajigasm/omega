@@ -351,3 +351,58 @@ func TestOpenCodeRefusesAModelOfTheOtherEndpoint(t *testing.T) {
 		t.Error("an OpenCode chat can be compacted like the others")
 	}
 }
+
+func TestAnthropicOAuthTokenHeadersAndVerify(t *testing.T) {
+	var seenAuth, seenAPIKey, seenBeta string
+	var modelsHits, messagesHits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenAuth = r.Header.Get("Authorization")
+		seenAPIKey = r.Header.Get("x-api-key")
+		seenBeta = strings.Join(r.Header.Values("anthropic-beta"), ",")
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/models") {
+			modelsHits++
+			// Simulate /v1/models rejecting an OAuth token while /v1/messages accepts it.
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"type":"error","error":{"type":"authentication_error","message":"models not scoped"}}`))
+			return
+		}
+		messagesHits++
+		_, _ = w.Write([]byte(anthropicOK))
+	}))
+	defer srv.Close()
+
+	// Ensure a stray ANTHROPIC_API_KEY env var does not leak into OAuth requests.
+	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-api03-should-not-be-sent")
+
+	token := "sk-ant-oat01-test-oauth-token-1234567890"
+	if !IsAnthropicOAuthToken(token) {
+		t.Fatal("expected IsAnthropicOAuthToken to recognise sk-ant-oat token")
+	}
+	if IsAnthropicOAuthToken("sk-ant-api03-regular-key") {
+		t.Fatal("regular API key must not be treated as OAuth token")
+	}
+
+	p := newAnthropic("anthropic", Options{APIKey: token, BaseURL: srv.URL})
+	if err := Verify(context.Background(), p); err != nil {
+		t.Fatalf("Verify failed for valid OAuth token: %v", err)
+	}
+	if modelsHits != 1 || messagesHits != 1 {
+		t.Fatalf("expected 1 models hit and 1 messages fallback hit, got %d / %d", modelsHits, messagesHits)
+	}
+	if seenAuth != "Bearer "+token {
+		t.Errorf("Authorization header = %q, want Bearer token", seenAuth)
+	}
+	if seenAPIKey != "" {
+		t.Errorf("x-api-key must not be sent for OAuth tokens, got %q", seenAPIKey)
+	}
+	if !strings.Contains(seenBeta, "oauth-2025-04-20") {
+		t.Errorf("anthropic-beta header = %q, want oauth-2025-04-20", seenBeta)
+	}
+
+	// Models() should fall back to defaultAnthropicModels instead of failing.
+	models, err := p.Models(context.Background())
+	if err != nil || len(models) == 0 {
+		t.Fatalf("Models() for OAuth token = %v, %v", models, err)
+	}
+}

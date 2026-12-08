@@ -70,13 +70,26 @@ func (p *openAICompat) Models(ctx context.Context) ([]string, error) {
 		Data []struct {
 			ID string `json:"id"`
 		} `json:"data"`
+		Models []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"models"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil {
 		return nil, fmt.Errorf("invalid models response: %w", err)
 	}
-	ids := make([]string, 0, len(out.Data))
+	ids := make([]string, 0, len(out.Data)+len(out.Models))
 	for _, m := range out.Data {
 		ids = append(ids, m.ID)
+	}
+	if len(ids) == 0 {
+		for _, m := range out.Models {
+			if m.ID != "" {
+				ids = append(ids, m.ID)
+			} else if m.Name != "" {
+				ids = append(ids, m.Name)
+			}
+		}
 	}
 	return sortedUnique(ids), nil
 }

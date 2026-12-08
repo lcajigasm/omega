@@ -1363,36 +1363,92 @@ function selectedProvider() {
   return providers.find((p) => p.name === name);
 }
 
-// showFields shows what the chosen provider needs: a key, a URL or nothing.
+// showFields shows what the chosen provider needs: key/token, endpoint URL, hints.
 function showFields() {
   const p = selectedProvider();
-  $("key-row").hidden = !p || p.local;
+  $("key-row").hidden = !p;
   $("url-row").hidden = !p || !p.asksURL;
+  $("url-adv").hidden = !p || p.asksURL;
   $("setup-save").disabled = !p;
   if (!p) return;
+
   $("key").value = "";
-  $("key").placeholder = p.hasKey ? t("gui.key_keep") : t("gui.key");
-  $("key-link").textContent = t("gui.get_key") + " ↗";
-  $("key-link").dataset.url = p.keyURL;
-  $("url").value = p.baseURL ?? "";
+  $("key").type = "password";
+  $("key-toggle").textContent = t("gui.show_key");
+
+  if (p.name === "anthropic") {
+    $("key-label").textContent = t("gui.key_anthropic_label");
+    $("key-hint").textContent = t("gui.key_anthropic_hint");
+    $("key-hint").hidden = false;
+  } else if (p.optionalKey) {
+    $("key-label").textContent = t("gui.key_optional");
+    $("key-hint").hidden = true;
+  } else {
+    $("key-label").textContent = t("gui.key");
+    $("key-hint").hidden = true;
+  }
+
+  if (p.hasKey) $("key").placeholder = t("gui.key_keep");
+  else if (p.optionalKey) $("key").placeholder = t("gui.key_optional_ph");
+  else $("key").placeholder = t("gui.key");
+
+  if (p.keyURL) {
+    $("key-link").hidden = false;
+    $("key-link").textContent = (p.local ? t("gui.more_info") : t("gui.get_key")) + " ↗";
+    $("key-link").dataset.url = p.keyURL;
+  } else {
+    $("key-link").hidden = true;
+  }
+
+  if (p.asksURL) {
+    $("url").value = p.baseURL || p.defaultURL || "";
+    $("url").placeholder = p.defaultURL || "http://localhost:8080/v1";
+  } else {
+    $("url-override").value = p.baseURL || "";
+    $("url-override").placeholder = p.defaultURL || "https://api.example.com/v1";
+    $("url-adv").open = Boolean(p.baseURL);
+  }
+}
+
+function providerCard(p, keep) {
+  const row = el("label", "opt");
+  const input = el("input");
+  input.type = "radio";
+  input.name = "provider";
+  input.value = p.name;
+  input.checked = keep ? p.name === keep : p.current;
+  const body = el("div", "body");
+  body.append(el("b", "", p.label));
+  row.append(input, body);
+  const badges = el("span", "opt-badges");
+  if (p.status) badges.append(el("span", "badge" + (p.hasKey || p.local ? " good" : ""), p.status));
+  if (p.current) badges.append(el("span", "badge", t("gui.in_use")));
+  if (badges.childNodes.length) row.append(badges);
+  return row;
 }
 
 async function loadProviders(keep) {
   providers = await call("Providers");
-  $("providers").replaceChildren(...providers.map((p) => {
-    const row = el("label", "opt");
-    const input = el("input");
-    input.type = "radio";
-    input.name = "provider";
-    input.value = p.name;
-    input.checked = keep ? p.name === keep : p.current;
-    const body = el("div", "body");
-    body.append(el("b", "", p.label));
-    row.append(input, body);
-    if (p.status) row.append(el("span", "badge" + (p.hasKey || p.local ? " good" : ""), p.status));
-    if (p.current) row.append(el("span", "badge", t("gui.in_use")));
-    return row;
-  }));
+  const external = providers.filter((p) => !p.local);
+  const local = providers.filter((p) => p.local);
+  const groups = [];
+  if (external.length) {
+    const g = el("div", "provider-group");
+    g.append(el("div", "provider-group-title", t("gui.providers.external")));
+    const grid = el("div", "provider-grid");
+    grid.append(...external.map((p) => providerCard(p, keep)));
+    g.append(grid);
+    groups.push(g);
+  }
+  if (local.length) {
+    const g = el("div", "provider-group");
+    g.append(el("div", "provider-group-title", t("gui.providers.local")));
+    const grid = el("div", "provider-grid");
+    grid.append(...local.map((p) => providerCard(p, keep)));
+    g.append(grid);
+    groups.push(g);
+  }
+  $("providers").replaceChildren(...groups);
   showFields();
 }
 
@@ -1403,12 +1459,13 @@ async function saveSetup() {
   // The key leaves the field as soon as it is sent.
   const key = $("key").value;
   $("key").value = "";
+  const baseURL = p.asksURL ? $("url").value : $("url-override").value;
   $("setup-save").disabled = true;
   out.hidden = false;
   out.className = "result";
   out.textContent = t("gui.saving");
   try {
-    const r = await call("SaveSetup", p.name, p.local ? "" : key, p.asksURL ? $("url").value : "");
+    const r = await call("SaveSetup", p.name, key, baseURL);
     const lines = [...(r.notes ?? []), t("gui.saved").replace("%s", p.label).replace(r.model ? "%s" : " · %s", r.model ?? "")];
     out.className = "result ok";
     out.textContent = lines.join("\n");
@@ -1622,12 +1679,28 @@ function wire() {
     $("setup-result").hidden = true;
     showFields();
   });
+  $("key-toggle").addEventListener("click", () => {
+    const k = $("key");
+    const show = k.type === "password";
+    k.type = show ? "text" : "password";
+    $("key-toggle").textContent = t(show ? "gui.hide_key" : "gui.show_key");
+  });
   $("setup-form").addEventListener("submit", (e) => {
     e.preventDefault();
     saveSetup();
   });
   $("set-model").addEventListener("change", (e) => {
     call("SetModel", e.target.value).then(() => toast(t("gui.set.done") + " ✓"), toastError);
+  });
+  $("model-custom-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const m = $("model-custom").value.trim();
+    if (!m) return;
+    call("SetModel", m).then(() => {
+      $("model-custom").value = "";
+      toast(t("gui.set.done") + " ✓");
+      loadModels().catch(() => {});
+    }, toastError);
   });
   for (const [id, key] of [["set-language", "language"], ["set-approval", "approval"], ["set-effort", "effort"], ["set-timeout", "command_timeout"]]) {
     $(id).addEventListener("change", (e) => setting(key, e.target.value));

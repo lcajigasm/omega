@@ -223,14 +223,32 @@ func setupCmd() *cobra.Command {
 						say(os.Stdout, ui.MarkWarn, i18n.T("secrets.no_keyring"))
 					}
 				}
-			} else if name == "custom" && cfg.BaseURLFor(name) == "" {
-				base := ask("base_url (OpenAI-compatible, e.g. http://localhost:8080/v1)", "")
-				if base == "" {
-					return fmt.Errorf("custom provider needs a base_url")
+			} else {
+				defURL := cfg.BaseURLFor(name)
+				if defURL == "" {
+					defURL = info.BaseURL
 				}
-				pc := cfg.Providers[name]
-				pc.BaseURL = base
-				cfg.Providers[name] = pc
+				if name == "custom" {
+					base := ask("base_url (OpenAI-compatible, e.g. http://localhost:8080/v1)", defURL)
+					if base == "" {
+						return fmt.Errorf("custom provider needs a base_url")
+					}
+					pc := cfg.Providers[name]
+					pc.BaseURL = base
+					cfg.Providers[name] = pc
+				}
+				if key, err := askSecret(i18n.T("setup.enter_key") + " (optional, Enter to skip)"); err == nil {
+					if key = cleanKey(key); key != "" {
+						if err := checkKey(cfg, name, key); err != nil {
+							return err
+						}
+						where, err := secrets.Set(name, key)
+						if err != nil {
+							return err
+						}
+						fmt.Println(okText(i18n.T("setup.key_saved", secrets.Describe(where))))
+					}
+				}
 			}
 
 			cfg.Provider = name
