@@ -2,8 +2,8 @@
 # writes its own copy from each release. The release workflow records the
 # version and the sha256 here too, so this file shows what was published.
 cask "omega-app" do
-  version "0.41.0"
-  sha256 "8ff4d8c2ef7ee20ecf110a97bcc351f4da7dcbce11894f399da0bfacf7f24c4a"
+  version "0.42.0"
+  sha256 "36955b4b9f0b8389b47ae96d1b4093ea7fa9908d861500fa806be7eb80405e15"
 
   url "https://github.com/lcajigasm/omega/releases/download/v#{version}/omega-macos-universal.dmg"
   name "omega"
