@@ -2,7 +2,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 REPO    := lcajigasm/omega
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build build-signed install test lint clean formula cross capture gui gui-app gui-dmg site
+.PHONY: build build-signed install test lint clean formula cross capture gui gui-app gui-dmg gui-bridge gui-native gui-wails-app site
 
 build:
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/omega ./cmd/omega
@@ -26,10 +26,9 @@ lint:
 clean:
 	rm -rf bin
 
-# The desktop app. It is built apart from the command-line tool: the window
-# uses the system webview, which needs cgo on macOS and Linux (Xcode command
-# line tools; on Linux libgtk-4-dev and libwebkitgtk-6.0-dev). Windows needs
-# no cgo and hides the console window.
+# The desktop app. On macOS the shipping window is native SwiftUI
+# (make gui-app / gui-dmg). Wails (make gui / gui-wails-app) remains for
+# Linux and Windows, and as an optional webview build on macOS.
 GUI_TAGS    := gui,production
 GUI_LDFLAGS := $(LDFLAGS)
 GUI_EXT     :=
@@ -43,20 +42,30 @@ export CGO_CFLAGS  := -mmacosx-version-min=13.0
 export CGO_LDFLAGS := -mmacosx-version-min=13.0
 endif
 
+# Wails webview binary (Linux/Windows release path; optional on macOS).
 gui:
 	go build -trimpath -tags "$(GUI_TAGS)" -ldflags "$(GUI_LDFLAGS)" -o bin/omega-gui$(GUI_EXT) ./cmd/omega-gui
 
-# macOS only: wrap the binary in bin/Omega.app so it opens from Finder with
-# its own Dock icon. Ad-hoc signed, for this machine's architecture.
-gui-app: gui
-	@rm -rf bin/Omega.app && mkdir -p bin/Omega.app/Contents/MacOS bin/Omega.app/Contents/Resources
-	@cp bin/omega-gui bin/Omega.app/Contents/MacOS/omega-gui
-	@cp cmd/omega-gui/omega.icns bin/Omega.app/Contents/Resources/omega.icns
-	@sed "s/@VERSION@/$(patsubst v%,%,$(VERSION))/g" cmd/omega-gui/Info.plist > bin/Omega.app/Contents/Info.plist
-	@codesign --force --sign - bin/Omega.app
-	@echo bin/Omega.app
+# Deprecated on macOS: Wails .app. Prefer `make gui-app` (native). Kept for
+# comparing the webview UI and for scripts that still call omega-gui.
+gui-wails-app: gui
+	@rm -rf bin/OmegaWails.app && mkdir -p bin/OmegaWails.app/Contents/MacOS bin/OmegaWails.app/Contents/Resources
+	@cp bin/omega-gui bin/OmegaWails.app/Contents/MacOS/omega-gui
+	@cp cmd/omega-gui/omega.icns bin/OmegaWails.app/Contents/Resources/omega.icns
+	@sed "s/@VERSION@/$(patsubst v%,%,$(VERSION))/g" cmd/omega-gui/Info.plist > bin/OmegaWails.app/Contents/Info.plist
+	@/usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier io.github.lcajigasm.omega.wails' bin/OmegaWails.app/Contents/Info.plist 2>/dev/null || true
+	@codesign --force --sign - bin/OmegaWails.app
+	@echo bin/OmegaWails.app
 
-# macOS only: the universal app in a disk image, as a release publishes it.
+# Headless JSON bridge used by the native SwiftUI app (no webview / no cgo).
+gui-bridge:
+	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/omega-gui-bridge ./cmd/omega-gui-bridge
+
+# macOS only: native SwiftUI Omega.app (replaces the Wails bundle on Darwin).
+gui-app gui-native: gui-bridge
+	scripts/bundle_native_macos.sh "$(patsubst v%,%,$(VERSION))" "$(CURDIR)/bin/Omega.app"
+
+# macOS only: the (preferably universal) native app in a disk image.
 gui-dmg:
 	scripts/package_macos.sh "$(VERSION)" bin
 

@@ -288,7 +288,9 @@ example `http://localhost:8080/v1`. What to expect from a local model is in
 ## Desktop app
 
 The same agent in a window, for when a terminal is not where you want to be:
-the same tasks, safety policy, configuration and keys as the command.
+the same tasks, safety policy, configuration and keys as the command. On
+**macOS** that window is a native SwiftUI app; on **Windows and Linux** it is
+the classic Wails/webview `omega-gui` binary.
 
 <table>
 <tr>
@@ -304,15 +306,14 @@ the same tasks, safety policy, configuration and keys as the command.
 </table>
 
 ```bash
-brew install --cask lcajigasm/tap/omega-app             # macOS 13 or later
-xattr -dr com.apple.quarantine /Applications/Omega.app   # after every install or upgrade: the app is not notarized yet
+brew install --cask lcajigasm/tap/omega-app             # macOS 13+: native Omega.app
 ```
 
 | System | Download | Then |
 |---|---|---|
-| macOS, Apple Silicon and Intel | [`omega-macos-universal.dmg`](https://github.com/lcajigasm/omega/releases/latest/download/omega-macos-universal.dmg) | drag Omega to Applications and run the `xattr` line above |
-| Windows 10 and 11 | `omega-gui_<version>_windows_amd64.zip` or `arm64`, from the [latest release](https://github.com/lcajigasm/omega/releases/latest) | extract it and open `omega-gui.exe`; SmartScreen warns once: More info, then Run anyway |
-| Linux | `omega-gui_<version>_linux_amd64.tar.gz` or `arm64`, from the [latest release](https://github.com/lcajigasm/omega/releases/latest) | extract it and run `./omega-gui`; it needs GTK 4 and WebKitGTK 6.0 |
+| macOS, Apple Silicon and Intel (native) | [`omega-macos-universal.dmg`](https://github.com/lcajigasm/omega/releases/latest/download/omega-macos-universal.dmg) or `brew install --cask lcajigasm/tap/omega-app` | drag Omega to Applications (or let brew do it); notarized Developer ID build |
+| Windows 10 and 11 (classic) | `omega-gui_<version>_windows_amd64.zip` or `arm64`, from the [latest release](https://github.com/lcajigasm/omega/releases/latest) | extract it and open `omega-gui.exe`; SmartScreen warns once: More info, then Run anyway |
+| Linux (classic) | `omega-gui_<version>_linux_amd64.tar.gz` or `arm64`, from the [latest release](https://github.com/lcajigasm/omega/releases/latest) | extract it and run `./omega-gui`; it needs GTK 4 and WebKitGTK 6.0 |
 
 Besides the tasks, the app has a **Tools** view with the checks that need no
 model and no key: registry latency, listening ports, SSH keys, secrets left in

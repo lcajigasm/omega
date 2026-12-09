@@ -1,10 +1,13 @@
 //go:build gui
 
-// Command omega-gui is omega's desktop app: the same agent, tasks, safety
-// policy and configuration as the omega command, in a window.
+// Command omega-gui is omega's Wails/webview desktop app: the same agent,
+// tasks, safety policy and configuration as the omega command, in a window.
 //
-// It is built apart from the command-line tool (the gui build tag) because
-// the window needs the system's webview, and so cgo on macOS and Linux.
+// On macOS the shipping app is the native SwiftUI bundle (make gui-app);
+// omega-gui remains the Linux/Windows window and an optional macOS webview
+// build (make gui / gui-wails-app). It is built apart from the command-line
+// tool (the gui build tag) because the window needs the system's webview,
+// and so cgo on macOS and Linux.
 package main
 
 import (
@@ -49,7 +52,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	svc := &App{demo: slices.Contains(os.Args[1:], "--demo") || os.Getenv("OMEGA_DEMO") == "1"}
+	svc := newApp(slices.Contains(os.Args[1:], "--demo") || os.Getenv("OMEGA_DEMO") == "1")
 	app := application.New(application.Options{
 		Name:        "omega",
 		Description: "AI-driven maintenance",
@@ -61,8 +64,7 @@ func main() {
 		ShouldQuit: svc.closing,
 		OnShutdown: svc.shutdown,
 	})
-	svc.emit = func(m gui.Message) { app.Event.Emit("omega", m) }
-	svc.quit = app.Quit
+	svc.wire(func(m gui.Message) { app.Event.Emit("omega", m) }, app.Quit)
 	app.Menu.SetApplicationMenu(menu())
 
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{

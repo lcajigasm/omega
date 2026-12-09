@@ -316,9 +316,21 @@ jobs:
         timeout-minutes: 10
         run: scripts/install_webview_deps.sh ~/.cache/webview-debs
       - name: gui vet
-        run: go vet -tags gui ./cmd/omega-gui
+        # Classic Wails frontend (Linux/Windows release path; optional on macOS).
+        run: go vet -tags gui ./cmd/omega-gui ./cmd/omega-gui-bridge ./internal/guiapp ./internal/guirpc
       - name: gui build
         run: make gui
+      - name: gui bridge
+        run: make gui-bridge
       - name: gui bundle
+        # Native SwiftUI Omega.app is what macOS releases and the cask ship.
         if: runner.os == 'macOS'
-        run: make gui-app && plutil -lint bin/Omega.app/Contents/Info.plist && codesign --verify bin/Omega.app
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer 2>/dev/null || true
+          make gui-app
+          plutil -lint bin/Omega.app/Contents/Info.plist
+          test -x bin/Omega.app/Contents/MacOS/OmegaApp
+          test -x bin/Omega.app/Contents/MacOS/omega-gui-bridge
+          /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' bin/Omega.app/Contents/Info.plist | grep -qx io.github.lcajigasm.omega
+          codesign --verify --deep --strict bin/Omega.app

@@ -98,19 +98,23 @@ docker run --rm -it -e ANTHROPIC_API_KEY \
 The same agent in a window. It is a separate install from the command, and
 the two share their configuration and API keys.
 
-On macOS 13 or later, Apple Silicon and Intel:
+| Platform | App | How it is built |
+|---|---|---|
+| macOS 13+ | `Omega.app` (native SwiftUI) | `omega-macos-universal.dmg` / cask `omega-app` |
+| Windows / Linux | classic `omega-gui` (Wails webview) | `omega-gui_*` zip / tar.gz on the same release |
+
+#### macOS (native)
 
 ```bash
 brew install --cask lcajigasm/tap/omega-app
-xattr -dr com.apple.quarantine /Applications/Omega.app
 ```
 
 or download
 [`omega-macos-universal.dmg`](https://github.com/lcajigasm/omega/releases/latest/download/omega-macos-universal.dmg),
-open it and drag Omega to Applications. The app is ad-hoc signed and not
-notarized yet, so macOS quarantines it: the `xattr` line clears that.
-`brew upgrade --cask omega-app` updates it, and brew quarantines the new
-download, so run the `xattr` line again after each upgrade.
+open it and drag Omega to Applications. Releases are signed with Developer ID
+and notarized. `brew upgrade --cask omega-app` updates it.
+
+#### Windows and Linux (classic)
 
 On Windows, take `omega-gui_<version>_windows_amd64.zip` (or `arm64`) from the
 [latest release](https://github.com/lcajigasm/omega/releases/latest), extract

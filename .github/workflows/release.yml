@@ -208,8 +208,10 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  # The desktop app. macOS and Linux need the system webview's headers, so
-  # each builds on its own runner; Windows needs no cgo and is cross-compiled.
+  # The desktop app. macOS ships the native SwiftUI Omega.app (plus the Go
+  # bridge) as omega-macos-universal.dmg. Linux and Windows ship the classic
+  # Wails/webview omega-gui archives. Linux needs the system webview headers
+  # on its own runners; Windows needs no cgo and is cross-compiled.
   gui:
     needs: version
     env:

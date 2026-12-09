@@ -40,29 +40,33 @@
 Code layout:
 
 ```text
-cmd/omega/          entry point
-cmd/omega-gui/      desktop app (Wails, build tag gui) and its frontend
-internal/cli/       commands (setup, model, docker, mac, auth, config, steps, notes, logs, doctor), key checks
-internal/agent/     agent loop, tools, config hints, web tools, prompt, events, run log
-internal/llm/       providers (Anthropic SDK, OpenAI-compatible, OpenCode), tiers, prices
-internal/safety/    command risk classifier
-internal/runner/    command execution in its own session with live output
-internal/sudo/      sudo bridge: wrapper, askpass helper and password checks
-internal/steps/     step catalogue
-internal/macos/     login and background items, menu bar, Dock, keyboard shortcuts, defaults, undo journal
-internal/ui/        TUI (Bubble Tea, glamour), selection cards, plain output
-internal/skills/    skills of the AI coding agents: inventory, audit, install, share, update, remove
-internal/gui/       bridge between the agent's events and the desktop app's window
-internal/i18n/      translations (en, es, fr, de, pt)
-internal/demo/      scripted session for screenshots
-internal/site/      builds the website: one page per language in internal/i18n
-internal/config/    configuration and paths
-internal/secrets/   API keys: macOS Keychain, Windows Credential Manager, Linux Secret Service or a 0600 file
-site/               the website's templates and its strings in each language
-docs/               website as GitHub Pages serves it (built from site/) and README assets
-docs/manual/        this manual
-Formula/omega.rb    template of the Homebrew formula (not an install path)
-Casks/omega-app.rb  the desktop app's cask, copied to the tap by a release
+cmd/omega/             entry point
+cmd/omega-gui/         desktop app (Wails webview, build tag gui) and its frontend
+cmd/omega-gui-bridge/  headless JSON bridge for the native macOS app (no webview)
+macos/                 SwiftUI native macOS app (OmegaNative.app)
+internal/cli/          commands (setup, model, docker, mac, auth, config, steps, notes, logs, doctor), key checks
+internal/agent/        agent loop, tools, config hints, web tools, prompt, events, run log
+internal/llm/          providers (Anthropic SDK, OpenAI-compatible, OpenCode), tiers, prices
+internal/safety/       command risk classifier
+internal/runner/       command execution in its own session with live output
+internal/sudo/         sudo bridge: wrapper, askpass helper and password checks
+internal/steps/        step catalogue
+internal/macos/        login and background items, menu bar, Dock, keyboard shortcuts, defaults, undo journal
+internal/ui/           TUI (Bubble Tea, glamour), selection cards, plain output
+internal/skills/       skills of the AI coding agents: inventory, audit, install, share, update, remove
+internal/gui/          bridge between the agent's events and any desktop frontend
+internal/guiapp/       shared desktop backend (sessions, settings, tools) used by Wails and the native app
+internal/guirpc/       newline JSON protocol between omega-gui-bridge and the SwiftUI app
+internal/i18n/         translations (en, es, fr, de, pt)
+internal/demo/         scripted session for screenshots
+internal/site/         builds the website: one page per language in internal/i18n
+internal/config/       configuration and paths
+internal/secrets/      API keys: macOS Keychain, Windows Credential Manager, Linux Secret Service or a 0600 file
+site/                  the website's templates and its strings in each language
+docs/                  website as GitHub Pages serves it (built from site/) and README assets
+docs/manual/           this manual
+Formula/omega.rb       template of the Homebrew formula (not an install path)
+Casks/omega-app.rb     the desktop app's cask, copied to the tap by a release
 ```
 
 ## Development
@@ -125,8 +129,10 @@ scripts/sync_wiki.py docs/manual ../omega.wiki   # every page but Home, Roadmap,
 
 ### Desktop app
 
-`cmd/omega-gui` is the same agent in a window, for macOS, Linux and Windows:
-a sidebar with seven views that stay one click away while a session runs.
+The desktop app is the same agent in a window. On **macOS** it is a native
+SwiftUI app (`macos/`, `make gui-app`); on **Linux and Windows** it is still the
+Wails webview binary (`cmd/omega-gui`). Both share a sidebar of views that stay
+one click away while a session runs.
 **Maintenance** has the tasks and a field to ask in words; **Session** has the
 steps with their live output and the cards for approvals, selections and the
 sudo password; **History** reads the saved transcripts; **Tools** runs the
@@ -140,14 +146,17 @@ your AI coding agents and installs, shares, updates and removes them, as
 checks of `omega doctor`, turns steps on and off and shows the notes; and
 **Settings** has the provider and its key, the model, the language and the
 rest of `omega config set`. The language changes at once, without restarting.
-It is built with [Wails](https://wails.io) on the system webview and shares
-the agent, the safety policy, the configuration and the translations with the
-command. What the views ask of omega is in `internal/cli/guiapi.go`, and the
-tools in `internal/cli/toolsapi.go`: a list of commands the app may run, so a
-tool is never anything the terminal does not have. The commands that delete
-(`omega git clean`, `omega uninstall`, `omega privacy --clean`) ask on a
-terminal and are not offered in the window. Removing a skill is: the button
-asks for a second click, links are deleted and folders go to the trash.
+The native macOS app and the Wails window share the agent, the safety policy,
+the configuration and the translations with the command through
+`internal/guiapp` (Wails binds it directly; SwiftUI talks to
+`omega-gui-bridge` via `internal/guirpc`). What the views ask of omega is in
+`internal/cli/guiapi.go`, and the tools in `internal/cli/toolsapi.go`: a list
+of commands the app may run, so a tool is never anything the terminal does not
+have. The commands that delete (`omega git clean`, `omega uninstall`,
+`omega privacy --clean`) ask on a terminal and are not offered in the window.
+Removing a skill is: the button asks for a second click, links are deleted and
+folders go to the trash. On Linux/Windows the window is still built with
+[Wails](https://wails.io) on the system webview.
 
 A release publishes
 `omega-macos-universal.dmg` (`Omega.app`, Apple Silicon and Intel),
@@ -165,12 +174,22 @@ The command stays its own formula; the two share configuration and keys.
 *Recorded from the app by `scripts/capture_gui.mjs`, in its demo mode.*
 
 ```bash
-make gui                           # builds ./bin/omega-gui (cgo on macOS and Linux)
-make gui-app                       # macOS: wraps it in ./bin/Omega.app, ad-hoc signed
-make gui-dmg                       # macOS: universal app in ./bin/omega-macos-universal.dmg
-./bin/omega-gui --demo             # scripted session, no API calls, no real commands
-node scripts/capture_gui.mjs       # re-record the app's captures (docs/assets/gui-*.png)
+make gui                           # Wails webview binary (Linux/Windows; optional on macOS)
+make gui-app                       # macOS: native SwiftUI ./bin/Omega.app (ad-hoc signed)
+make gui-dmg                       # macOS: native app in ./bin/omega-macos-universal.dmg
+make gui-bridge                    # headless JSON bridge embedded in Omega.app
+make gui-wails-app                 # macOS only: deprecated Wails bundle as ./bin/OmegaWails.app
+./bin/omega-gui --demo             # Wails scripted session (captures / Linux/Windows)
+open bin/Omega.app --args --demo   # native macOS app
+node scripts/capture_gui.mjs       # re-record the Wails captures (docs/assets/gui-*.png)
 ```
+
+On macOS, **Omega.app is native SwiftUI** (`macos/`). It talks to
+`omega-gui-bridge` over newline-delimited JSON (`internal/guirpc`). The Wails
+webview app is deprecated on Darwin (still built for Linux/Windows releases
+and as `make gui-wails-app` for comparison). Both frontends call the same
+backend in `internal/guiapp`. Building `gui-app` needs the Swift toolchain
+(full Xcode preferred; Command Line Tools work for the current sources).
 
 On Linux it needs `libgtk-4-dev` and `libwebkitgtk-6.0-dev` to build and GTK 4
 with WebKitGTK 6.0 to run. The agent's events reach the window through
@@ -209,11 +228,12 @@ sha256 of each archive) on `main`. That commit goes on top of `main` as it is
 when the builds end, which may be ahead of the tag. That file is a template,
 not an install path. The workflow does not move the tag.
 
-The same run builds the desktop app: the universal disk image on a macOS
-runner (`scripts/package_macos.sh`), the Linux archives on amd64 and arm64
-runners and the Windows archives by cross-compiling. `SHA256SUMS` lists them
-too, and `Casks/omega-app.rb` here gets this version and the sha256 of the
-disk image.
+The same run builds the desktop apps: on macOS the **native** universal disk
+image (`scripts/package_macos.sh` → `omega-macos-universal.dmg` with
+`Omega.app`), and on Linux/Windows the **classic** Wails `omega-gui` archives.
+`SHA256SUMS` lists them all, and `Casks/omega-app.rb` here gets this version
+and the sha256 of the macOS disk image (the Linux/Windows builds are not
+Homebrew casks).
 
 The same run pushes the container image to GitHub Packages
 (`ghcr.io/lcajigasm/omega`, from the `Dockerfile`) for linux/amd64 and

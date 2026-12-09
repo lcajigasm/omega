@@ -3,3 +3,5 @@
 *.omega-bak-*
 .DS_Store
 .claude/
+macos/.build/
+.build/

@@ -1,39 +1,92 @@
 #!/usr/bin/env bash
-# Build Omega.app as a universal binary and wrap it in a disk image.
+# Build Omega.app (native SwiftUI + Go bridge) as a universal binary and wrap
+# it in a disk image for GitHub Releases / the omega-app cask.
 #
 #   scripts/package_macos.sh VERSION [OUTDIR]     # OUTDIR defaults to dist
 #
 # The release workflow runs this on a macOS runner; `make gui-dmg` runs it
 # here. With MACOS_SIGN_IDENTITY set (the release workflow sets it) the app is
 # signed with that Developer ID and the disk image is notarized, which also
-# needs APPLE_API_KEY_PATH, APPLE_API_KEY_ID and APPLE_API_ISSUER_ID. Without
-# it the app is ad-hoc signed: enough for Apple Silicon to start it, not
-# enough for Gatekeeper.
+# needs APPLE_API_KEY_PATH, APPLE_API_KEY_ID and APPLE_API_ISSUER_ID. A signed
+# release requires a universal app (arm64 + x86_64). Without the identity the
+# app is ad-hoc signed: enough for Apple Silicon to start it, not enough for
+# Gatekeeper; a host-only binary is allowed for local smoke builds.
 set -euo pipefail
 
 ver="${1:?usage: scripts/package_macos.sh VERSION [OUTDIR]}"
 ver="${ver#v}"
 out="${2:-dist}"
 cd "$(dirname "$0")/.."
+ROOT="$PWD"
 
-export CGO_ENABLED=1 MACOSX_DEPLOYMENT_TARGET=13.0
-export CGO_CFLAGS=-mmacosx-version-min=13.0 CGO_LDFLAGS=-mmacosx-version-min=13.0
+export MACOSX_DEPLOYMENT_TARGET=13.0
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+# Go bridge: no cgo, easy universal lipo.
 for arch in arm64 amd64; do
-  GOOS=darwin GOARCH="$arch" go build -trimpath -tags gui,production \
-    -ldflags "-s -w -X main.version=v${ver}" -o "$work/omega-gui-$arch" ./cmd/omega-gui
+  GOOS=darwin GOARCH="$arch" CGO_ENABLED=0 go build -trimpath \
+    -ldflags "-s -w -X main.version=v${ver}" \
+    -o "$work/omega-gui-bridge-$arch" ./cmd/omega-gui-bridge
 done
+lipo -create -output "$work/omega-gui-bridge" \
+  "$work/omega-gui-bridge-arm64" "$work/omega-gui-bridge-amd64"
+
+# SwiftUI frontend: build both arches when the toolchain can.
+build_swift() {
+  local arch="$1" dest="$2"
+  cd "$ROOT/macos"
+  local triple
+  case "$arch" in
+    arm64) triple="arm64-apple-macosx13.0" ;;
+    x86_64|amd64) triple="x86_64-apple-macosx13.0"; arch="x86_64" ;;
+    *) echo "unknown arch: $arch" >&2; return 1 ;;
+  esac
+  swift build -c release --product OmegaApp --arch "$arch" \
+    -Xswiftc "-target" -Xswiftc "$triple"
+  local bin
+  bin="$(swift build -c release --show-bin-path --arch "$arch")/OmegaApp"
+  cp "$bin" "$dest"
+}
+
+if ! build_swift arm64 "$work/OmegaApp-arm64" 2>"$work/swift-arm64.err"; then
+  cat "$work/swift-arm64.err" >&2
+  exit 1
+fi
+
+universal=0
+if build_swift x86_64 "$work/OmegaApp-x86_64" 2>"$work/swift-x86_64.err"; then
+  lipo -create -output "$work/OmegaApp" "$work/OmegaApp-arm64" "$work/OmegaApp-x86_64"
+  universal=1
+else
+  if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
+    echo "::error::x86_64 Swift build failed; a notarized release must be universal" >&2
+    cat "$work/swift-x86_64.err" >&2
+    exit 1
+  fi
+  echo "warning: x86_64 Swift build failed; packaging host arch only" >&2
+  cat "$work/swift-x86_64.err" >&2 || true
+  cp "$work/OmegaApp-arm64" "$work/OmegaApp"
+fi
 
 app="$work/stage/Omega.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-lipo -create -output "$app/Contents/MacOS/omega-gui" "$work/omega-gui-arm64" "$work/omega-gui-amd64"
-sed "s/@VERSION@/${ver}/g" cmd/omega-gui/Info.plist > "$app/Contents/Info.plist"
-cp cmd/omega-gui/omega.icns "$app/Contents/Resources/omega.icns"
+cp "$work/OmegaApp" "$app/Contents/MacOS/OmegaApp"
+cp "$work/omega-gui-bridge" "$app/Contents/MacOS/omega-gui-bridge"
+sed "s/@VERSION@/${ver}/g" macos/Resources/Info.plist > "$app/Contents/Info.plist"
+cp macos/Resources/omega.icns "$app/Contents/Resources/omega.icns"
+
 if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
-  codesign --force --options runtime --timestamp --sign "$MACOS_SIGN_IDENTITY" "$app"
+  # Nested first: Go bridge needs entitlements under hardened runtime.
+  codesign --force --options runtime --timestamp \
+    --entitlements "$ROOT/macos/Resources/bridge.entitlements" \
+    --sign "$MACOS_SIGN_IDENTITY" "$app/Contents/MacOS/omega-gui-bridge"
+  codesign --force --options runtime --timestamp \
+    --sign "$MACOS_SIGN_IDENTITY" "$app/Contents/MacOS/OmegaApp"
+  codesign --force --options runtime --timestamp \
+    --sign "$MACOS_SIGN_IDENTITY" "$app"
+  codesign --verify --deep --strict --verbose=2 "$app"
 else
   codesign --force --sign - "$app"
 fi
@@ -41,6 +94,7 @@ fi
 ln -s /Applications "$work/stage/Applications"
 mkdir -p "$out"
 dmg="$out/omega-macos-universal.dmg"
+# Keep the historical asset name even when a local smoke build is arm64-only.
 hdiutil create -quiet -volname omega -srcfolder "$work/stage" -ov -format UDZO "$dmg"
 if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
   codesign --force --timestamp --sign "$MACOS_SIGN_IDENTITY" "$dmg"
@@ -49,5 +103,10 @@ if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
   xcrun notarytool submit "$dmg" --wait \
     --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID"
   xcrun stapler staple "$dmg"
+fi
+if [ "$universal" = 1 ]; then
+  echo "universal: arm64+x86_64" >&2
+else
+  echo "host-arch only (not for release)" >&2
 fi
 echo "$dmg"
