@@ -332,5 +332,7 @@ jobs:
           plutil -lint bin/Omega.app/Contents/Info.plist
           test -x bin/Omega.app/Contents/MacOS/OmegaApp
           test -x bin/Omega.app/Contents/MacOS/omega-gui-bridge
-          /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' bin/Omega.app/Contents/Info.plist | grep -qx io.github.lcajigasm.omega
+          # make gui-app is the ad-hoc local bundle (…omega.dev); the cask/release
+          # app keeps io.github.lcajigasm.omega via package_macos.sh.
+          /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' bin/Omega.app/Contents/Info.plist | grep -qx io.github.lcajigasm.omega.dev
           codesign --verify --deep --strict bin/Omega.app
