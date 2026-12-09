@@ -58,6 +58,9 @@ func TestDisableReachesTheItemThatIsOn(t *testing.T) {
 // Settings: the change opens the pane and says so, and never fails.
 func TestSystemWidePermissionsAreManual(t *testing.T) {
 	i18n.Init("en")
+	oldSIP := sipEnabled
+	t.Cleanup(func() { sipEnabled = oldSIP })
+	sipEnabled = func() bool { return true } // a CI runner may have it off
 	gone := Permission{Service: "kTCCServiceAccessibility", Client: "com.openai.chat", Name: "com.openai.chat", System: true, Missing: true}
 	c := gone.ResetChange()
 	if strings.Contains(c.Command, "perm-reset") || !strings.Contains(c.Command, "x-apple.systempreferences") || !strings.Contains(c.Manual, "press –") {

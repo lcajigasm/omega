@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/lcajigasm/omega/internal/i18n"
 )
 
 // ---------- the mascot ----------
@@ -188,6 +190,7 @@ type eye struct{ top, bot string }
 var (
 	eyeOpen   = eye{"▄▄", "██"} // tall and round
 	eyeShut   = eye{"  ", "▄▄"} // the lid down
+	eyeLow    = eye{"  ", "██"} // looking down at what it removes
 	eyeHappy  = eye{"╭╮", "  "}
 	eyeCalm   = eye{"──", "  "}
 	eyeLeftX  = eye{"▀▄", "▄▀"} // >
@@ -195,38 +198,24 @@ var (
 )
 
 // avatar draws the mascot big: the letter Ω itself, with a face inside it.
-// It never sits still while the run works: a glint runs along the arc, the
-// feet tap, the eyes look around and blink, sparkles twinkle around the
-// head; it ponders with thought bubbles, winces and flashes at a failure,
-// jumps among confetti when a stage ends well and droops when one fails.
-// frame counts ticks of the screen. A terminal without block characters
-// gets the drawing in plain ASCII.
-func avatar(mood, frame int) []string { return drawAvatar(mood, frame, true) }
+// It is a readout more than a toy: the eyes look where the work is (along
+// the list while it reads, down while it removes, up while it waits for the
+// network), the gauge under them moves with the kind of work, the word
+// above says what it is, and a glint runs along the arc. A failure turns
+// it red, a finished stage lights the "✓". frame counts ticks of the
+// screen. A terminal without block characters gets plain ASCII.
+func avatar(mood int, do doing, frame int) []string { return drawAvatar(mood, do, frame, true) }
 
 // drawAvatar is avatar, with or without the glint: the portrait left on
 // the terminal at the end is a still picture.
-func drawAvatar(mood, frame int, glint bool) []string {
+func drawAvatar(mood int, do doing, frame int, glint bool) []string {
 	if asciiMode() {
-		return asciiAvatar(mood, frame)
+		return asciiAvatar(mood, do, frame)
 	}
 	c := newCanvas(avatarWidth, avatarHeight)
 	x0, y0 := 2, 1
-	if mood == moodHappy && frame/4%2 == 1 {
-		y0 = 0 // a jump
-	}
-	if mood == moodOops && frame%4 < 2 {
-		x0 = 3 // a shiver
-	}
 	for y, row := range omegaBody {
 		c.put(x0, y0+y, row, inkBody)
-	}
-
-	// The feet tap while it works.
-	if mood == moodWork {
-		side := frame / 4 % 2
-		fx := x0 + side*17
-		c.put(fx, y0+7, "▀▀▀▀▀", inkBody)
-		c.erase(fx, y0+8, 5)
 	}
 
 	// The glint along the arc; on the green of a success, without the
@@ -236,7 +225,7 @@ func drawAvatar(mood, frame int, glint bool) []string {
 		if !glint {
 			break
 		}
-		speed := map[int]int{moodWork: 1, moodThink: 2, moodHappy: 1, moodIdle: 3}[mood]
+		speed := map[int]int{moodWork: 1, moodThink: 2, moodHappy: 1, moodIdle: 4}[mood]
 		n := len(omegaPath)
 		at := frame / speed % (n + 12)
 		for i, p := range omegaPath {
@@ -256,37 +245,44 @@ func drawAvatar(mood, frame int, glint bool) []string {
 		}
 	}
 
-	// The face: eyes on rows 4 and 5 of the body (3 and 4 when it looks
-	// up), the mouth on row 6.
+	// The eyes: on rows 4 and 5 of the canvas (3 and 4 when it looks up).
 	left, right := eyeOpen, eyeOpen
 	look, up := 0, 0
-	mouth := "╰──╯"
-	blink := frame%46 < 2
+	blink := frame%52 < 2
 	switch mood {
 	case moodIdle:
 		if blink {
 			left, right = eyeShut, eyeShut
 		}
 	case moodWork:
-		look = []int{0, -1, 0, 1, 0, 0}[frame/9%6]
+		switch do {
+		case doScan, doBuild:
+			look = []int{-2, -1, 0, 1, 2, 1, 0, -1}[frame/4%8] // reading along the list
+		case doClean:
+			left, right = eyeLow, eyeLow
+			look = []int{0, 0, 1, 0}[frame/6%4]
+		case doNet:
+			up = 1
+			look = []int{0, 1, 0, -1}[frame/8%4]
+		case doBox, doUpdate, doSystem:
+			look = []int{0, -1, 0, 1, 0, 0}[frame/9%6]
+		default:
+			look = []int{0, -1, 0, 1, 0, 0}[frame/9%6]
+		}
 		if blink {
 			left, right = eyeShut, eyeShut
-		}
-		if frame/3%5 == 2 {
-			mouth = "╰▄▄╯" // it talks to itself
 		}
 	case moodThink:
 		up = 1
 		look = []int{-1, -1, 0, 1, 1, 0}[frame/7%6]
-		mouth = []string{" ~~ ", "~~  ", " ~~ ", "  ~~"}[frame/6%4]
 	case moodOops:
-		left, right, mouth = eyeLeftX, eyeRightX, " ╭╮ "
+		left, right = eyeLeftX, eyeRightX
 	case moodHappy:
-		left, right, mouth = eyeHappy, eyeHappy, "╰▄▄▄▄╯"
+		left, right = eyeHappy, eyeHappy
 	case moodSad:
-		mouth = "╭──╮"
+		left, right = eyeShut, eyeShut
 	case moodStop:
-		left, right, mouth = eyeCalm, eyeCalm, "────"
+		left, right = eyeCalm, eyeCalm
 	}
 	// A narrow eye sits at columns 7 and 14 of the body, a wide one at 6-7
 	// and 14-15: the face stays symmetric.
@@ -296,55 +292,70 @@ func drawAvatar(mood, frame int, glint bool) []string {
 	c.put(lx, ey+1, left.bot, inkFace)
 	c.put(x0+14+look, ey, right.top, inkFace)
 	c.put(x0+14+look, ey+1, right.bot, inkFace)
-	c.put(x0+11-len([]rune(mouth))/2, y0+5, mouth, inkFace)
 
-	// What goes on around it.
+	// The gauge where a mouth would be: the work, as it moves.
+	tone := toneInfo
 	switch mood {
-	case moodWork:
-		spots := [][2]int{{1, 0}, {24, 1}, {0, 4}, {25, 5}, {3, 1}, {22, 0}}
-		for i, s := range spots {
-			glyph := []string{" ", "·", "✦", "✧", "·", " ", " ", " "}[(frame/3+i*3)%8]
-			c.put(s[0], s[1], glyph, inkSpark)
-		}
+	case moodOops, moodSad:
+		tone = toneBad
+	case moodHappy:
+		tone = toneGood
+	}
+	gf := frame
+	if !glint {
+		gf = -1 // the still portrait shows a full bar
+	}
+	g := visorN(tone, do, gf, 5)
+	gauge := strings.Join(strings.Split(g, ""), " ")
+	if mood == moodStop || mood == moodSad {
+		gauge = "─ ─ ─ ─ ─"
+	}
+	c.put(x0+11-len([]rune(gauge))/2, y0+5, gauge, inkFace)
+
+	// The word above it, and the mark of how it went.
+	label := strings.ToUpper(do.label())
+	switch mood {
+	case moodHappy:
+		label = strings.ToUpper(doDone.label())
+	case moodIdle:
+		label = strings.ToUpper(doIdle.label())
 	case moodThink:
-		bubbles := [][2]int{{21, 2}, {23, 1}, {25, 0}}
-		marks := []string{"·", "o", "O"}
-		for i := 0; i <= frame/5%4 && i < 3; i++ {
-			c.put(bubbles[i][0], bubbles[i][1], marks[i], inkSpark)
+		label = strings.ToUpper(doThink.label())
+	case moodStop:
+		label = strings.ToUpper(i18n.T("full.stopping"))
+	case moodSad:
+		label = ""
+	}
+	if label != "" {
+		if r := []rune(label); len(r) > avatarWidth-2 {
+			label = string(r[:avatarWidth-2])
+		}
+		c.put((avatarWidth-len([]rune(label)))/2, 0, label, inkSpark)
+	}
+	switch mood {
+	case moodOops:
+		if frame%6 < 4 {
+			c.put(24, 1, "!", inkAlarm)
 		}
 	case moodHappy:
-		spots := [][2]int{{0, 0}, {25, 0}, {2, 2}, {23, 3}, {0, 6}, {25, 7}, {5, 0}, {20, 0}}
-		inks := []int{inkJoy, inkGold, inkSpark}
-		for i, s := range spots {
-			glyph := []string{"✦", "·", "✧", "*", " "}[(frame/2+i)%5]
-			c.put(s[0], s[1], glyph, inks[i%3])
-		}
-		c.put(x0+4, y0+4, "░", inkBlush)
-		c.put(x0+17, y0+4, "░", inkBlush)
-	case moodOops:
-		c.put(24, 1, "!", inkAlarm)
-		if frame%6 < 3 {
-			c.put(22, 0, "!", inkAlarm)
-		}
-	case moodSad:
-		// Worried brows and a tear that falls.
-		c.put(x0+7, y0+2, "╱", inkFace)
-		c.put(x0+14, y0+2, "╲", inkFace)
-		c.put(x0+7, y0+5+frame/5%2, "╷", inkTear)
+		c.put(24, 1, gl.Check, inkJoy)
 	}
 
 	body := accentStyle
 	switch mood {
 	case moodOops:
-		if frame/2%2 == 0 {
-			body = errStyle
-		}
+		body = errStyle
 	case moodSad:
 		body = mutedStyle
 	case moodStop:
 		body = dimStyle
 	case moodHappy:
 		body = okStyle
+	case moodIdle:
+		body = dimStyle
+		if frame/20%2 == 1 {
+			body = accentStyle // it breathes
+		}
 	}
 	return c.lines(body)
 }
@@ -358,43 +369,46 @@ const (
 )
 
 // mascot draws the mascot small, for a terminal without room for its big
-// Ω: the same letter in four rows, with the same face.
-func mascot(mood, frame int) []string {
+// Ω: the same letter in four rows, with the same eyes and gauge.
+func mascot(mood int, do doing, frame int) []string {
 	if asciiMode() {
-		return asciiMascot(mood, frame)
+		return asciiMascot(mood, do, frame)
 	}
 	c := newCanvas(mascotWidth, mascotHeight)
 	c.put(0, 0, " ▄█▀▀▀▀█▄ ", inkBody)
 	c.put(0, 1, "██      ██", inkBody)
 	c.put(0, 2, " ▀▄    ▄▀ ", inkBody)
 	c.put(0, 3, "▄▄█    █▄▄", inkBody)
-	if mood == moodWork && frame/4%2 == 1 {
-		c.put(0, 3, "▀▀█    █▄▄", inkBody) // a step
-	}
-	l, r, mouth, look := "●", "●", "╰╯", 0
+	l, r, look := "▪", "▪", 0
+	tone := toneInfo
 	switch mood {
-	case moodIdle, moodWork:
-		if frame%46 < 2 {
+	case moodIdle:
+		if frame%52 < 2 {
 			l, r = "─", "─"
 		}
-		if mood == moodWork {
-			look = []int{0, -1, 0, 1, 0, 0}[frame/9%6]
+	case moodWork:
+		if frame%52 < 2 {
+			l, r = "─", "─"
 		}
+		look = []int{0, -1, 0, 1, 0, 0}[frame/9%6]
 	case moodThink:
-		l, r, mouth = "•", "•", "~~"
 		look = []int{-1, 0, 1, 0}[frame/7%4]
 	case moodOops:
-		l, r, mouth = ">", "<", "╭╮"
+		l, r, tone = ">", "<", toneBad
 	case moodHappy:
-		l, r, mouth = "^", "^", "▄▄"
+		l, r, tone = "^", "^", toneGood
 	case moodSad:
-		l, r, mouth = "╥", "╥", "╭╮"
+		l, r, tone = "─", "─", toneBad
 	case moodStop:
-		l, r, mouth = "─", "─", "──"
+		l, r = "─", "─"
 	}
 	c.put(3+look, 1, l, inkFace)
 	c.put(6+look, 1, r, inkFace)
-	c.put(4, 2, mouth, inkFace)
+	g := visorN(tone, do, frame, 4)
+	if mood == moodStop || mood == moodSad {
+		g = "────"
+	}
+	c.put(3, 2, g, inkFace)
 	body := accentStyle
 	switch mood {
 	case moodOops:
@@ -405,6 +419,11 @@ func mascot(mood, frame int) []string {
 		body = dimStyle
 	case moodHappy:
 		body = okStyle
+	case moodIdle:
+		body = dimStyle
+		if frame/20%2 == 1 {
+			body = accentStyle
+		}
 	}
 	return c.lines(body)
 }
@@ -421,8 +440,8 @@ func mid(s string, w int) string {
 }
 
 // asciiAvatar is the big mascot for a terminal without block characters.
-func asciiAvatar(mood, frame int) []string {
-	spark, left, right, mouth := " ", " o ", " o ", ` \___/ `
+func asciiAvatar(mood int, do doing, frame int) []string {
+	spark, left, right := strings.ToUpper(do.label()), " o ", " o "
 	arc, footL, footR := "=========", "'=====:", ":====='"
 	look := func(n int) string { return []string{" o ", "o  ", " o ", "  o"}[n%4] }
 	glint := func(at int, with string) string {
@@ -432,38 +451,35 @@ func asciiAvatar(mood, frame int) []string {
 		}
 		return arc[:at] + with + arc[at+1:]
 	}
+	tone := toneInfo
 	switch mood {
 	case moodIdle:
+		spark = strings.ToUpper(doIdle.label())
 		if frame%40 < 2 {
 			left, right = " - ", " - "
 		}
 	case moodWork:
-		spark = []string{".", "*", `\|/`, "*"}[frame/3%4]
 		arc = glint(frame/2, "*")
-		if frame/4%2 == 0 {
-			footL = "'-----:"
-		} else {
-			footR = ":-----'"
-		}
 		left = look(frame / 10)
 		right = left
-		mouth = []string{` \___/ `, `\_____/`, ` \___/ `, "  ---  "}[frame/2%4]
 	case moodThink:
-		spark = []string{".", "o", "O", "o O", ". o O"}[frame/4%5]
+		spark = strings.ToUpper(doThink.label())
 		arc = glint(frame/5, "~")
 		left = []string{"o  ", " o ", "  o", " o "}[frame/6%4]
 		right = left
-		mouth = "   ~   "
 	case moodOops:
-		spark, left, right, mouth = "!", " > ", " < ", ` /~~~\ `
+		spark, left, right, tone = "!", " > ", " < ", toneBad
 	case moodHappy:
-		spark = []string{`\|/`, "*"}[frame/3%2]
-		arc = []string{"=*=*=*=*=", "*=*=*=*=*"}[frame/3%2]
-		left, right, mouth = " ^ ", " ^ ", `\_____/`
+		spark = strings.ToUpper(doDone.label())
+		left, right, tone = " ^ ", " ^ ", toneGood
 	case moodSad:
-		left, right, mouth = " ; ", " ; ", " .---. "
+		spark, left, right, tone = "", " - ", " - ", toneBad
 	case moodStop:
-		left, right, mouth = " - ", " - ", "  ---  "
+		spark, left, right = strings.ToUpper(i18n.T("full.stopping")), " - ", " - "
+	}
+	mouth := " " + visorN(tone, do, frame, 5) + " "
+	if mood == moodStop || mood == moodSad {
+		mouth = " ----- "
 	}
 	rows := []string{
 		mid(spark, 23),
@@ -497,7 +513,7 @@ func asciiMoodStyle(mood int) lipgloss.Style {
 }
 
 // asciiMascot is the small mascot for a terminal without block characters.
-func asciiMascot(mood, frame int) []string {
+func asciiMascot(mood int, do doing, frame int) []string {
 	eyes := " o o "
 	switch mood {
 	case moodIdle, moodWork:
@@ -510,9 +526,7 @@ func asciiMascot(mood, frame int) []string {
 		eyes = " > < "
 	case moodHappy:
 		eyes = " ^ ^ "
-	case moodSad:
-		eyes = " ; ; "
-	case moodStop:
+	case moodSad, moodStop:
 		eyes = " - - "
 	}
 	rows := []string{" .---.  ", "(" + eyes + ") ", "/| O |\\ ", " '---'  "}

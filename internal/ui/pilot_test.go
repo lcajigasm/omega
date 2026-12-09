@@ -62,12 +62,12 @@ func TestPilotScreen(t *testing.T) {
 	got := screen(m.View(), 100, 30)
 	for _, want := range []string{
 		"Stage 2 of 3", "Update", "omega update", // the stage it is on
-		"Plan I will update Homebrew first, then the npm globals.", // what it says, without the Markdown
+		"Bash(softwareupdate -ia) failed (exit 2). I note it and move on.", // the reaction to the failure, which outranks the refusal that came after
 		"Bash(brew upgrade)", "└ ==> Upgrading 4 outdated packages", // what is running now
 		"ROUTE", "1/3", "✓ Check omega", "Clean up", // the route
 		"DONE SO FAR", "actions: 2 done · 1 failed · 1 denied", "✓ Remember(pipx needs Python 3.13)", // the summary so far
 		"✓ Bash(brew update)", "✗ Bash(softwareupdate -ia)", "exit 2", "⊘ Bash(docker volume prune -f) · Unattended run", "denied",
-		"─ Check omega", "─ Update", "$0.0123", "claude-haiku-5-5", "▀▄      ▄▀", "╭╮", "▄▄██████▄▄", "ctrl+c stop the run",
+		"─ Check omega", "─ Update", "$0.0123", "claude-haiku-5-5", "▀▄      ▄▀", "▄▄██████▄▄", "UPDATING", "ctrl+c stop the run",
 		"FOR YOU LATER", "Update · exit 2", "╭─ Stage 2 of 3", "omega update", "about", // what needs the user, the bubble, the estimate
 	} {
 		if !strings.Contains(got, want) {
@@ -76,6 +76,11 @@ func TestPilotScreen(t *testing.T) {
 	}
 	if strings.Contains(got, "What runs on the Mac") {
 		t.Errorf("a stage left out of the run is on the route:\n%s", got)
+	}
+	// Once the reaction is old, the mascot goes back to what the model said.
+	m.pulse.said.until = time.Now().Add(-time.Second)
+	if got := screen(m.View(), 100, 30); !strings.Contains(got, "Plan I will update Homebrew first, then the npm globals.") {
+		t.Errorf("the model's words do not come back:\n%s", got)
 	}
 	for i, line := range strings.Split(m.View(), "\n") {
 		if w := len([]rune(stripANSI(line))); w > 100 {
@@ -144,12 +149,12 @@ func TestPilotSmallTerminal(t *testing.T) {
 	}
 }
 
-// The mascot's face follows the run.
+// The mascot's face and gauge follow the run.
 func TestMascot(t *testing.T) {
 	plain := func(art []string) string { return stripANSI(strings.Join(art, "\n")) }
-	faces := map[int]string{moodWork: "╰╯", moodOops: ">  <", moodHappy: "^  ^", moodSad: "╥  ╥", moodStop: "─  ─"}
+	faces := map[int]string{moodWork: "▪  ▪", moodOops: ">  <", moodHappy: "^  ^", moodSad: "─  ─", moodStop: "─  ─"}
 	for mood, face := range faces {
-		art := mascot(mood, 10)
+		art := mascot(mood, doScan, 10)
 		if len(art) != mascotHeight || !strings.Contains(plain(art), face) {
 			t.Errorf("mood %d:\n%s", mood, plain(art))
 		}
@@ -159,41 +164,56 @@ func TestMascot(t *testing.T) {
 			}
 		}
 	}
-	// The big Ω: every frame of every mood has the same size, the face
-	// says the mood, and it moves while the run works.
-	for mood, face := range map[int]string{moodIdle: "▄      ▄", moodOops: "▀▄      ▄▀", moodHappy: "╰▄▄▄▄╯", moodSad: "╭──╮", moodStop: "────"} {
-		if art := plain(avatar(mood, 10)); !strings.Contains(art, face) || !strings.Contains(art, "██        ██") {
+	// The big Ω: every frame of every mood and kind of work has the same
+	// size, and the word above it says what the run is doing.
+	for mood, word := range map[int]string{moodIdle: "STANDING BY", moodThink: "THINKING", moodHappy: "DONE", moodStop: "STOPPING"} {
+		if art := plain(avatar(mood, doScan, 10)); !strings.Contains(art, word) || !strings.Contains(art, "██        ██") {
 			t.Errorf("mood %d:\n%s", mood, art)
 		}
 	}
+	for do, word := range map[doing]string{doScan: "SCANNING", doClean: "CLEANING", doUpdate: "UPDATING", doBox: "CONTAINERS"} {
+		if art := plain(avatar(moodWork, do, 10)); !strings.Contains(art, word) {
+			t.Errorf("work %d should say %s:\n%s", do, word, art)
+		}
+	}
 	for mood := moodIdle; mood <= moodStop; mood++ {
-		for frame := 0; frame < 120; frame++ {
-			art := avatar(mood, frame)
-			if len(art) != avatarHeight {
-				t.Fatalf("mood %d: %d lines", mood, len(art))
-			}
-			for _, line := range art {
-				if w := lipgloss.Width(line); w != avatarWidth {
-					t.Fatalf("mood %d, frame %d: line %q is %d wide, not %d", mood, frame, stripANSI(line), w, avatarWidth)
+		for do := doIdle; do <= doDone; do++ {
+			for frame := 0; frame < 120; frame += 7 {
+				art := avatar(mood, do, frame)
+				if len(art) != avatarHeight {
+					t.Fatalf("mood %d: %d lines", mood, len(art))
+				}
+				for _, line := range art {
+					if w := lipgloss.Width(line); w != avatarWidth {
+						t.Fatalf("mood %d, work %d, frame %d: line %q is %d wide, not %d", mood, do, frame, stripANSI(line), w, avatarWidth)
+					}
 				}
 			}
 		}
 	}
-	for _, mood := range []int{moodIdle, moodWork, moodThink, moodHappy, moodOops, moodSad} {
+	for _, mood := range []int{moodIdle, moodWork, moodThink, moodHappy, moodOops} {
 		seen := map[string]bool{}
 		for frame := 0; frame < 120; frame++ {
-			seen[strings.Join(avatar(mood, frame), "\n")] = true
+			seen[strings.Join(avatar(mood, doScan, frame), "\n")] = true
 		}
 		if len(seen) < 2 {
 			t.Errorf("mood %d does not move", mood)
 		}
 	}
+	// Different kinds of work look different: the gauge is theirs.
+	gauges := map[string]bool{}
+	for _, do := range []doing{doScan, doClean, doNet, doUpdate, doThink} {
+		gauges[visorN(toneInfo, do, 4, 5)+"|"+visorN(toneInfo, do, 9, 5)] = true
+	}
+	if len(gauges) < 4 {
+		t.Errorf("the gauge hardly changes with the work: %v", gauges)
+	}
 	// Without block characters, the drawing in ASCII.
 	t.Setenv("OMEGA_ASCII", "1")
-	if art := plain(avatar(moodIdle, 10)); !strings.Contains(art, "( o )   ( o )") || strings.Contains(art, "█") {
+	if art := plain(avatar(moodIdle, doIdle, 10)); !strings.Contains(art, "( o )   ( o )") || strings.Contains(art, "█") {
 		t.Errorf("ASCII:\n%s", art)
 	}
-	if art := plain(mascot(moodHappy, 10)); !strings.Contains(art, "^ ^") || strings.Contains(art, "█") {
+	if art := plain(mascot(moodHappy, doDone, 10)); !strings.Contains(art, "^ ^") || strings.Contains(art, "█") {
 		t.Errorf("ASCII small:\n%s", art)
 	}
 	t.Setenv("OMEGA_ASCII", "")
@@ -251,7 +271,7 @@ func TestPilotReport(t *testing.T) {
 		"━━ Check omega · done", "omega is set up",
 		"━━ Update · ended with an error · 1m00s", "Everything is up to date.", "macOS could not be updated.", "! the model stopped answering", "✗ Bash(sleep 100)",
 		"✗ Bash(softwareupdate -ia) · exit 2", "⊘ Bash(docker volume prune -f) · denied · It needs a person.", "Run log: /tmp/run.md",
-		"━━ Clean up · done", "╭──╮", "Finished, but 1 of the 3 stages that ran ended with an error.", "actions: 0 done · 2 failed · 1 denied",
+		"━━ Clean up · done", "─ ─ ─ ─ ─", "Finished, but 1 of the 3 stages that ran ended with an error.", "actions: 0 done · 2 failed · 1 denied",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the report does not say %q:\n%s", want, got)
@@ -265,7 +285,7 @@ func TestPilotReport(t *testing.T) {
 	ok.Update(pilotStageMsg{idx: 0, ord: 1, of: 1})
 	ok.Update(pilotEndMsg{idx: 0})
 	ok.Update(pilotFinishMsg{})
-	if got := stripANSI(strings.Join(ok.report(), "\n")); !strings.Contains(got, "╰▄▄▄▄╯") || !strings.Contains(got, "All done: no stage failed.") {
+	if got := stripANSI(strings.Join(ok.report(), "\n")); !strings.Contains(got, "▮ ▮ ▮ ▮ ▮") || !strings.Contains(got, "All done: no stage failed.") {
 		t.Errorf("a clean run:\n%s", got)
 	}
 }

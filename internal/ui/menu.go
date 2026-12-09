@@ -2,6 +2,7 @@ package ui
 
 import (
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -348,7 +349,13 @@ func (m *menuModel) View() string {
 	if m.info.LastRun != "" {
 		right = rightInfo(i18n.T("menu.last_run") + " " + m.info.LastRun)
 	}
-	headLines := []string{topBar(title, info, right, full), statsLine(full), chromeRule(full)}
+	headLines := []string{topBar(title, info, right, full), statsLine(full)}
+	if tone, note := machineNote(statsNow()); note != "" && !compact {
+		// The mascot says how the machine is, from the same sample the
+		// line above draws; its visor moves once a second with the stats.
+		headLines = append(headLines, companionNote(tone, doIdle, int(time.Now().Unix())*3, note, full))
+	}
+	headLines = append(headLines, chromeRule(full))
 	for _, n := range m.info.Notes {
 		headLines = append(headLines, " "+warnChipStyle.Render(" "+gl.Error+" ")+" "+mutedStyle.Render(truncate(n, full-7)))
 	}

@@ -212,7 +212,19 @@ func (m *pilotModel) bubble(w, lines, tail int) []string {
 	}
 	top += frame.Render(b.Top + b.TopRight)
 
-	text := wrapText(plainSay(m.say), inner)
+	say := plainSay(m.say)
+	if r, ok := m.pulse.current(time.Now()); ok && !m.finished {
+		say = r.text
+		switch r.tone {
+		case toneBad:
+			frame = errStyle
+		case toneWarn:
+			frame = warnPlainStyle
+		case toneGood:
+			frame = okStyle
+		}
+	}
+	text := wrapText(say, inner)
 	if len(text) > lines {
 		text = text[:lines]
 		last := []rune(text[lines-1])
@@ -286,11 +298,12 @@ func (m *pilotModel) hero(w, h int) []string {
 	case h >= 26 && w >= 80:
 		// The big Ω, with the bubble at the height of its eyes and what is
 		// running under it.
-		art := avatar(mood, frame)
+		art := avatar(mood, m.pulse.doing, frame)
 		rw := w - avatarWidth - 2
 		side := append([]string{"", ""}, m.bubble(rw, 3, 1)...)
 		side = append(side, "")
 		side = append(side, m.nowLines(rw)...)
+		side = append(side, m.pulseLines(rw)...)
 		for i := 0; i < max(len(art), len(side)); i++ {
 			left := strings.Repeat(" ", avatarWidth)
 			if i < len(art) {
@@ -303,7 +316,7 @@ func (m *pilotModel) hero(w, h int) []string {
 			rows = append(rows, " "+left+" "+right)
 		}
 	case h >= 16 && w >= 50:
-		art := mascot(mood, frame)
+		art := mascot(mood, m.pulse.doing, frame)
 		bubble := m.bubble(w-mascotWidth-3, 2, 1)
 		for i := 0; i < max(len(art), len(bubble)); i++ {
 			left := strings.Repeat(" ", mascotWidth)
@@ -317,6 +330,7 @@ func (m *pilotModel) hero(w, h int) []string {
 			rows = append(rows, " "+left+" "+right)
 		}
 		rows = append(rows, m.nowLines(w)...)
+		rows = append(rows, m.pulseLines(w)...)
 	default:
 		// A short or narrow terminal: the stage on one line, no mascot.
 		left, right := m.bubbleHead()

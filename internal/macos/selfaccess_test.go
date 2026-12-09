@@ -31,10 +31,12 @@ type fakeSelf struct {
 
 func (f *fakeSelf) install(t *testing.T) {
 	t.Helper()
-	oldOut, oldDBs, oldRead, oldExe, oldEnv, oldHome := Output, tccDBs, canRead, executable, getenv, Home
+	oldOut, oldDBs, oldRead, oldExe, oldEnv, oldHome, oldProbe := Output, tccDBs, canRead, executable, getenv, Home, probeAutomation
 	t.Cleanup(func() {
-		Output, tccDBs, canRead, executable, getenv, Home = oldOut, oldDBs, oldRead, oldExe, oldEnv, oldHome
+		Output, tccDBs, canRead, executable, getenv, Home, probeAutomation = oldOut, oldDBs, oldRead, oldExe, oldEnv, oldHome, oldProbe
 	})
+	// The real probe asks macOS about the machine the tests run on.
+	probeAutomation = func(string) (string, bool, bool) { return "", false, false }
 	Home = t.TempDir()
 	tccDBs = func() []string { return []string{"/user/TCC.db", "/system/TCC.db"} }
 	canRead = func(p string) error {
@@ -256,9 +258,9 @@ func TestCheckAccessENOENTFallsBackToProtectedDirs(t *testing.T) {
 	if fda := by["SystemPolicyAllFiles@com.apple.Terminal"]; fda.State != AccessMissing {
 		t.Fatalf("ENOENT on user TCC.db + EPERM on Safari must report missing, got %+v", fda)
 	}
-	// System TCC.db was readable in fakeSelf, so App Management must be Missing (not Unknown).
-	if am := by["SystemPolicyAppBundles@com.apple.Terminal"]; am.State != AccessMissing {
-		t.Fatalf("App Management must be readable when system TCC.db is readable, got %+v", am)
+	// The user's database cannot be read: App Management is not concluded.
+	if am := by["SystemPolicyAppBundles@com.apple.Terminal"]; am.State != AccessUnknown {
+		t.Fatalf("App Management without the user database must be unknown, got %+v", am)
 	}
 
 	// With FDA granted but user TCC.db not yet created: Safari read succeeds.
@@ -267,7 +269,50 @@ func TestCheckAccessENOENTFallsBackToProtectedDirs(t *testing.T) {
 	if fda := by["SystemPolicyAllFiles@com.apple.Terminal"]; fda.State != AccessGranted {
 		t.Fatalf("ENOENT on user TCC.db + readable Safari must report granted, got %+v", fda)
 	}
-	if ae := by["AppleEvents:com.apple.systemevents@com.apple.Terminal"]; ae.State != AccessMissing {
-		t.Fatalf("Automation with FDA granted and no user TCC.db must be missing, got %+v", ae)
+	// Without a user database file, App Management has no rows: missing.
+	if am := by["SystemPolicyAppBundles@com.apple.Terminal"]; am.State != AccessMissing {
+		t.Fatalf("App Management with FDA granted and no user TCC.db must be missing, got %+v", am)
+	}
+}
+
+// Automation of the running process is read from macOS itself, so it is
+// known before Full Disk Access and without any privacy database.
+func TestCheckAccessAutomationProbe(t *testing.T) {
+	f := &fakeSelf{
+		userErr: errors.New("authorization denied"),
+		readErr: &fs.PathError{Op: "open", Path: "/user/TCC.db", Err: syscall.EPERM},
+	}
+	f.install(t)
+	const id = "AppleEvents:com.apple.systemevents@com.apple.Terminal"
+	for _, c := range []struct {
+		state string
+		asked bool
+	}{{AccessGranted, true}, {AccessMissing, true}, {AccessMissing, false}} {
+		probeAutomation = func(target string) (string, bool, bool) {
+			if target != systemEvents {
+				t.Errorf("probed %s, not System Events", target)
+			}
+			return c.state, c.asked, true
+		}
+		if ae := byID(CheckAccess())[id]; ae.State != c.state || ae.Asked != c.asked {
+			t.Errorf("probe says %s/asked=%v, check says %+v", c.state, c.asked, ae)
+		}
+	}
+	// A probe that cannot answer leaves the database as the source.
+	probeAutomation = func(string) (string, bool, bool) { return "", false, false }
+	if ae := byID(CheckAccess())[id]; ae.State != AccessUnknown {
+		t.Errorf("no probe and no database: %+v", ae)
+	}
+	// Other holders have no probe: only the database tells.
+	probeAutomation = func(string) (string, bool, bool) {
+		t.Error("probed a process that is not this one")
+		return "", false, false
+	}
+	f.readErr, f.userErr = nil, nil
+	f.user = row("kTCCServiceAppleEvents", OmegaAppBundle, "0", "2", "com.apple.systemevents", "0")
+	f.apps = map[string]string{OmegaAppBundle: "/Applications/omega.app"}
+	probeAutomation = func(string) (string, bool, bool) { return AccessMissing, true, true } // only for the current process
+	if ae := byID(CheckAccess())["AppleEvents:com.apple.systemevents@"+OmegaAppBundle]; ae.State != AccessGranted {
+		t.Errorf("omega's window from the database: %+v", ae)
 	}
 }

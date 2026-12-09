@@ -208,6 +208,9 @@ func (m *model) statusBar() string {
 		model, tokens bool
 	}{{true, true, true}, {false, true, true}, {false, false, true}, {false, false, false}} {
 		l := left
+		if m.width >= 64 {
+			l = m.companionChip(m.width >= 110) + "  " + l
+		}
 		if try.key {
 			l += modeKey
 		}

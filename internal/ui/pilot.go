@@ -174,8 +174,9 @@ type pilotModel struct {
 	say       string // what the mascot says
 	thinking  bool
 	thinkAt   time.Time
-	oops      int // frames the mascot still winces after a failure
-	cheer     int // frames the mascot still cheers a stage that ended well
+	oops      int   // frames the mascot still winces after a failure
+	cheer     int   // frames the mascot still cheers a stage that ended well
+	pulse     pulse // the live readout: kind of work, activity, reactions
 	header    Header
 	cancel    context.CancelFunc
 
@@ -349,6 +350,7 @@ func (m *pilotModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tickMsg:
 		m.frame++
+		m.pulseTick(time.Now())
 		if m.oops > 0 {
 			m.oops--
 		}
@@ -435,6 +437,8 @@ func (m *pilotModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.lastOut, m.thinking, m.cancel, m.skipping = "", false, nil, false
 		m.header = Header{}
 		m.say = m.stages[i].What
+		m.pulse.beat(time.Now())
+		m.pulse.doing = classifyText(m.stages[i].Command + " " + m.stages[i].ID)
 		m.acts = append(m.acts, pilotAct{kind: actStage, stage: i, name: m.stages[i].Title})
 
 	case pilotAttachMsg:
@@ -455,6 +459,7 @@ func (m *pilotModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if strings.TrimSpace(line) != "" {
 			m.lastOut = strings.TrimSpace(line)
+			m.react(time.Now(), "out", nil)
 		}
 
 	case pilotEventMsg:
@@ -481,6 +486,9 @@ func (m *pilotModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if a := &m.acts[j]; a.kind == actRunning {
 				a.kind, a.dur = actFailed, time.Since(a.began)
 			}
+		}
+		if !msg.stopped && !msg.skipped {
+			m.reactToStage(time.Now(), i, msg.err != nil)
 		}
 		m.cur, m.thinking, m.cancel, m.lastOut, m.skipping = -1, false, nil, "", false
 
@@ -513,6 +521,7 @@ func (m *pilotModel) event(e agent.Event) {
 	case agent.EvThinking:
 		if !m.thinking {
 			m.thinking, m.thinkAt = true, time.Now()
+			m.react(m.thinkAt, "think", nil)
 		}
 	case agent.EvAssistant:
 		m.thinking = false
@@ -524,10 +533,12 @@ func (m *pilotModel) event(e agent.Event) {
 		m.thinking = false
 		name, arg := toolLabel(e.Tool, e.Command)
 		m.acts = append(m.acts, pilotAct{kind: actRunning, stage: i, tool: e.Tool, cmd: e.Command, name: name, arg: oneLine(arg), began: time.Now()})
+		m.react(time.Now(), "start", &m.acts[len(m.acts)-1])
 		m.lastOut = ""
 	case agent.EvOutput:
 		if line := strings.TrimSpace(stripANSI(e.Text)); line != "" {
 			m.lastOut = line
+			m.react(time.Now(), "out", nil)
 		}
 	case agent.EvToolEnd:
 		// Commands may run side by side: the one that ended is found by
@@ -548,11 +559,15 @@ func (m *pilotModel) event(e agent.Event) {
 		if e.Failed {
 			a.kind, a.note = actFailed, firstSentence(oneLine(e.Reason))
 			m.oops = 20
+			m.react(time.Now(), "fail", a)
+		} else {
+			m.react(time.Now(), "ok", a)
 		}
 		m.lastOut = ""
 	case agent.EvDenied:
 		name, arg := toolLabel(e.Tool, e.Command)
 		m.acts = append(m.acts, pilotAct{kind: actDenied, stage: i, name: name, arg: oneLine(arg), note: firstSentence(oneLine(e.Reason))})
+		m.react(time.Now(), "denied", &m.acts[len(m.acts)-1])
 	case agent.EvModel:
 		m.acts = append(m.acts, pilotAct{kind: actNote, stage: i, name: gl.Up + " " + i18n.T("ui.model_switch", e.Text)})
 	case agent.EvError:

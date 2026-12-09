@@ -116,7 +116,10 @@ var (
 		}
 		return exe
 	}
-	getenv = os.Getenv
+	// probeAutomation asks macOS's AE framework directly whether the current
+	// process is authorized to automate a target app, without showing a dialog.
+	probeAutomation = defaultProbeAutomation
+	getenv          = os.Getenv
 )
 
 // denied reports whether an error is macOS privacy protection saying no.
@@ -322,19 +325,32 @@ func checkHolder(h Holder, rows []Permission, userOK, systemOK bool) []AccessChe
 		return out
 	}
 
-	// Automation of System Events: listing and removing login items. The
-	// decision lives in the user's database, readable with Full Disk Access.
+	// Automation of System Events: listing and removing login items. For the
+	// running process, macOS's AEDeterminePermissionToAutomateTarget answers
+	// directly without showing a dialog and works even when user TCC.db is
+	// unreadable or absent (e.g. macOS 26/27 or before Full Disk Access).
+	// For other holders, the decision lives in the user's TCC database.
 	ae := AccessCheck{Service: "AppleEvents", Target: systemEvents, Holder: h, State: AccessUnknown, Required: true, Why: "access.why.automation"}
-	if known && (userOK || (h.Current && fda.State == AccessGranted)) {
+	if h.Current {
+		if st, asked, ok := probeAutomation(ae.Target); ok {
+			ae.State, ae.Asked = st, asked
+		}
+	}
+	if ae.State == AccessUnknown && known && userOK {
 		allowed, found := lookup(rows, ae.Service, ae.Target, h, extraClient)
 		ae.State, ae.Asked = stateOf(allowed, found), found
 	}
 	out = append(out, ae)
 
 	// App Management: moving an app of another developer to the Trash and
-	// letting Homebrew update or remove casks. Stored in the user or system database.
+	// letting Homebrew update or remove casks. macOS stores it in the user
+	// TCC database (and on some versions the system one); only conclude
+	// missing when both databases were read and no allow row exists.
 	am := AccessCheck{Service: "SystemPolicyAppBundles", Holder: h, State: AccessUnknown, Required: true, Why: "access.why.apps"}
-	if allowed, found := lookup(rows, am.Service, "", h, extraClient); known && (found || userOK || systemOK) {
+	// Without a user database file at all, a process that can read protected
+	// folders knows there are no rows: nothing was ever granted.
+	userKnown := userOK || (h.Current && fda.State == AccessGranted)
+	if allowed, found := lookup(rows, am.Service, "", h, extraClient); known && (found || (userKnown && systemOK)) {
 		am.State = stateOf(allowed, found)
 	}
 	out = append(out, am)
