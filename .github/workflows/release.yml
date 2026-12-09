@@ -237,7 +237,9 @@ jobs:
             os: ubuntu-latest
     runs-on: ${{ matrix.os }}
     # The macOS runner can wait in a queue; that wait does not count here.
-    timeout-minutes: 25
+    # macOS notarizes Omega.app and then the DMG (two notarytool --wait
+    # rounds), so keep headroom beyond a single submission.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7

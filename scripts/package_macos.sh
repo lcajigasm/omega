@@ -6,11 +6,12 @@
 #
 # The release workflow runs this on a macOS runner; `make gui-dmg` runs it
 # here. With MACOS_SIGN_IDENTITY set (the release workflow sets it) the app is
-# signed with that Developer ID and the disk image is notarized, which also
-# needs APPLE_API_KEY_PATH, APPLE_API_KEY_ID and APPLE_API_ISSUER_ID. A signed
-# release requires a universal app (arm64 + x86_64). Without the identity the
-# app is ad-hoc signed: enough for Apple Silicon to start it, not enough for
-# Gatekeeper; a host-only binary is allowed for local smoke builds.
+# signed with that Developer ID, notarized, and the notarization ticket is
+# stapled onto Omega.app itself (required for Gatekeeper after brew/cask or a
+# Finder copy out of the DMG). The disk image is then notarized and stapled
+# too. Needs APPLE_API_KEY_PATH, APPLE_API_KEY_ID and APPLE_API_ISSUER_ID.
+# A signed release requires a universal app (arm64 + x86_64). Without the
+# identity the app is ad-hoc signed for local smoke builds only.
 set -euo pipefail
 
 ver="${1:?usage: scripts/package_macos.sh VERSION [OUTDIR]}"
@@ -52,7 +53,6 @@ build_swift() {
     local bin
     bin="$(swift build -c release --show-bin-path --arch "$arch")/OmegaApp"
     if [ ! -x "$bin" ]; then
-      # Fallback paths used by some SPM/Xcode combos.
       for cand in \
         "$ROOT/macos/.build/${arch}-apple-macosx/release/OmegaApp" \
         "$ROOT/macos/.build/release/OmegaApp" \
@@ -94,7 +94,8 @@ else
   cp "$work/OmegaApp-arm64" "$work/OmegaApp"
 fi
 
-app="$work/stage/Omega.app"
+stage="$work/stage"
+app="$stage/Omega.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$work/OmegaApp" "$app/Contents/MacOS/OmegaApp"
 cp "$work/omega-gui-bridge" "$app/Contents/MacOS/omega-gui-bridge"
@@ -111,22 +112,35 @@ if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
   codesign --force --options runtime --timestamp \
     --sign "$MACOS_SIGN_IDENTITY" "$app"
   codesign --verify --deep --strict --verbose=2 "$app"
+
+  # Notarize the app itself and staple the ticket onto Omega.app. A ticket on
+  # the DMG alone is not enough: brew and Finder copy the .app out, and
+  # Gatekeeper then requires a stapled ticket on the bundle (syspolicy_check
+  # "Notary Ticket Missing").
+  app_zip="$work/Omega.zip"
+  ditto -c -k --keepParent "$app" "$app_zip"
+  xcrun notarytool submit "$app_zip" --wait \
+    --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID"
+  xcrun stapler staple "$app"
+  xcrun stapler validate "$app"
+  if command -v syspolicy_check >/dev/null 2>&1; then
+    syspolicy_check distribution "$app"
+  fi
 else
   codesign --force --sign - "$app"
 fi
 
-ln -s /Applications "$work/stage/Applications"
+ln -s /Applications "$stage/Applications"
 mkdir -p "$out"
 dmg="$out/omega-macos-universal.dmg"
 # Keep the historical asset name even when a local smoke build is arm64-only.
-hdiutil create -quiet -volname omega -srcfolder "$work/stage" -ov -format UDZO "$dmg"
+hdiutil create -quiet -volname omega -srcfolder "$stage" -ov -format UDZO "$dmg"
 if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
   codesign --force --timestamp --sign "$MACOS_SIGN_IDENTITY" "$dmg"
-  # Apple checks the image and the app inside it. stapler fails when the
-  # notary did not accept them, so a rejected image is never published.
   xcrun notarytool submit "$dmg" --wait \
     --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID"
   xcrun stapler staple "$dmg"
+  xcrun stapler validate "$dmg"
 fi
 if [ "$universal" = 1 ]; then
   echo "universal: arm64+x86_64" >&2

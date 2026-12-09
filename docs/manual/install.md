@@ -111,8 +111,9 @@ brew install --cask lcajigasm/tap/omega-app
 
 or download
 [`omega-macos-universal.dmg`](https://github.com/lcajigasm/omega/releases/latest/download/omega-macos-universal.dmg),
-open it and drag Omega to Applications. Releases are signed with Developer ID
-and notarized. `brew upgrade --cask omega-app` updates it.
+open it and drag Omega to Applications. Releases are signed with Developer ID,
+notarized, and stapled on both `Omega.app` and the DMG so Gatekeeper does not
+block them. `brew upgrade --cask omega-app` updates it.
 
 #### Windows and Linux (classic)
 

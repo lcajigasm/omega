@@ -162,11 +162,13 @@ A release publishes
 `omega-macos-universal.dmg` (`Omega.app`, Apple Silicon and Intel),
 `omega-gui_<version>_linux_{amd64,arm64}.tar.gz` and
 `omega-gui_<version>_windows_{amd64,arm64}.zip`, and on macOS it installs with
-`brew install --cask lcajigasm/tap/omega-app`. The app is ad-hoc signed and
-not notarized, so macOS quarantines it: run
-`xattr -dr com.apple.quarantine /Applications/Omega.app` after installing
-and after each upgrade.
-The Windows build is not signed either, and SmartScreen warns on first run.
+`brew install --cask lcajigasm/tap/omega-app`. Release builds of `Omega.app`
+are Developer ID signed, notarized, and stapled (ticket on the `.app` and on
+the DMG) so Gatekeeper accepts them after brew or a Finder copy. Local
+`make gui-app` / `make gui-dmg` stays ad-hoc signed and not notarized, so a
+quarantined local build still needs
+`xattr -dr com.apple.quarantine ./bin/Omega.app` once.
+The Windows build is not signed, and SmartScreen warns on first run.
 The command stays its own formula; the two share configuration and keys.
 
 ![The omega app asking before it runs a fix](../assets/gui-confirm.png)
@@ -231,9 +233,12 @@ not an install path. The workflow does not move the tag.
 The same run builds the desktop apps: on macOS the **native** universal disk
 image (`scripts/package_macos.sh` → `omega-macos-universal.dmg` with
 `Omega.app`), and on Linux/Windows the **classic** Wails `omega-gui` archives.
-`SHA256SUMS` lists them all, and `Casks/omega-app.rb` here gets this version
-and the sha256 of the macOS disk image (the Linux/Windows builds are not
-Homebrew casks).
+`package_macos.sh` signs nested binaries, notarizes and staples `Omega.app`,
+then builds, notarizes and staples the DMG. The homebrew-tap update refuses a
+new `omega-app` cask bump unless the released `.app` has a stapled notary
+ticket. `SHA256SUMS` lists every archive, and `Casks/omega-app.rb` here gets
+this version and the sha256 of the macOS disk image (the Linux/Windows builds
+are not Homebrew casks).
 
 The same run pushes the container image to GitHub Packages
 (`ghcr.io/lcajigasm/omega`, from the `Dockerfile`) for linux/amd64 and
