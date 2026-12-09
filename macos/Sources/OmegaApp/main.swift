@@ -1,10 +1,10 @@
 import AppKit
 import SwiftUI
 
-private let appState = AppState()
-
 @main
 struct OmegaApp: App {
+    private let state = AppState()
+
     init() {
         // Prefer a real app activation when bundled; harmless in `swift run`.
         NSApplication.shared.setActivationPolicy(.regular)
@@ -13,14 +13,14 @@ struct OmegaApp: App {
     var body: some Scene {
         WindowGroup("omega") {
             RootView()
-                .environmentObject(appState)
+                .environmentObject(state)
                 .frame(minWidth: 880, minHeight: 560)
                 .onAppear {
-                    appState.start(bridgeURL: Self.bridgeURL(), demo: Self.demo)
+                    state.start(bridgeURL: Self.bridgeURL(), demo: Self.demo)
                     NSApp.activate(ignoringOtherApps: true)
                 }
                 .onDisappear {
-                    appState.stop()
+                    state.stop()
                 }
         }
         .commands {
@@ -44,7 +44,6 @@ struct OmegaApp: App {
             if fm.isExecutableFile(atPath: sibling.path) {
                 return sibling
             }
-            // Omega.app/Contents/MacOS/OmegaApp → Resources or MacOS
             let macOS = exec.deletingLastPathComponent()
             let inMacOS = macOS.appendingPathComponent("omega-gui-bridge")
             if fm.isExecutableFile(atPath: inMacOS.path) {

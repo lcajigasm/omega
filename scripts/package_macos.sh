@@ -43,10 +43,30 @@ build_swift() {
     x86_64|amd64) triple="x86_64-apple-macosx13.0"; arch="x86_64" ;;
     *) echo "unknown arch: $arch" >&2; return 1 ;;
   esac
+  # -parse-as-library keeps @main valid when SPM builds a single-arch product.
   swift build -c release --product OmegaApp --arch "$arch" \
+    -Xswiftc "-parse-as-library" \
     -Xswiftc "-target" -Xswiftc "$triple"
   local bin
   bin="$(swift build -c release --show-bin-path --arch "$arch")/OmegaApp"
+  if [ ! -x "$bin" ]; then
+    # Fallback paths used by some SPM/Xcode combos.
+    for cand in \
+      "$ROOT/macos/.build/${arch}-apple-macosx/release/OmegaApp" \
+      "$ROOT/macos/.build/release/OmegaApp" \
+      "$ROOT/macos/.build/apple/Products/Release/OmegaApp"
+    do
+      if [ -x "$cand" ]; then
+        bin="$cand"
+        break
+      fi
+    done
+  fi
+  if [ ! -x "$bin" ]; then
+    echo "OmegaApp binary not found after swift build --arch $arch" >&2
+    find "$ROOT/macos/.build" -name OmegaApp -type f 2>/dev/null | head -20 >&2 || true
+    return 1
+  fi
   cp "$bin" "$dest"
 }
 
