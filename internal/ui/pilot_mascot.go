@@ -23,20 +23,21 @@ const (
 	moodStop
 )
 
-// The mascot is drawn on a small canvas of cells, each with its own
-// colour: the body, the glint that runs along it, the face and what floats
-// around it.
+// The mark is drawn on a small canvas of cells, each with its own colour:
+// the body core, a soft edge halo, the glint, the meter, and HUD chrome.
 const (
 	inkNone = iota
 	inkBody
+	inkEdge     // soft halo around the arc
 	inkGlint    // the head of the glint
 	inkGlintMid // its trail
-	inkFace     // eyes and mouth
+	inkFace     // the readout meter
+	inkChrome   // corner brackets and hairlines
 	inkBlush
-	inkSpark // sparkles, thought bubbles
-	inkJoy   // confetti in the colour of success
-	inkGold  // confetti in the warning colour
-	inkAlarm // a failure: the "!" and the flash of the body
+	inkSpark // the status label above the mark
+	inkJoy   // success mark
+	inkGold
+	inkAlarm // a failure: the "!" and edge flash
 	inkTear
 )
 
@@ -92,16 +93,20 @@ func (c *canvas) lines(body lipgloss.Style) []string {
 		switch ink {
 		case inkBody:
 			return body
+		case inkEdge:
+			return dimStyle
 		case inkGlint:
 			return th.shimBright
 		case inkGlintMid:
 			return th.shimMid
 		case inkFace:
 			return th.shimBright
+		case inkChrome:
+			return faintStyle
 		case inkBlush:
 			return errStyle
 		case inkSpark:
-			return accentStyle
+			return th.title
 		case inkJoy:
 			return okStyle
 		case inkGold:
@@ -136,40 +141,90 @@ func (c *canvas) lines(body lipgloss.Style) []string {
 
 // ---------- the big Ω ----------
 
-// avatarWidth and avatarHeight are the size of the big mascot.
+// avatarWidth and avatarHeight are the size of the big mark.
 const (
-	avatarWidth  = 26
-	avatarHeight = 10
+	avatarWidth  = 36
+	avatarHeight = 12
+	omegaCols    = 32
 )
 
-// omegaBody is the letter Ω drawn in blocks, 22 columns wide: a thick arc
-// that ends in two legs with their feet turned out.
-var omegaBody = []string{
-	"      ▄▄██████▄▄      ",
-	"   ▄█▀▀        ▀▀█▄   ",
-	"  ██              ██  ",
-	" ██                ██ ",
-	" ██                ██ ",
-	"  ██              ██  ",
-	"   ▀█▄          ▄█▀   ",
-	"▄▄▄▄▄██        ██▄▄▄▄▄",
-	"▀▀▀▀▀▀▀        ▀▀▀▀▀▀▀",
+// omegaCoreRich / omegaEdgeRich are the sculpted Ω: a dense core with a soft
+// halo so the letter reads as a precision instrument, not a sticker.
+var omegaCoreRich = []string{
+	"          ████████████          ",
+	"        ███          ███        ",
+	"     ██                  ██     ",
+	"    ██                    ██    ",
+	"   ██                      ██   ",
+	"   ██                      ██   ",
+	"    ██                    ██    ",
+	"     ███                ███     ",
+	"  ████████            ████████  ",
+	"  ████████            ████████  ",
 }
 
-// omegaPath is every cell of the body in the order a glint runs along it:
-// from the left foot, up and over the arc, down to the right foot.
-var omegaPath = func() [][2]int {
+var omegaEdgeRich = []string{
+	"         ░░░░░░░░░░░░░░         ",
+	"       ░░░░          ░░░░       ",
+	"    ░░░                  ░░░    ",
+	"   ░░░                    ░░░   ",
+	"  ░░░                      ░░░  ",
+	"  ░░░                      ░░░  ",
+	"   ░░░                    ░░░   ",
+	"    ░░░░                ░░░░    ",
+	" ░░░░░░░░░            ░░░░░░░░░ ",
+	" ░░░░░░░░░            ░░░░░░░░░ ",
+}
+
+// omegaCoreASCII / omegaEdgeASCII are the same silhouette for terminals
+// without block characters: # for mass, . for the halo.
+var omegaCoreASCII = []string{
+	"          ############          ",
+	"        ###          ###        ",
+	"     ##                  ##     ",
+	"    ##                    ##    ",
+	"   ##                      ##   ",
+	"   ##                      ##   ",
+	"    ##                    ##    ",
+	"     ###                ###     ",
+	"  ########            ########  ",
+	"  ########            ########  ",
+}
+
+var omegaEdgeASCII = []string{
+	"         ..............         ",
+	"       ....          ....       ",
+	"    ...                  ...    ",
+	"   ...                    ...   ",
+	"  ...                      ...  ",
+	"  ...                      ...  ",
+	"   ...                    ...   ",
+	"    ....                ....    ",
+	" .........            ......... ",
+	" .........            ......... ",
+}
+
+func omegaLayers() (core, edge []string) {
+	if asciiMode() {
+		return omegaCoreASCII, omegaEdgeASCII
+	}
+	return omegaCoreRich, omegaEdgeRich
+}
+
+// omegaPathAlong builds the glint order for a core silhouette.
+func omegaPathAlong(core []string) [][2]int {
 	type pt struct {
 		x, y int
 		k    float64
 	}
 	var pts []pt
-	for y, row := range omegaBody {
+	cx, cy := float64(omegaCols-1)/2, 4.5
+	for y, row := range core {
 		for x, r := range []rune(row) {
 			if r == ' ' {
 				continue
 			}
-			a := math.Atan2(-(float64(y)-4), float64(x)-10.5) * 180 / math.Pi
+			a := math.Atan2(-(float64(y)-cy), float64(x)-cx) * 180 / math.Pi
 			if a < -90 {
 				a += 360
 			}
@@ -182,118 +237,114 @@ var omegaPath = func() [][2]int {
 		out[i] = [2]int{p.x, p.y}
 	}
 	return out
-}()
-
-// eye is one eye over two rows of the face.
-type eye struct{ top, bot string }
+}
 
 var (
-	eyeOpen   = eye{"▄▄", "██"} // tall and round
-	eyeShut   = eye{"  ", "▄▄"} // the lid down
-	eyeLow    = eye{"  ", "██"} // looking down at what it removes
-	eyeHappy  = eye{"╭╮", "  "}
-	eyeCalm   = eye{"──", "  "}
-	eyeLeftX  = eye{"▀▄", "▄▀"} // >
-	eyeRightX = eye{"▄▀", "▀▄"} // <
+	omegaPathRich  = omegaPathAlong(omegaCoreRich)
+	omegaPathASCII = omegaPathAlong(omegaCoreASCII)
 )
 
-// avatar draws the mascot big: the letter Ω itself, with a face inside it.
-// It is a readout more than a toy: the eyes look where the work is (along
-// the list while it reads, down while it removes, up while it waits for the
-// network), the gauge under them moves with the kind of work, the word
-// above says what it is, and a glint runs along the arc. A failure turns
-// it red, a finished stage lights the "✓". frame counts ticks of the
-// screen. A terminal without block characters gets plain ASCII.
+func omegaPath() [][2]int {
+	if asciiMode() {
+		return omegaPathASCII
+	}
+	return omegaPathRich
+}
+
+// brightenGlyph lifts a body cell for the glint head.
+func brightenGlyph(r rune) rune {
+	switch r {
+	case '#':
+		return '@'
+	case '.':
+		return ':'
+	case '█':
+		return '▓'
+	case '░':
+		return '▒'
+	}
+	return r
+}
+
+// avatar draws the big Ω as a status instrument: hairline chrome, a soft
+// halo, a meter in the hollow, and a glint on the arc. Colour carries mood.
 func avatar(mood int, do doing, frame int) []string { return drawAvatar(mood, do, frame, true) }
 
 // drawAvatar is avatar, with or without the glint: the portrait left on
 // the terminal at the end is a still picture.
 func drawAvatar(mood int, do doing, frame int, glint bool) []string {
-	if asciiMode() {
-		return asciiAvatar(mood, do, frame)
-	}
 	c := newCanvas(avatarWidth, avatarHeight)
+	core, edge := omegaLayers()
 	x0, y0 := 2, 1
-	for y, row := range omegaBody {
+
+	edgeInk := inkEdge
+	if mood == moodOops && frame%6 < 3 {
+		edgeInk = inkAlarm
+	}
+	for y, row := range edge {
+		c.put(x0, y0+y, row, edgeInk)
+	}
+	for y, row := range core {
 		c.put(x0, y0+y, row, inkBody)
 	}
 
-	// The glint along the arc; on the green of a success, without the
-	// accent-coloured trail.
+	// Hairline HUD corners: the mark sits in a frame, not on bare glass.
+	tl, tr, bl, br := "╭", "╮", "╰", "╯"
+	if asciiMode() {
+		tl, tr, bl, br = "+", "+", "+", "+"
+	}
+	c.put(0, 0, tl, inkChrome)
+	c.put(avatarWidth-1, 0, tr, inkChrome)
+	c.put(0, avatarHeight-1, bl, inkChrome)
+	c.put(avatarWidth-1, avatarHeight-1, br, inkChrome)
+
+	// The glint along the arc; success keeps the head only.
+	path := omegaPath()
 	switch mood {
 	case moodWork, moodThink, moodHappy, moodIdle:
 		if !glint {
 			break
 		}
 		speed := map[int]int{moodWork: 1, moodThink: 2, moodHappy: 1, moodIdle: 4}[mood]
-		n := len(omegaPath)
+		n := len(path)
 		at := frame / speed % (n + 12)
-		for i, p := range omegaPath {
+		for i, p := range path {
 			ink := -1
 			switch d := at - i; {
 			case d == 0:
 				ink = inkGlint
-			case d > 0 && d <= 3 && mood != moodHappy:
+			case d > 0 && d <= 4 && mood != moodHappy:
 				ink = inkGlintMid
 			}
 			if ink >= 0 {
 				cl := &c.cells[y0+p[1]][x0+p[0]]
 				if cl.r != ' ' {
 					cl.ink = ink
+					if ink == inkGlint {
+						cl.r = brightenGlyph(cl.r)
+					}
 				}
 			}
 		}
 	}
 
-	// The eyes: on rows 4 and 5 of the canvas (3 and 4 when it looks up).
-	left, right := eyeOpen, eyeOpen
-	look, up := 0, 0
-	blink := frame%52 < 2
-	switch mood {
-	case moodIdle:
-		if blink {
-			left, right = eyeShut, eyeShut
+	// Think: a soft scan sweeps the hollow, behind the meter.
+	if mood == moodThink && glint && !reducedMotion() {
+		scan := "│"
+		if asciiMode() {
+			scan = "|"
 		}
-	case moodWork:
-		switch do {
-		case doScan, doBuild:
-			look = []int{-2, -1, 0, 1, 2, 1, 0, -1}[frame/4%8] // reading along the list
-		case doClean:
-			left, right = eyeLow, eyeLow
-			look = []int{0, 0, 1, 0}[frame/6%4]
-		case doNet:
-			up = 1
-			look = []int{0, 1, 0, -1}[frame/8%4]
-		case doBox, doUpdate, doSystem:
-			look = []int{0, -1, 0, 1, 0, 0}[frame/9%6]
-		default:
-			look = []int{0, -1, 0, 1, 0, 0}[frame/9%6]
+		sx := x0 + 6 + (frame/2)%(omegaCols-12)
+		for dy := 2; dy <= 6; dy++ {
+			cl := &c.cells[y0+dy][sx]
+			if cl.r == ' ' {
+				cl.r = []rune(scan)[0]
+				cl.ink = inkChrome
+			}
 		}
-		if blink {
-			left, right = eyeShut, eyeShut
-		}
-	case moodThink:
-		up = 1
-		look = []int{-1, -1, 0, 1, 1, 0}[frame/7%6]
-	case moodOops:
-		left, right = eyeLeftX, eyeRightX
-	case moodHappy:
-		left, right = eyeHappy, eyeHappy
-	case moodSad:
-		left, right = eyeShut, eyeShut
-	case moodStop:
-		left, right = eyeCalm, eyeCalm
 	}
-	// A narrow eye sits at columns 7 and 14 of the body, a wide one at 6-7
-	// and 14-15: the face stays symmetric.
-	ey := y0 + 3 - up
-	lx := x0 + 8 - len([]rune(left.top)) + look
-	c.put(lx, ey, left.top, inkFace)
-	c.put(lx, ey+1, left.bot, inkFace)
-	c.put(x0+14+look, ey, right.top, inkFace)
-	c.put(x0+14+look, ey+1, right.bot, inkFace)
 
-	// The gauge where a mouth would be: the work, as it moves.
+	// Readout meter in the hollow.
 	tone := toneInfo
 	switch mood {
 	case moodOops, moodSad:
@@ -303,16 +354,25 @@ func drawAvatar(mood int, do doing, frame int, glint bool) []string {
 	}
 	gf := frame
 	if !glint {
-		gf = -1 // the still portrait shows a full bar
+		gf = -1
 	}
-	g := visorN(tone, do, gf, 5)
-	gauge := strings.Join(strings.Split(g, ""), " ")
+	const stripN = 12
+	g := visorN(tone, do, gf, stripN)
 	if mood == moodStop || mood == moodSad {
-		gauge = "─ ─ ─ ─ ─"
+		if asciiMode() {
+			g = strings.Repeat("-", stripN)
+		} else {
+			g = strings.Repeat("─", stripN)
+		}
 	}
-	c.put(x0+11-len([]rune(gauge))/2, y0+5, gauge, inkFace)
+	open, close := "[", "]"
+	if !asciiMode() {
+		open, close = "╺", "╸"
+	}
+	strip := open + g + close
+	c.put(x0+(omegaCols-len([]rune(strip)))/2, y0+4, strip, inkFace)
 
-	// The word above it, and the mark of how it went.
+	// Status word, tracked with hairline dots.
 	label := strings.ToUpper(do.label())
 	switch mood {
 	case moodHappy:
@@ -327,88 +387,32 @@ func drawAvatar(mood int, do doing, frame int, glint bool) []string {
 		label = ""
 	}
 	if label != "" {
-		if r := []rune(label); len(r) > avatarWidth-2 {
-			label = string(r[:avatarWidth-2])
+		dot := "·"
+		if asciiMode() {
+			dot = "."
 		}
-		c.put((avatarWidth-len([]rune(label)))/2, 0, label, inkSpark)
+		caption := dot + " " + label + " " + dot
+		if r := []rune(caption); len(r) > avatarWidth-4 {
+			caption = string(r[:avatarWidth-4])
+		}
+		c.put((avatarWidth-len([]rune(caption)))/2, 0, caption, inkSpark)
 	}
 	switch mood {
 	case moodOops:
 		if frame%6 < 4 {
-			c.put(24, 1, "!", inkAlarm)
+			c.put(avatarWidth-2, 1, "!", inkAlarm)
 		}
 	case moodHappy:
-		c.put(24, 1, gl.Check, inkJoy)
-	}
-
-	body := accentStyle
-	switch mood {
-	case moodOops:
-		body = errStyle
-	case moodSad:
-		body = mutedStyle
-	case moodStop:
-		body = dimStyle
-	case moodHappy:
-		body = okStyle
-	case moodIdle:
-		body = dimStyle
-		if frame/20%2 == 1 {
-			body = accentStyle // it breathes
+		mark := gl.Check
+		if frame/10%2 == 1 {
+			mark = "·"
+			if asciiMode() {
+				mark = "*"
+			}
 		}
+		c.put(avatarWidth-2, 1, mark, inkJoy)
 	}
-	return c.lines(body)
-}
 
-// ---------- the small one ----------
-
-// mascotWidth and mascotHeight are the size of the small mascot.
-const (
-	mascotWidth  = 10
-	mascotHeight = 4
-)
-
-// mascot draws the mascot small, for a terminal without room for its big
-// Ω: the same letter in four rows, with the same eyes and gauge.
-func mascot(mood int, do doing, frame int) []string {
-	if asciiMode() {
-		return asciiMascot(mood, do, frame)
-	}
-	c := newCanvas(mascotWidth, mascotHeight)
-	c.put(0, 0, " ▄█▀▀▀▀█▄ ", inkBody)
-	c.put(0, 1, "██      ██", inkBody)
-	c.put(0, 2, " ▀▄    ▄▀ ", inkBody)
-	c.put(0, 3, "▄▄█    █▄▄", inkBody)
-	l, r, look := "▪", "▪", 0
-	tone := toneInfo
-	switch mood {
-	case moodIdle:
-		if frame%52 < 2 {
-			l, r = "─", "─"
-		}
-	case moodWork:
-		if frame%52 < 2 {
-			l, r = "─", "─"
-		}
-		look = []int{0, -1, 0, 1, 0, 0}[frame/9%6]
-	case moodThink:
-		look = []int{-1, 0, 1, 0}[frame/7%4]
-	case moodOops:
-		l, r, tone = ">", "<", toneBad
-	case moodHappy:
-		l, r, tone = "^", "^", toneGood
-	case moodSad:
-		l, r, tone = "─", "─", toneBad
-	case moodStop:
-		l, r = "─", "─"
-	}
-	c.put(3+look, 1, l, inkFace)
-	c.put(6+look, 1, r, inkFace)
-	g := visorN(tone, do, frame, 4)
-	if mood == moodStop || mood == moodSad {
-		g = "────"
-	}
-	c.put(3, 2, g, inkFace)
 	body := accentStyle
 	switch mood {
 	case moodOops:
@@ -428,113 +432,64 @@ func mascot(mood int, do doing, frame int) []string {
 	return c.lines(body)
 }
 
-// ---------- in plain ASCII ----------
+// ---------- the small one ----------
 
-// mid centres s in a field w wide.
-func mid(s string, w int) string {
-	gap := w - len([]rune(s))
-	if gap <= 0 {
-		return s
-	}
-	return strings.Repeat(" ", gap/2) + s + strings.Repeat(" ", gap-gap/2)
-}
+// mascotWidth and mascotHeight are the size of the small mascot.
+const (
+	mascotWidth  = 10
+	mascotHeight = 4
+)
 
-// asciiAvatar is the big mascot for a terminal without block characters.
-func asciiAvatar(mood int, do doing, frame int) []string {
-	spark, left, right := strings.ToUpper(do.label()), " o ", " o "
-	arc, footL, footR := "=========", "'=====:", ":====='"
-	look := func(n int) string { return []string{" o ", "o  ", " o ", "  o"}[n%4] }
-	glint := func(at int, with string) string {
-		at %= len(arc) + 3
-		if at >= len(arc) {
-			return arc
-		}
-		return arc[:at] + with + arc[at+1:]
+// mascot draws the Ω small, for a terminal without room for the big one:
+// a compact silhouette with a short meter.
+func mascot(mood int, do doing, frame int) []string {
+	c := newCanvas(mascotWidth, mascotHeight)
+	if asciiMode() {
+		c.put(0, 0, "  ......  ", inkEdge)
+		c.put(0, 0, "   ####   ", inkBody)
+		c.put(0, 1, "  ##  ##  ", inkBody)
+		c.put(0, 2, "  #    #  ", inkBody)
+		c.put(0, 3, " ##    ## ", inkBody)
+	} else {
+		c.put(0, 0, "  ░░░░░░  ", inkEdge)
+		c.put(0, 0, "   ███▄   ", inkBody)
+		c.put(0, 1, "  ██  ██  ", inkBody)
+		c.put(0, 2, "  █    █  ", inkBody)
+		c.put(0, 3, " ██    ██ ", inkBody)
 	}
 	tone := toneInfo
 	switch mood {
-	case moodIdle:
-		spark = strings.ToUpper(doIdle.label())
-		if frame%40 < 2 {
-			left, right = " - ", " - "
-		}
-	case moodWork:
-		arc = glint(frame/2, "*")
-		left = look(frame / 10)
-		right = left
-	case moodThink:
-		spark = strings.ToUpper(doThink.label())
-		arc = glint(frame/5, "~")
-		left = []string{"o  ", " o ", "  o", " o "}[frame/6%4]
-		right = left
-	case moodOops:
-		spark, left, right, tone = "!", " > ", " < ", toneBad
-	case moodHappy:
-		spark = strings.ToUpper(doDone.label())
-		left, right, tone = " ^ ", " ^ ", toneGood
-	case moodSad:
-		spark, left, right, tone = "", " - ", " - ", toneBad
-	case moodStop:
-		spark, left, right = strings.ToUpper(i18n.T("full.stopping")), " - ", " - "
-	}
-	mouth := " " + visorN(tone, do, frame, 5) + " "
-	if mood == moodStop || mood == moodSad {
-		mouth = " ----- "
-	}
-	rows := []string{
-		mid(spark, 23),
-		mid(".-"+arc+"-.", 23),
-		"   .'" + strings.Repeat(" ", 13) + "'.   ",
-		"  /" + strings.Repeat(" ", 17) + `\  `,
-		" |" + mid("("+left+")   ("+right+")", 19) + "| ",
-		" |" + strings.Repeat(" ", 19) + "| ",
-		`  \` + mid(mouth, 17) + "/  ",
-		"   '." + strings.Repeat(" ", 13) + ".'   ",
-		mid("'.         .'", 23),
-		" " + footL + strings.Repeat(" ", 7) + footR + " ",
-	}
-	ink := asciiMoodStyle(mood)
-	for i := range rows {
-		rows[i] = ink.Render(mid(rows[i], avatarWidth))
-	}
-	return rows
-}
-
-func asciiMoodStyle(mood int) lipgloss.Style {
-	switch mood {
 	case moodOops, moodSad:
-		return errStyle
+		tone = toneBad
 	case moodHappy:
-		return okStyle
-	case moodStop:
-		return mutedStyle
+		tone = toneGood
 	}
-	return accentStyle
-}
-
-// asciiMascot is the small mascot for a terminal without block characters.
-func asciiMascot(mood int, do doing, frame int) []string {
-	eyes := " o o "
-	switch mood {
-	case moodIdle, moodWork:
-		if frame%40 < 2 {
-			eyes = " - - "
+	g := visorN(tone, do, frame, 4)
+	if mood == moodStop || mood == moodSad {
+		if asciiMode() {
+			g = "----"
+		} else {
+			g = "────"
 		}
-	case moodThink:
-		eyes = []string{" o o ", "o o  ", " o o ", "  o o"}[frame/6%4]
+	}
+	c.put(3, 2, g, inkFace)
+	body := accentStyle
+	switch mood {
 	case moodOops:
-		eyes = " > < "
+		body = errStyle
+	case moodSad:
+		body = mutedStyle
+	case moodStop:
+		body = dimStyle
 	case moodHappy:
-		eyes = " ^ ^ "
-	case moodSad, moodStop:
-		eyes = " - - "
+		body = okStyle
+	case moodIdle:
+		body = dimStyle
+		if frame/20%2 == 1 {
+			body = accentStyle
+		}
 	}
-	rows := []string{" .---.  ", "(" + eyes + ") ", "/| O |\\ ", " '---'  "}
-	ink := asciiMoodStyle(mood)
-	for i := range rows {
-		rows[i] = ink.Render(mid(rows[i], mascotWidth))
-	}
-	return rows
+	return c.lines(body)
 }
 
 func (m *pilotModel) mood() int {

@@ -438,16 +438,19 @@ anything into it (here a stage has just failed a step, and the mascot winces):
  Ω omega  unattended run  dev · claude-haiku-5-5 · demo, nothing real runs        45s · $0.0156
  ━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━━━━━━━━━━━━━━━━━━━━━ ──────────────────────────  1/3 · about 40s left
 
-                       !
-          ▄▄██████▄▄     !
-       ▄█▀▀        ▀▀█▄       ╭─ Stage 2 of 3 · Update ─────────────────────── omega update · 21s ─╮
-      ██              ██    ╶─┤ Disk is at 91% and 6 Homebrew packages are outdated. Updating      │
-     ██   ▀▄      ▄▀   ██     │ first, then the npm globals and pipx.                              │
-     ██   ▄▀      ▀▄   ██     ╰────────────────────────────────────────────────────────────────────╯
-      ██      ╭╮      ██
-       ▀█▄          ▄█▀       ✶ Step(npm)  2s
-    ▄▄▄▄▄██        ██▄▄▄▄▄      └ added 3 packages in 2s
-    ▀▀▀▀▀▀▀        ▀▀▀▀▀▀▀
+╭                                  ╮
+        · UPDATING ·             !
+         ░████████████░
+       ░███          ███░             ╭─ Stage 2 of 3 · Update ─────────────── omega update · 21s ─╮
+    ░██                  ██░        ╶─┤ Disk is at 91% and 6 Homebrew packages are outdated.       │
+   ░██                    ██░         │ Updating first, then the npm globals and pipx.             │
+  ░██    ╺▮▮▮▮▯▯▯▯▯▯▯▯╸    ██░        ╰────────────────────────────────────────────────────────────╯
+  ░██                      ██░
+   ░██                    ██░         ✶ Step(npm)  2s
+    ░███                ███░           └ added 3 packages in 2s
+ ░████████            ████████░
+ ░████████            ████████░
+╰                                  ╯
 
  ROUTE ────────────────────── 1/3   DONE SO FAR ───────────── actions: 1 done · 1 failed · 1 denied
   ✓ Check omega                4s   ─ Check omega ─────────────────────────────────────────────────
@@ -470,14 +473,14 @@ anything into it (here a stage has just failed a step, and the mascot winces):
   went well, red when it failed, with a pulse running along the one that is
   running; beside it, how many have ended and about how long the rest will
   take, from how long the ones that ran took;
-- the mascot is the letter Ω itself, with a face, and it never sits still:
-  while a stage works a glint runs along its arc, its feet tap, its eyes look
-  around and blink and sparkles twinkle around it; it looks up with thought
-  bubbles while the model thinks, winces and flashes red at a failure, jumps
-  among confetti when a stage ends well, and at the end of the run is pleased
-  or sorry, depending on how it went. A terminal under 26 lines or 80 columns
-  gets a small version of it, and `OMEGA_ASCII=1` or `TERM=dumb` one drawn in
-  plain characters; `OMEGA_REDUCED_MOTION=1` (or `NO_COLOR`) keeps it still;
+- the mark is the letter Ω itself, drawn as a precision instrument: a dense
+  core with a soft halo, hairline corner chrome, a meter in the hollow, and a
+  glint that runs the arc while a stage works (a soft scan while the model
+  thinks). It turns red and flashes `!` at a failure, green with a check when
+  a stage ends well, and at the end of the run stays green or muted depending
+  on how it went. A terminal under 26 lines or 80 columns gets a small version
+  of it, and `OMEGA_ASCII=1` or `TERM=dumb` one drawn in plain characters;
+  `OMEGA_REDUCED_MOTION=1` (or `NO_COLOR`) keeps it still;
 - its speech bubble says what the run is doing, in the model's own words, with
   the stage it is on, its command and how long it has taken; under it, the
   command that is running and the last line it printed;

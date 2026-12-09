@@ -14,7 +14,9 @@ cd "$ROOT"
 go build -trimpath -ldflags "-s -w -X main.version=v${VERSION}" -o "$BRIDGE_TMP" ./cmd/omega-gui-bridge
 
 cd "$ROOT/macos"
-swift build -c release --product OmegaApp
+# -parse-as-library keeps @main valid (main.swift / top-level rules on newer Swift).
+swift build -c release --product OmegaApp \
+  -Xswiftc "-parse-as-library"
 BIN="$(swift build -c release --show-bin-path)/OmegaApp"
 
 rm -rf "$OUT"
