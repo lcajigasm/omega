@@ -9,7 +9,7 @@ cask "omega-app" do
 
   url "https://github.com/lcajigasm/omega/releases/download/v#{version}/omega-macos-universal.dmg"
   name "omega"
-  desc "AI-driven maintenance (native macOS app): updates like topgrade, cleans like Mole"
+  desc "AI-driven maintenance: updates like topgrade, cleans like Mole, in a window"
   homepage "https://github.com/lcajigasm/omega"
 
   livecheck do
