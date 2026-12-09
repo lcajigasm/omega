@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Build the SwiftUI macOS app + omega-gui-bridge as bin/Omega.app (native).
+# Local/dev only: ad-hoc signed, distinct bundle id so Spotlight/Dock never
+# confuse it with the notarized Homebrew cask at /Applications/Omega.app.
 # Optional second argument: output .app path (default bin/Omega.app).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -21,5 +23,11 @@ cp "$BIN" "$OUT/Contents/MacOS/OmegaApp"
 cp "$BRIDGE_TMP" "$OUT/Contents/MacOS/omega-gui-bridge"
 cp "$ROOT/macos/Resources/omega.icns" "$OUT/Contents/Resources/omega.icns"
 sed "s/@VERSION@/${VERSION}/g" "$ROOT/macos/Resources/Info.plist" > "$OUT/Contents/Info.plist"
+# Distinct from the release/cask bundle so an ad-hoc local build cannot steal
+# Launch Services / Spotlight away from /Applications/Omega.app (Gatekeeper
+# would then show the "cannot verify omega" dialog for the unsigned copy).
+/usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier io.github.lcajigasm.omega.dev' "$OUT/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName omega-dev' "$OUT/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Set :CFBundleName Omega-dev' "$OUT/Contents/Info.plist"
 codesign --force --sign - "$OUT"
 echo "$OUT"

@@ -177,21 +177,26 @@ The command stays its own formula; the two share configuration and keys.
 
 ```bash
 make gui                           # Wails webview binary (Linux/Windows; optional on macOS)
-make gui-app                       # macOS: native SwiftUI ./bin/Omega.app (ad-hoc signed)
+make gui-app                       # macOS: native SwiftUI ./bin/Omega.app (ad-hoc, omega.dev)
 make gui-dmg                       # macOS: native app in ./bin/omega-macos-universal.dmg
 make gui-bridge                    # headless JSON bridge embedded in Omega.app
 make gui-wails-app                 # macOS only: deprecated Wails bundle as ./bin/OmegaWails.app
 ./bin/omega-gui --demo             # Wails scripted session (captures / Linux/Windows)
-open bin/Omega.app --args --demo   # native macOS app
+open bin/Omega.app --args --demo   # native macOS app (bundle id …omega.dev)
 node scripts/capture_gui.mjs       # re-record the Wails captures (docs/assets/gui-*.png)
 ```
 
 On macOS, **Omega.app is native SwiftUI** (`macos/`). It talks to
-`omega-gui-bridge` over newline-delimited JSON (`internal/guirpc`). The Wails
-webview app is deprecated on Darwin (still built for Linux/Windows releases
-and as `make gui-wails-app` for comparison). Both frontends call the same
-backend in `internal/guiapp`. Building `gui-app` needs the Swift toolchain
-(full Xcode preferred; Command Line Tools work for the current sources).
+`omega-gui-bridge` over newline-delimited JSON (`internal/guirpc`). Local
+`make gui-app` uses bundle id `io.github.lcajigasm.omega.dev` and display
+name `omega-dev` so Spotlight/Dock do not confuse it with the notarized
+Homebrew cask (`io.github.lcajigasm.omega` in `/Applications`). Opening the
+ad-hoc local copy under the production id is what triggers Gatekeeper's
+"Apple cannot verify omega" dialog. The Wails webview app is deprecated on
+Darwin (still built for Linux/Windows releases and as `make gui-wails-app`
+for comparison). Both frontends call the same backend in `internal/guiapp`.
+Building `gui-app` needs the Swift toolchain (full Xcode preferred; Command
+Line Tools work for the current sources).
 
 On Linux it needs `libgtk-4-dev` and `libwebkitgtk-6.0-dev` to build and GTK 4
 with WebKitGTK 6.0 to run. The agent's events reach the window through
