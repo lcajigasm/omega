@@ -98,8 +98,8 @@ app="$work/stage/Omega.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$work/OmegaApp" "$app/Contents/MacOS/OmegaApp"
 cp "$work/omega-gui-bridge" "$app/Contents/MacOS/omega-gui-bridge"
-sed "s/@VERSION@/${ver}/g" macos/Resources/Info.plist > "$app/Contents/Info.plist"
-cp macos/Resources/omega.icns "$app/Contents/Resources/omega.icns"
+sed "s/@VERSION@/${ver}/g" "$ROOT/macos/Resources/Info.plist" > "$app/Contents/Info.plist"
+cp "$ROOT/macos/Resources/omega.icns" "$app/Contents/Resources/omega.icns"
 
 if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
   # Nested first: Go bridge needs entitlements under hardened runtime.
