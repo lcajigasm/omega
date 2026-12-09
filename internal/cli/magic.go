@@ -164,7 +164,7 @@ func runMagicPreflight(w io.Writer, f runFlags) (bool, error) {
 				return note, fresh, err
 			},
 			FixAll: func() (string, []ui.PreflightItem, string, error) {
-				return fixAllMagicPreflight(f, checks, askedAuto, grantedAuto, refresh)
+				return fixAllMagicPreflight(f, func() []macos.AccessCheck { return checks }, askedAuto, grantedAuto, refresh)
 			},
 			Open: func(it ui.PreflightItem) (string, error) {
 				return openMagicPreflightItem(it, checks, f)
@@ -380,11 +380,15 @@ func openAccessPaneAndReveal(c macos.AccessCheck) (string, error) {
 	if err := macAccessOpen(c.Service); err != nil {
 		return "", err
 	}
+	note := i18n.T("access.setup_plus", c.Name(), c.Holder.Name)
 	if c.Holder.Path != "" {
 		_ = macAccessReveal(c.Holder.Path)
-		return i18n.T("access.setup_drag", c.Name(), c.Holder.Name), nil
+		note = i18n.T("access.setup_drag", c.Name(), c.Holder.Name)
 	}
-	return i18n.T("access.setup_plus", c.Name(), c.Holder.Name), nil
+	if c.Holder.Current && c.Service == "SystemPolicyAllFiles" && c.State != macos.AccessGranted {
+		note += " " + i18n.T("access.reopen", c.Holder.Name)
+	}
+	return note, nil
 }
 
 // fixMagicPreflightItem performs the macOS grant action for one item inside
@@ -422,20 +426,20 @@ func fixMagicPreflightItem(it ui.PreflightItem, checks []macos.AccessCheck, aske
 // the provider key prompt if that is what remains).
 func fixAllMagicPreflight(
 	f runFlags,
-	checks []macos.AccessCheck,
+	getChecks func() []macos.AccessCheck,
 	askedAuto, grantedAuto map[string]bool,
 	refresh func() []ui.PreflightItem,
 ) (string, []ui.PreflightItem, string, error) {
 	var notes []string
 	// Step 1: trigger any automatic macOS dialog (Automation for current holder).
-	for _, c := range checks {
+	for _, c := range getChecks() {
 		if !c.Required || !c.Holder.Current || c.State == macos.AccessGranted || c.Service != "AppleEvents" {
 			continue
 		}
 		if grantedAuto != nil && grantedAuto[c.ID()] {
 			continue
 		}
-		note, err := fixMagicPreflightItem(ui.PreflightItem{ID: c.ID()}, checks, askedAuto, grantedAuto)
+		note, err := fixMagicPreflightItem(ui.PreflightItem{ID: c.ID()}, getChecks(), askedAuto, grantedAuto)
 		if err != nil {
 			return "", refresh(), c.ID(), err
 		}
@@ -444,6 +448,7 @@ func fixAllMagicPreflight(
 		}
 	}
 	fresh := refresh()
+	currentChecks := getChecks()
 	// Step 2: open System Settings + Finder for the first remaining unready required item.
 	for _, it := range fresh {
 		if !it.Required || it.State == ui.PreflightOK {
@@ -455,7 +460,7 @@ func fixAllMagicPreflight(
 			}
 			return strings.Join(notes, " "), fresh, it.ID, nil
 		}
-		if c, ok := findAccessCheck(it.ID, checks); ok && c.Service != "AppleEvents" {
+		if c, ok := findAccessCheck(it.ID, currentChecks); ok && c.Service != "AppleEvents" {
 			note, err := openAccessPaneAndReveal(c)
 			if err != nil {
 				return "", fresh, it.ID, err

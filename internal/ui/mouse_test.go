@@ -40,7 +40,7 @@ func TestClickSelectsChoiceAndKeyLineOpensIt(t *testing.T) {
 		t.Fatalf("cursor = %v, want the Sonnet row", m.picker)
 	}
 	selected := stripANSI(m.View())
-	if !strings.Contains(selected, "❯") || strings.Index(selected, "❯") > strings.Index(selected, "Sonnet") {
+	if !strings.Contains(selected, "▌") || strings.Index(selected, "▌") > strings.Index(selected, "Sonnet") {
 		t.Fatalf("Sonnet is not the selected row:\n%s", selected)
 	}
 

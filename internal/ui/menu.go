@@ -348,9 +348,9 @@ func (m *menuModel) View() string {
 	if m.info.LastRun != "" {
 		right = rightInfo(i18n.T("menu.last_run") + " " + m.info.LastRun)
 	}
-	headLines := []string{topBar(title, info, right, full), statsLine(full)}
+	headLines := []string{topBar(title, info, right, full), statsLine(full), chromeRule(full)}
 	for _, n := range m.info.Notes {
-		headLines = append(headLines, " "+warnStyle.Render(gl.Error+" ")+mutedStyle.Render(truncate(n, full-5)))
+		headLines = append(headLines, " "+warnChipStyle.Render(" "+gl.Error+" ")+" "+mutedStyle.Render(truncate(n, full-7)))
 	}
 	head := strings.Join(headLines, "\n")
 
@@ -431,8 +431,8 @@ func (m *menuModel) View() string {
 		}
 		if n == *cursor {
 			cursorLine = len(lines)
-			rowLine := titleStyle.Render(gl.Pointer+" "+label) + detail
-			lines = append(lines, activeRowStyle.Render(fit(rowLine, w)))
+			rowLine := titleStyle.Render(label) + detail
+			lines = append(lines, focusRow(true, titleStyle, rowLine, w))
 		} else {
 			lines = append(lines, "  "+cmdStyle.Render(label)+mutedStyle.Render(detail))
 		}
@@ -480,7 +480,7 @@ func (m *menuModel) View() string {
 
 	// Keep the highlighted row on screen when the list is taller than the
 	// terminal, and say what is out of sight.
-	room := max(3, m.height-lipgloss.Height(head)-1-lipgloss.Height(keyLine))
+	room := max(3, m.height-lipgloss.Height(head)-lipgloss.Height(keyLine))
 	if m.height <= 0 {
 		room = len(lines)
 	}
@@ -512,7 +512,7 @@ func (m *menuModel) View() string {
 		}
 		lines = joined
 	}
-	return head + "\n\n" + strings.Join(lines, "\n") + "\n" + keyLine
+	return head + "\n" + strings.Join(lines, "\n") + "\n" + keyLine
 }
 
 // RunMenu shows the home screen and returns the command line of the row

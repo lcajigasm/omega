@@ -38,26 +38,26 @@ func statsTick() tea.Cmd {
 	return tea.Tick(sysstats.Interval, func(time.Time) tea.Msg { return statsTickMsg{} })
 }
 
-// topBar is a screen's first line: the brand, what the screen is, what it
+// topBar is a screen's first line: the brand pill, what the screen is, what it
 // runs with, and on the right what it has taken so far. The details go
 // first when there is no room, then the title is cut.
 func topBar(title string, info []string, right string, w int) string {
 	if right != "" {
 		right += " "
 	}
-	left := " " + titleStyle.Render(gl.Brand)
+	left := " " + brandBadge.Render(" "+gl.Brand+" ")
 	if title != "" {
 		left += "  " + cmdStyle.Render(title)
 	}
 	for len(info) > 0 {
-		more := faintStyle.Render("  " + strings.Join(info, " "+gl.Sep+" "))
+		more := mutedStyle.Render("  " + strings.Join(info, " "+gl.Sep+" "))
 		if lipgloss.Width(left)+lipgloss.Width(more)+lipgloss.Width(right)+2 <= w {
 			left += more
 			break
 		}
 		info = info[1:]
 	}
-	return spread(left, right, w)
+	return barStyle.Render(fit(spread(left, right, w), w))
 }
 
 // rightInfo joins what goes on the right of the top bar.
@@ -90,15 +90,40 @@ func chromeRule(w int) string { return faintStyle.Render(strings.Repeat(gl.Rule,
 func statsLine(w int) string {
 	s := statsNow()
 	room := w - 2
+	sep := "  " + faintStyle.Render(gl.VBar) + "  "
 	var last string
 	for _, l := range statsLevels {
-		line := " " + strings.Join(statsParts(s, l), "   ")
+		line := " " + strings.Join(statsParts(s, l), sep)
 		last = line
 		if lipgloss.Width(line) <= room+1 {
 			return line
 		}
 	}
 	return truncateANSI(last, w)
+}
+
+// focusRow renders a list row with a unified tactile left accent bar and
+// full-width highlight when focused, or a clean 2-column indent when unfocused.
+func focusRow(focused bool, accentBar lipgloss.Style, content string, w int) string {
+	if focused {
+		return activeRowStyle.Render(fit(accentBar.Render(gl.Bar)+" "+content, w))
+	}
+	return fit("  "+content, w)
+}
+
+// riskChip renders a compact semantic chip for a risk level string.
+func riskChip(risk string) string {
+	switch risk {
+	case "read-only", "safe":
+		return okChipStyle.Render(" " + i18n.T("risk.safe") + " ")
+	case "normal":
+		return infoChipStyle.Render(" " + i18n.T("risk.normal") + " ")
+	case "dangerous":
+		return warnChipStyle.Render(" " + i18n.T("risk.dangerous") + " ")
+	case "always":
+		return errChipStyle.Render(" " + gl.Warn + " " + i18n.T("risk.dangerous") + " ")
+	}
+	return ""
 }
 
 // statsLevel is how much the stats line shows.

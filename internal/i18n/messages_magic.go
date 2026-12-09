@@ -141,6 +141,7 @@ var magicMessages = map[string][]string{
 	"preflight.ready_all":    {"All %d required ready", "Los %d necesarios listos", "Les %d requis prêts", "Alle %d nötigen bereit", "Os %d necessários prontos"},
 	"preflight.ready_some":   {"%d/%d required ready", "%d/%d necesarios listos", "%d/%d requis prêts", "%d/%d nötige bereit", "%d/%d necessários prontos"},
 	"preflight.missing_tag":  {"%d missing", "%d faltan", "%d manquantes", "%d fehlen", "%d em falta"},
+	"preflight.unknown_tag":  {"%d unverified", "%d sin verificar", "%d non vérifiées", "%d ungeprüft", "%d por verificar"},
 	"preflight.stale_tag":    {"%d reopen", "%d reabrir", "%d à rouvrir", "%d neu öffnen", "%d reabrir"},
 	"preflight.k_fix":        {"grant", "conceder", "accorder", "freigeben", "conceder"},
 	"preflight.k_configure":  {"set key", "poner clave", "saisir clé", "Key setzen", "definir chave"},

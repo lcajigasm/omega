@@ -101,8 +101,9 @@ func (m *model) confirmLayout() (body string, keyLine int, buttons []confirmButt
 	case safety.Blocked:
 		title = errStyle.Render(gl.Cross + " " + i18n.T("uix.blocked"))
 	}
-	write(title + "  " + mutedStyle.Render(i18n.T("ui.risk", riskLabel(e.Risk))))
-	write("")
+	inner := max(20, w-2)
+	write(spread(title, mutedStyle.Render(i18n.T("ui.risk", riskLabel(e.Risk))), inner))
+	write(faintStyle.Render(strings.Repeat(gl.Rule, inner)))
 	name, arg := toolLabel(e.Tool, e.Command)
 	write(cmdStyle.Render(name) + mutedStyle.Render("(") + truncate(arg, max(10, w-len(name)-12)) + mutedStyle.Render(")"))
 	if strings.HasPrefix(e.Tool, "run_step:") {
@@ -129,7 +130,7 @@ func (m *model) confirmLayout() (body string, keyLine int, buttons []confirmButt
 		write("")
 		write(warnStyle.Render(gl.Warn+" ") + mutedStyle.Render(i18n.T("ui.always_note")))
 	}
-	write("")
+	write(faintStyle.Render(strings.Repeat(gl.Rule, inner)))
 	hs, ds := m.confirmChoices()
 	// Columns, not bytes: "sí" and "à" take two bytes and one column. Each
 	// button runs up to the next one, so its label is part of it.
@@ -171,11 +172,11 @@ func (m *model) statusBar() string {
 	var left string
 	switch m.mode {
 	case agent.ModeReadOnly:
-		left = okStyle.Render(gl.Mode + " " + i18n.T("ui.mode_readonly"))
+		left = okChipStyle.Render(" " + gl.Mode + " " + i18n.T("ui.mode_readonly") + " ")
 	case agent.ModeAuto:
-		left = warnStyle.Render(gl.Mode + " " + i18n.T("ui.mode_auto"))
+		left = warnChipStyle.Render(" " + gl.Mode + " " + i18n.T("ui.mode_auto") + " ")
 	default:
-		left = mutedStyle.Render(gl.Mode + " " + i18n.T("ui.mode_ask"))
+		left = pillStyle.Render(gl.Mode + " " + i18n.T("ui.mode_ask"))
 	}
 	modeKey := ""
 	if m.state != stDone && (m.g == nil || m.ag != nil) {

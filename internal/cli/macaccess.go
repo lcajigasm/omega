@@ -101,7 +101,7 @@ func runAccessTUI(checks []macos.AccessCheck) error {
 			return note, refresh(), err
 		},
 		FixAll: func() (string, []ui.PreflightItem, string, error) {
-			return fixAllMagicPreflight(runFlags{}, checks, askedAuto, grantedAuto, refresh)
+			return fixAllMagicPreflight(runFlags{}, func() []macos.AccessCheck { return checks }, askedAuto, grantedAuto, refresh)
 		},
 		Open: func(it ui.PreflightItem) (string, error) {
 			return openMagicPreflightItem(it, checks, runFlags{})

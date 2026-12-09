@@ -238,3 +238,36 @@ func TestHostAppFallbacks(t *testing.T) {
 		t.Fatalf("ancestor fallback: got (%q, %q)", b, n)
 	}
 }
+
+func TestCheckAccessENOENTFallsBackToProtectedDirs(t *testing.T) {
+	f := &fakeSelf{
+		userErr: errors.New("unable to open database file"),
+		readErr: &fs.PathError{Op: "open", Path: "/user/TCC.db", Err: syscall.ENOENT},
+	}
+	f.install(t)
+	oldReadDir := canReadDir
+	t.Cleanup(func() { canReadDir = oldReadDir })
+
+	// macOS 26/27 without FDA: user TCC.db returns ENOENT, ~/Library/Safari returns EPERM.
+	canReadDir = func(p string) error {
+		return &fs.PathError{Op: "open", Path: p, Err: syscall.EPERM}
+	}
+	by := byID(CheckAccess())
+	if fda := by["SystemPolicyAllFiles@com.apple.Terminal"]; fda.State != AccessMissing {
+		t.Fatalf("ENOENT on user TCC.db + EPERM on Safari must report missing, got %+v", fda)
+	}
+	// System TCC.db was readable in fakeSelf, so App Management must be Missing (not Unknown).
+	if am := by["SystemPolicyAppBundles@com.apple.Terminal"]; am.State != AccessMissing {
+		t.Fatalf("App Management must be readable when system TCC.db is readable, got %+v", am)
+	}
+
+	// With FDA granted but user TCC.db not yet created: Safari read succeeds.
+	canReadDir = func(string) error { return nil }
+	by = byID(CheckAccess())
+	if fda := by["SystemPolicyAllFiles@com.apple.Terminal"]; fda.State != AccessGranted {
+		t.Fatalf("ENOENT on user TCC.db + readable Safari must report granted, got %+v", fda)
+	}
+	if ae := by["AppleEvents:com.apple.systemevents@com.apple.Terminal"]; ae.State != AccessMissing {
+		t.Fatalf("Automation with FDA granted and no user TCC.db must be missing, got %+v", ae)
+	}
+}

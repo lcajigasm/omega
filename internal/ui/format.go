@@ -227,12 +227,13 @@ func renderHelpOverlay(title string, sections []helpSection, w, h int) string {
 		inner = cw
 	}
 	var lines []string
-	lines = append(lines, titleStyle.Render(title))
+	lines = append(lines, brandBadge.Render(" "+gl.Brand+" ")+"  "+titleStyle.Render(title))
+	lines = append(lines, faintStyle.Render(strings.Repeat(gl.Rule, max(10, inner))))
 	for _, sec := range sections {
 		if len(sec.items) == 0 {
 			continue
 		}
-		lines = append(lines, "", faintStyle.Render(strings.ToUpper(sec.title)))
+		lines = append(lines, "", titleStyle.Render(strings.ToUpper(sec.title)))
 		keyW := 0
 		for _, it := range sec.items {
 			keyW = max(keyW, lipgloss.Width(keyLabel(it.key)))
@@ -244,7 +245,7 @@ func renderHelpOverlay(title string, sections []helpSection, w, h int) string {
 			lines = append(lines, "  "+hintKeyStyle.Render(k)+"  "+mutedStyle.Render(d))
 		}
 	}
-	lines = append(lines, "", cardHints(inner, hk("?/esc", "uix.close_help").must()))
+	lines = append(lines, "", faintStyle.Render(strings.Repeat(gl.Rule, max(10, inner))), cardHints(inner, hk("?/esc", "uix.close_help").must()))
 	maxBody := max(6, h-6)
 	if len(lines) > maxBody {
 		lines = append(lines[:maxBody-1], lines[len(lines)-1])

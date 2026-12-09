@@ -52,7 +52,7 @@ func macCmd() *cobra.Command {
 		section("menubar", "cmd.mac_menubar", macMenuBar, "menubar"),
 		section("dock", "cmd.mac_dock", macDock, "dock"),
 		section("shortcuts", "cmd.mac_shortcuts", macShortcuts, "shortcuts"),
-		section("permissions", "cmd.mac_permissions", macPermissions, "permissions"),
+		macPermissionsCmd(),
 		section("apps", "cmd.mac_apps", macApps, "apps"),
 		macAccessCmd(),
 		macPolicyCmd(), macUndoCmd(), macOpCmd(),
@@ -319,8 +319,34 @@ func permWhy(x macos.Permission) string {
 		return i18n.T("mac.not_installed")
 	case macos.WhyOlder:
 		return i18n.T("mac.perm_older")
+	case macos.WhyDeniedDup:
+		return i18n.T("mac.perm_denied_dup")
 	}
 	return i18n.T("mac.perm_gone")
+}
+
+func macPermissionsCmd() *cobra.Command {
+	var prune, dryRun bool
+	c := &cobra.Command{
+		Use:   "permissions",
+		Short: i18n.T("cmd.mac_permissions"),
+		Long:  i18n.TOr("cmd.mac_permissions_more", ""),
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ui.NewReport(os.Stdout).Title(macPath(cmd), i18n.T("cmd.mac_permissions"))
+			if prune {
+				return runPermPrune(dryRun)
+			}
+			inv, err := loadInventory("permissions")
+			if err != nil {
+				return err
+			}
+			return macPermissions(inv, term.IsTerminal(int(os.Stdin.Fd())))
+		},
+	}
+	c.Flags().BoolVar(&prune, "prune", false, "remove dead and denied duplicate binary entries in one pass")
+	c.Flags().BoolVar(&dryRun, "dry-run", false, "with --prune, report what would be removed without changing TCC.db")
+	return c
 }
 
 func appWhy(inv *macos.Inventory, a macos.AppInfo) string {
@@ -364,24 +390,41 @@ func macPermissions(inv *macos.Inventory, tty bool) error {
 	if len(picked) == 0 {
 		return nil
 	}
-	var auto []macos.Change
+	var autoPerms []macos.Permission
 	manualByService := map[string][]macos.Permission{}
 	var manualOrder []string
+	addManual := func(x macos.Permission) {
+		s := macos.ShortService(x.Service)
+		if len(manualByService[s]) == 0 {
+			manualOrder = append(manualOrder, s)
+		}
+		manualByService[s] = append(manualByService[s], x)
+	}
 	for _, c := range picked {
-		if x, ok := byID[c.ID]; ok && x.ManualOnly() {
-			s := macos.ShortService(x.Service)
-			if len(manualByService[s]) == 0 {
-				manualOrder = append(manualOrder, s)
-			}
-			manualByService[s] = append(manualByService[s], x)
+		x, ok := byID[c.ID]
+		if !ok {
 			continue
 		}
-		auto = append(auto, c)
+		if x.ManualOnly() {
+			addManual(x)
+			continue
+		}
+		autoPerms = append(autoPerms, x)
 	}
 	var firstErr error
-	if len(auto) > 0 {
-		if err := applyChanges(auto); err != nil {
-			firstErr = err
+	if len(autoPerms) > 0 {
+		res := macos.PrunePermissions(autoPerms, false)
+		if len(res.Removed) > 0 {
+			macNotice(r, ui.MarkOK, i18n.T("mac.perm_prune_removed", len(res.Removed), res.Backup))
+		}
+		for _, m := range res.Manual {
+			addManual(m)
+		}
+		// Any entries that macOS refused to delete directly from TCC.db are
+		// grouped by service so the user can clean them via tccutil reset or
+		// System Settings in one step instead of N repeated errors.
+		for _, f := range res.Failed {
+			addManual(f)
 		}
 	}
 	for _, s := range manualOrder {

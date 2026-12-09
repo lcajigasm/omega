@@ -1,15 +1,15 @@
- Ω omega  custom  choose your routine                                   2 steps
- CPU ━───  23%   RAM ━━━─  62%   DISK ━━━─  80%   NET ↓1.5 MB/s ↑40 KB/s
+  Ω omega   custom  choose your routine                                 2 steps
+ CPU ━───  23%  │  RAM ━━━─  62%  │  DISK ━━━─  80%  │  NET ↓1.5 MB/s ↑40 KB/s
 ────────────────────────────────────────────────────────────────────────────────
  YOUR ROUTINE  runs in this order  · only below 30 GB free
- ❯  1   brew          Homebrew          changes     stop  1m05s · 2.1 GB
-    2   disk          Disk space        reads only
+▌  1   brew          Homebrew          changes     stop  1m05s · 2.1 GB
+   2   disk          Disk space        reads only
 
  ADD  installed steps not in the routine
    UPDATES
-    ◻   npm           npm               changes
+   ◻   npm           npm               changes
    CLEANUP
-    ◻   brew-cleanup  Homebrew cleanup  asks first
+   ◻   brew-cleanup  Homebrew cleanup  asks first
 
 
 

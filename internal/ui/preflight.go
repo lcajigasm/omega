@@ -141,7 +141,7 @@ func (m *preflightModel) Init() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-func (m *preflightModel) counts() (reqTotal, reqOK, missing, stale int) {
+func (m *preflightModel) counts() (reqTotal, reqOK, missing, stale, unknown int) {
 	for _, it := range m.items {
 		if !it.Required {
 			continue
@@ -154,13 +154,15 @@ func (m *preflightModel) counts() (reqTotal, reqOK, missing, stale int) {
 			missing++
 		case PreflightStale:
 			stale++
+		case PreflightUnknown:
+			unknown++
 		}
 	}
 	return
 }
 
 func (m *preflightModel) allReady() bool {
-	reqTotal, reqOK, _, _ := m.counts()
+	reqTotal, reqOK, _, _, _ := m.counts()
 	return reqTotal == reqOK
 }
 
@@ -484,21 +486,21 @@ func preflightStateText(it PreflightItem) string {
 	if it.StateStr != "" {
 		switch it.State {
 		case PreflightOK:
-			return okStyle.Render(it.StateStr)
+			return okChipStyle.Render(" " + it.StateStr + " ")
 		case PreflightMissing:
-			return errStyle.Render(it.StateStr)
+			return errChipStyle.Render(" " + it.StateStr + " ")
 		case PreflightStale:
-			return warnStyle.Render(it.StateStr)
+			return warnChipStyle.Render(" " + it.StateStr + " ")
 		}
-		return mutedStyle.Render(it.StateStr)
+		return pillStyle.Render(it.StateStr)
 	}
 	switch it.State {
 	case PreflightOK:
-		return okStyle.Render(i18n.T("access.state.granted"))
+		return okChipStyle.Render(" " + i18n.T("access.state.granted") + " ")
 	case PreflightMissing:
-		return errStyle.Render(i18n.T("access.state.missing"))
+		return errChipStyle.Render(" " + i18n.T("access.state.missing") + " ")
 	case PreflightStale:
-		return warnStyle.Render(i18n.T("preflight.stale_tag", 1))
+		return warnChipStyle.Render(" " + i18n.T("preflight.stale_tag", 1) + " ")
 	case PreflightOptional:
 		return faintStyle.Render(i18n.T("access.state.optional"))
 	}
@@ -519,7 +521,7 @@ func (m *preflightModel) headLine(w int) string {
 }
 
 func (m *preflightModel) summaryLine(w int) string {
-	reqTotal, reqOK, missing, stale := m.counts()
+	reqTotal, reqOK, missing, stale, unknown := m.counts()
 	var left string
 	if reqTotal == reqOK {
 		left = " " + okStyle.Render(gl.Check+" "+i18n.T("preflight.ready_all", reqTotal))
@@ -530,6 +532,9 @@ func (m *preflightModel) summaryLine(w int) string {
 		}
 		if stale > 0 {
 			left += faintStyle.Render(" "+gl.Sep+" ") + warnStyle.Render(gl.Warn+" "+i18n.T("preflight.stale_tag", stale))
+		}
+		if unknown > 0 {
+			left += faintStyle.Render(" "+gl.Sep+" ") + warnPlainStyle.Render(gl.Error+" "+i18n.T("preflight.unknown_tag", unknown))
 		}
 		if m.pollInterval > 0 && w >= 92 {
 			left += faintStyle.Render(" "+gl.Sep+" ") + faintStyle.Render(i18n.T("preflight.watching"))
@@ -571,17 +576,18 @@ func (m *preflightModel) listLines(w, h int) []string {
 			}
 		}
 		focus := i == m.cursor
-		lead := "  "
 		name := it.Name
 		if focus {
-			lead = magicStyle.Render(gl.Pointer + " ")
 			name = cmdStyle.Render(name)
 			curLine = len(all)
 		}
 		right := preflightStateText(it) + " "
-		line := spread(lead+preflightMark(it)+" "+name, right, w)
+		var line string
 		if focus {
-			line = activeRowStyle.Render(fit(line, w))
+			content := spread(preflightMark(it)+" "+name, right, max(10, w-2))
+			line = focusRow(true, magicStyle, content, w)
+		} else {
+			line = spread("  "+preflightMark(it)+" "+name, right, w)
 		}
 		all = append(all, lineItem{text: line, item: i})
 	}
@@ -773,6 +779,6 @@ func (m *preflightModel) View() string {
 // PreflightSummary formats a concise one-line status for tests and plain output.
 func PreflightSummary(items []PreflightItem) string {
 	m := newPreflightModel(PreflightInfo{}, items)
-	reqTotal, reqOK, _, _ := m.counts()
+	reqTotal, reqOK, _, _, _ := m.counts()
 	return fmt.Sprintf("%d/%d", reqOK, reqTotal)
 }

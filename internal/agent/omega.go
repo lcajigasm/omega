@@ -138,6 +138,9 @@ func toolDevInstall(ctx context.Context, a *Agent, in map[string]any) (string, e
 				continue
 			}
 			fmt.Fprintf(&b, "- %s: installed.\n", t.Name)
+			if t.ID == "orbstack" {
+				fmt.Fprintf(&b, "  NOTE: OrbStack is installed as an app bundle but not started or set as the active Docker context yet. Run the `orbstack-switch` step (or `open -ga OrbStack && docker context use orbstack`) to start it, switch Docker CLI to OrbStack, and stop Docker Desktop.\n")
+			}
 		}
 		if t.Init != "" {
 			activate = append(activate, t.ID)

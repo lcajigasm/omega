@@ -99,6 +99,12 @@ var (
 		_, err = f.Read(make([]byte, 1))
 		return err
 	}
+	// canReadDir opens a protected directory to probe Full Disk Access when
+	// the user's TCC.db path returns ENOENT (e.g. macOS 26/27).
+	canReadDir = func(p string) error {
+		_, err := os.ReadDir(p)
+		return err
+	}
 	// executable is the binary of this omega, links resolved.
 	executable = func() string {
 		exe, err := os.Executable()
@@ -118,16 +124,29 @@ func denied(err error) bool {
 	return errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES)
 }
 
-// appPath finds where an app with the bundle id is installed.
+// appPath finds where an app with the bundle id is installed, preferring
+// /Applications and ~/Applications over backups or build directories.
 func appPath(bundle string) string {
 	if !bundleID.MatchString(bundle) {
 		return ""
 	}
 	if out, err := Output("mdfind", "kMDItemCFBundleIdentifier == '"+bundle+"'"); err == nil {
+		fallback := ""
+		homeApps := filepath.Join(Home, "Applications") + "/"
 		for _, line := range strings.Split(string(out), "\n") {
-			if strings.HasSuffix(line, ".app") {
+			line = strings.TrimSpace(line)
+			if !strings.HasSuffix(line, ".app") {
+				continue
+			}
+			if strings.HasPrefix(line, "/Applications/") || strings.HasPrefix(line, "/System/Applications/") || strings.HasPrefix(line, homeApps) {
 				return line
 			}
+			if fallback == "" && !strings.Contains(line, "/.Trash/") {
+				fallback = line
+			}
+		}
+		if fallback != "" {
+			return fallback
 		}
 	}
 	if ab, _, ap := hostAncestor(); ab == bundle && ap != "" {
@@ -276,9 +295,21 @@ func checkHolder(h Holder, rows []Permission, userOK, systemOK bool) []AccessChe
 			fda.State = AccessMissing
 			fda.Stale = found && allowed
 		case errors.Is(err, fs.ErrNotExist):
-			// Every Mac has the file: a process that cannot even see it
-			// runs in a sandbox, which no permission lifts.
-			fda.Stale = found && allowed
+			// On newer macOS versions (e.g. macOS 26/27), ~/Library/Application Support/com.apple.TCC/TCC.db
+			// may return ENOENT when Full Disk Access is not granted or before any user entry is written.
+			// Fall back to probing FDA-protected directories (Safari, Trash, Mail) before assuming a sandbox.
+			probed := probeFullDiskAccessDirs()
+			switch probed {
+			case AccessGranted:
+				fda.State = AccessGranted
+			case AccessMissing:
+				fda.State = AccessMissing
+				fda.Stale = found && allowed
+			default:
+				// Every probe returned ENOENT: the process likely runs in a
+				// sandbox that hides these paths altogether.
+				fda.Stale = found && allowed
+			}
 		}
 	} else if known && systemOK {
 		fda.State = stateOf(allowed, found)
@@ -294,16 +325,16 @@ func checkHolder(h Holder, rows []Permission, userOK, systemOK bool) []AccessChe
 	// Automation of System Events: listing and removing login items. The
 	// decision lives in the user's database, readable with Full Disk Access.
 	ae := AccessCheck{Service: "AppleEvents", Target: systemEvents, Holder: h, State: AccessUnknown, Required: true, Why: "access.why.automation"}
-	if known && userOK {
+	if known && (userOK || (h.Current && fda.State == AccessGranted)) {
 		allowed, found := lookup(rows, ae.Service, ae.Target, h, extraClient)
 		ae.State, ae.Asked = stateOf(allowed, found), found
 	}
 	out = append(out, ae)
 
 	// App Management: moving an app of another developer to the Trash and
-	// letting Homebrew update or remove casks. Stored in the user database.
+	// letting Homebrew update or remove casks. Stored in the user or system database.
 	am := AccessCheck{Service: "SystemPolicyAppBundles", Holder: h, State: AccessUnknown, Required: true, Why: "access.why.apps"}
-	if allowed, found := lookup(rows, am.Service, "", h, extraClient); known && (found || userOK) {
+	if allowed, found := lookup(rows, am.Service, "", h, extraClient); known && (found || userOK || systemOK) {
 		am.State = stateOf(allowed, found)
 	}
 	out = append(out, am)
@@ -318,6 +349,23 @@ func checkHolder(h Holder, rows []Permission, userOK, systemOK bool) []AccessChe
 		out = append(out, dt)
 	}
 	return out
+}
+
+func probeFullDiskAccessDirs() string {
+	for _, p := range []string{
+		filepath.Join(Home, "Library", "Safari"),
+		filepath.Join(Home, ".Trash"),
+		filepath.Join(Home, "Library", "Mail"),
+	} {
+		err := canReadDir(p)
+		if err == nil {
+			return AccessGranted
+		}
+		if denied(err) {
+			return AccessMissing
+		}
+	}
+	return AccessUnknown
 }
 
 func stateOf(allowed, found bool) string {

@@ -83,22 +83,35 @@ var dockerInstalled = func() bool { return runner.Has("docker") }
 
 func dockerDiskImage() string {
 	home, _ := os.UserHomeDir()
-	raw := filepath.Join(home, "Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw")
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "du", "-k", raw).Output()
-	if err != nil {
-		return ""
+	candidates := []struct {
+		label string
+		path  string
+	}{
+		{"OrbStack", filepath.Join(home, "Library/Group Containers/HUAQ24HBR6.dev.orbstack/data/data.img")},
+		{"Docker Desktop", filepath.Join(home, "Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw")},
 	}
-	f := strings.Fields(string(out))
-	if len(f) == 0 {
-		return ""
+	var parts []string
+	for _, c := range candidates {
+		if _, err := os.Stat(c.path); err != nil {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		out, err := exec.CommandContext(ctx, "du", "-k", c.path).Output()
+		cancel()
+		if err != nil {
+			continue
+		}
+		f := strings.Fields(string(out))
+		if len(f) == 0 {
+			continue
+		}
+		kb, err := strconv.ParseInt(f[0], 10, 64)
+		if err != nil {
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s (%s)", ui.Bytes(kb<<10), c.label))
 	}
-	kb, err := strconv.ParseInt(f[0], 10, 64)
-	if err != nil {
-		return ""
-	}
-	return ui.Bytes(kb << 10)
+	return strings.Join(parts, ", ")
 }
 
 // dockerReport is what docker --list --json prints.

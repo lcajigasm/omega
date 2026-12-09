@@ -385,7 +385,7 @@ sudo install -m 755 omega /usr/local/bin/omega</code>
         </figure>
 
         <dl class="specs">
-          <div><dt>94</dt><dd>Wartungsschritte unter Linux, 83 unter macOS und 67 unter Windows</dd></div>
+          <div><dt>94</dt><dd>Wartungsschritte unter Linux, 84 unter macOS und 67 unter Windows</dd></div>
           <div><dt>25</dt><dd>eng gefasste Werkzeuge für den Agenten, mehr nicht</dd></div>
           <div><dt>5</dt><dd>Sprachen der Oberfläche, durch Tests geprüft</dd></div>
           <div><dt>&lt;1¢</dt><dd>für einen typischen Lauf mit dem automatischen Modell</dd></div>
@@ -505,7 +505,7 @@ sudo install -m 755 omega /usr/local/bin/omega</code>
         <div class="cat" id="cat" data-src="catalog.json">
           <div class="tools">
             <div class="seg" role="group" aria-label="Plattform">
-              <button type="button" data-os="darwin" aria-pressed="true">macOS <b>83</b></button>
+              <button type="button" data-os="darwin" aria-pressed="true">macOS <b>84</b></button>
               <button type="button" data-os="linux" aria-pressed="false">Linux <b>94</b></button>
               <button type="button" data-os="windows" aria-pressed="false">Windows <b>67</b></button>
             </div>
@@ -522,7 +522,7 @@ sudo install -m 755 omega /usr/local/bin/omega</code>
             <table class="cat-table">
               <thead><tr><th scope="col">Schritt</th><th scope="col">Was es ist</th><th scope="col">Befehl</th><th scope="col">Risiko</th></tr></thead>
               <tbody id="cat-rows">
-                <tr><td class="c-id"><code>disk</code></td><td class="c-name">Speicherplatz</td><td class="c-cmd"><code>df -h / &amp;&amp; du -sh ~/Library/Caches ~/Library/Logs ~/.Trash 2&gt;/dev/null</code></td><td class="c-risk"><span class="badge" data-risk="read-only">Lesend</span></td></tr>
+                <tr><td class="c-id"><code>disk</code></td><td class="c-name">Speicherplatz</td><td class="c-cmd"><code>df -h / &amp;&amp; du -sh ~/Library/Caches ~/Library/Logs ~/.Trash 2&gt;/dev/null; true</code></td><td class="c-risk"><span class="badge" data-risk="read-only">Lesend</span></td></tr>
                 <tr><td class="c-id"><code>brew-outdated</code></td><td class="c-name">Veraltete Homebrew-Pakete</td><td class="c-cmd"><code>brew outdated --verbose</code></td><td class="c-risk"><span class="badge" data-risk="read-only">Lesend</span></td></tr>
                 <tr><td class="c-id"><code>brew-doctor</code></td><td class="c-name">Homebrew-Prüfung (brew doctor)</td><td class="c-cmd"><code>brew doctor; rc=$?; if [ $rc -eq 1 ]; then echo &#34;(brew doctor found warnings: they are advice, not a failure)&#34;; rc=0; fi; (exit $rc)</code></td><td class="c-risk"><span class="badge" data-risk="read-only">Lesend</span></td></tr>
                 <tr><td class="c-id"><code>macos-check</code></td><td class="c-name">macOS-Updates</td><td class="c-cmd"><code>softwareupdate --list</code></td><td class="c-risk"><span class="badge" data-risk="read-only">Lesend</span></td></tr>

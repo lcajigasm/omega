@@ -781,9 +781,7 @@ func (e *RoutineEditor) View() string {
 			continue
 		}
 		s := e.byID[r.id]
-		pointer := "  "
 		if i == curRow {
-			pointer = titleStyle.Render(gl.Pointer + " ")
 			cursorLine = len(lines)
 		}
 		var mark string
@@ -801,26 +799,22 @@ func (e *RoutineEditor) View() string {
 		if e.why[s.ID] != "" {
 			ai = titleStyle.Render(gl.Note)
 		}
-		line := " " + pointer + mark + " " + ai + " " + id + "  " + mutedStyle.Render(label) + "  " + riskMark(s.Risk)
+		content := mark + " " + ai + " " + id + "  " + mutedStyle.Render(label) + "  " + riskMark(s.Risk)
 		stopped := r.inOrder && e.stops[s.ID]
 		if stopped || (statsW > 0 && stats[s.ID] != "") {
-			line += strings.Repeat(" ", riskW-lipgloss.Width(riskMark(s.Risk)))
+			content += strings.Repeat(" ", riskW-lipgloss.Width(riskMark(s.Risk)))
 			if stopW > 0 {
 				tag := strings.Repeat(" ", stopW)
 				if stopped {
-					tag = mutedStyle.Render(pad(stopTag, stopW))
+					tag = warnChipStyle.Render(pad(stopTag, stopW))
 				}
-				line += "  " + tag
+				content += "  " + tag
 			}
 			if statsW > 0 && stats[s.ID] != "" {
-				line += "  " + faintStyle.Render(stats[s.ID])
+				content += "  " + faintStyle.Render(stats[s.ID])
 			}
 		}
-		if i == curRow {
-			line = activeRowStyle.Render(fit(truncateANSI(line, fw), fw))
-		} else {
-			line = truncateANSI(line, fw)
-		}
+		line := focusRow(i == curRow, titleStyle, truncateANSI(content, max(10, fw-2)), fw)
 		lines = append(lines, line)
 	}
 	if len(e.steps) == 0 {

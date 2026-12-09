@@ -294,6 +294,10 @@ func promptRules(goos string) string {
   Caches, logs and regenerable build artefacts may be cleaned.
 - If a step is "not installed" but would help with what the user asked (e.g. mas, cargo-update, topgrade, Mole,
   Docker Desktop), offer to install it with propose_actions using the install command from list_steps.
+- When recommending OrbStack to replace Docker Desktop on macOS, never leave it as a text-only suggestion or only
+  install the cask: offer the orbstack-switch step (via propose_actions or plan_actions), which installs OrbStack
+  if missing, starts it, switches the active Docker context to orbstack, and stops Docker Desktop and its login helper
+  without deleting Docker Desktop's data until the user verifies their containers and volumes.
 - In full maintenance, analyze and tune, run the system-logs step: crash loops, launch agents that keep failing,
   sleep blockers and runaway logs often explain a slow or full Mac. Offer fixes for what you find.
 - For what opens at login, runs in the background, sits in the menu bar or the Dock, and for global keyboard shortcuts,

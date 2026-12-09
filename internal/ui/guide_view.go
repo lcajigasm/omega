@@ -47,11 +47,11 @@ func StatusWord(status string) string { return i18n.T("full.st_" + status) }
 func riskWord(risk string) string {
 	switch risk {
 	case "read-only":
-		return okStyle.Render(i18n.T("full.risk_readonly"))
+		return okChipStyle.Render(" " + i18n.T("full.risk_readonly") + " ")
 	case "dangerous":
-		return warnStyle.Render(i18n.T("full.risk_dangerous"))
+		return warnChipStyle.Render(" " + i18n.T("full.risk_dangerous") + " ")
 	}
-	return mutedStyle.Render(i18n.T("full.risk_normal"))
+	return infoChipStyle.Render(" " + i18n.T("full.risk_normal") + " ")
 }
 
 // fieldCol is the width of the label column of a field.
@@ -140,10 +140,6 @@ func (m *model) planView() string {
 	titleW = min(titleW, max(8, w-14))
 	var rows []string
 	for i, s := range g.stages {
-		pointer := "  "
-		if i == g.cursor {
-			pointer = titleStyle.Render(gl.Pointer + " ")
-		}
 		box := mutedStyle.Render(gl.BoxOff)
 		st := g.res[i].Status
 		switch {
@@ -160,12 +156,8 @@ func (m *model) planView() string {
 		if st != StagePending {
 			tail = mutedStyle.Render(StatusWord(st))
 		}
-		row := fmt.Sprintf(" %s%s %s  %s   %s", pointer, box, faintStyle.Render(fmt.Sprintf("%2d", i+1)), title, tail)
-		row = truncateANSI(row, w)
-		if i == g.cursor {
-			row = activeRowStyle.Render(fit(row, w))
-		}
-		rows = append(rows, row)
+		content := fmt.Sprintf("%s %s  %s   %s", box, faintStyle.Render(fmt.Sprintf("%2d", i+1)), title, tail)
+		rows = append(rows, focusRow(i == g.cursor, titleStyle, truncateANSI(content, max(10, w-2)), w))
 	}
 
 	var cardView string

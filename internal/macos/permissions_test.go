@@ -120,6 +120,27 @@ func TestPermissionsWithoutFullDiskAccess(t *testing.T) {
 	if r := (&Inventory{Permissions: perms, NoTCC: true}).Report("permissions"); !strings.Contains(r, "Full Disk Access") {
 		t.Errorf("the report must say how to get the rest:\n%s", r)
 	}
+	// When BOTH user and system databases are unreadable, the report must not
+	// claim there are 0 left over entries.
+	if r := (&Inventory{NoTCC: true, NoSystemTCC: true}).Report("permissions"); strings.Contains(r, "0 left over") || !strings.Contains(r, "neither") {
+		t.Errorf("report when both DBs are unreadable must not claim 0 left over:\n%s", r)
+	}
+}
+
+func TestPermissionsFlagDeniedDuplicateBinaries(t *testing.T) {
+	user := row("kTCCServiceSystemPolicyDocumentsFolder", "/opt/homebrew/Cellar/node/26.14.0/bin/node", "1", "0", "UNUSED", "1760000000") +
+		row("kTCCServiceSystemPolicyDocumentsFolder", "/usr/local/bin/node", "1", "0", "UNUSED", "1761000000")
+	fakeTCC(t, user, "", nil)
+	pathExists = func(string) bool { return true }
+	perms, _ := Permissions(&UserPolicy{}, nil)
+	if len(perms) != 2 {
+		t.Fatalf("got %d perms, want 2", len(perms))
+	}
+	for _, p := range perms {
+		if p.Verdict != Review || p.Why != WhyDeniedDup {
+			t.Errorf("denied duplicate binary should be flagged for review: %+v", p)
+		}
+	}
 }
 
 func TestPermissionRulesKeep(t *testing.T) {

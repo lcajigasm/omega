@@ -239,7 +239,7 @@ var linuxInstall = map[string]string{
 // catalog is every step omega knows, for every operating system.
 var catalog = []Step{
 	// Checks (read-only).
-	{OS: mac, ID: "disk", Name: "Disk space", Category: Check, Command: "df -h / && du -sh ~/Library/Caches ~/Library/Logs ~/.Trash 2>/dev/null", Risk: safety.Safe,
+	{OS: mac, ID: "disk", Name: "Disk space", Category: Check, Command: "df -h / && du -sh ~/Library/Caches ~/Library/Logs ~/.Trash 2>/dev/null; true", Risk: safety.Safe,
 		Description: "Free space and size of caches, logs and Trash"},
 	{ID: "brew-outdated", Name: "Outdated Homebrew packages", Category: Check, Command: "brew outdated --verbose", Risk: safety.Safe, Requires: "brew"},
 	{ID: "brew-doctor", Name: "brew doctor", Category: Check, Risk: safety.Safe, Requires: "brew",
@@ -432,11 +432,23 @@ var catalog = []Step{
 		Detect: dirExists("Library/Developer/CoreSimulator")},
 	{OS: mac, ID: "docker-df", Name: "Docker disk usage", Category: Check, Risk: safety.Safe, Requires: "docker", Install: "brew install --cask docker",
 		Command: "docker system df 2>/dev/null || echo 'Docker is not running; measured the disk image without starting it'; " +
-			"du -h ~/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw 2>/dev/null; true",
-		Description: "Space used by images, containers, volumes and build cache, plus the Docker Desktop disk image (measured without starting Docker)"},
-	{OS: mac, ID: "docker-start", Name: "Start Docker Desktop", Category: Check, Risk: safety.Dangerous, Requires: "docker", Install: "brew install --cask docker",
-		Command:     "docker info >/dev/null 2>&1 || { open -ga Docker && for i in $(seq 45); do docker info >/dev/null 2>&1 && exit 0; sleep 2; done; exit 1; }",
-		Description: "Needed before any Docker cleanup when the daemon is not running"},
+			"du -h ~/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw ~/Library/Group\\ Containers/HUAQ24HBR6.dev.orbstack/data/data.img 2>/dev/null; true",
+		Description: "Space used by images, containers, volumes and build cache, plus the Docker Desktop or OrbStack disk image (measured without starting Docker)"},
+	{OS: mac, ID: "docker-start", Name: "Start Docker runtime", Category: Check, Risk: safety.Dangerous, Requires: "docker", Install: "brew install --cask docker",
+		Command: "docker info >/dev/null 2>&1 || { " +
+			"if [ \"$(docker context show 2>/dev/null)\" = 'orbstack' ] || { [ -d /Applications/OrbStack.app ] && [ ! -d /Applications/Docker.app ]; }; then open -ga OrbStack; else open -ga Docker; fi && " +
+			"for i in $(seq 45); do docker info >/dev/null 2>&1 && exit 0; sleep 2; done; exit 1; }",
+		Description: "Starts OrbStack or Docker Desktop (whichever is configured) before Docker operations when the daemon is not running"},
+	{OS: mac, ID: "orbstack-switch", Name: "Install and configure OrbStack (replace Docker Desktop)", Category: Check, Risk: safety.Dangerous, Requires: "brew", AlwaysConfirm: true,
+		Command: "(command -v orb >/dev/null 2>&1 || [ -d /Applications/OrbStack.app ] || brew install --cask orbstack) && " +
+			"open -ga OrbStack && " +
+			"ready=0; for i in $(seq 30); do if docker context inspect orbstack >/dev/null 2>&1 && docker --context orbstack info >/dev/null 2>&1; then ready=1; break; fi; sleep 2; done; " +
+			"[ \"$ready\" = '1' ] || { echo 'OrbStack installed and opened, but its Docker engine did not respond within 60s — finish the OrbStack setup window and run: docker context use orbstack' >&2; exit 1; }; " +
+			"docker context use orbstack && " +
+			"(osascript -e 'quit app id \"com.docker.docker\"' 2>/dev/null || true) && " +
+			"(launchctl bootout \"gui/$(id -u)/com.docker.helper\" 2>/dev/null; launchctl disable \"gui/$(id -u)/com.docker.helper\" 2>/dev/null; true) && " +
+			"echo 'OrbStack is running and set as the active Docker context. Docker Desktop was quit and its background helper disabled (Docker.app is kept until you verify your containers/volumes).'",
+		Description: "Installs OrbStack if missing, starts it, switches the Docker CLI context to orbstack, and stops Docker Desktop and its login helper without deleting Docker Desktop data"},
 	{ID: "docker-containers", Name: "Docker: stopped containers", Category: Clean, Risk: safety.Dangerous, Requires: "docker", Install: "brew install --cask docker", AlwaysConfirm: true,
 		Command: "docker container prune -f"},
 	{ID: "docker-images", Name: "Docker: dangling images", Category: Clean, Risk: safety.Dangerous, Requires: "docker", Install: "brew install --cask docker",

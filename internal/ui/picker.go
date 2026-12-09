@@ -219,16 +219,20 @@ func (p *Picker) layout(width int) (string, []cardLine) {
 	}
 
 	if !p.Multi && p.filter != "" {
-		ft := mutedStyle.Render("  " + i18n.T("pick.filter", p.filter))
-		room := max(10, inner-lipgloss.Width(ft))
-		add(truncateANSI(titleStyle.Render(truncate(p.Title, room))+ft, inner), roleText, 0)
+		ft := infoChipStyle.Render(" " + i18n.T("pick.filter", p.filter) + " ")
+		room := max(10, inner-lipgloss.Width(ft)-2)
+		add(spread(titleStyle.Render(truncate(p.Title, room)), ft, inner), roleText, 0)
+	} else if p.Multi {
+		selChip := pillStyle.Render(fmt.Sprintf("%d/%d", len(p.Selected()), len(p.Options)))
+		room := max(10, inner-lipgloss.Width(selChip)-2)
+		add(spread(titleStyle.Render(truncate(p.Title, room)), selChip, inner), roleText, 0)
 	} else {
 		add(truncateANSI(titleStyle.Render(truncate(p.Title, inner)), inner), roleText, 0)
 	}
 	if p.Hint != "" {
 		add(mutedStyle.Render(truncate(p.Hint, inner)), roleText, 0)
 	}
-	add("", roleText, 0)
+	add(faintStyle.Render(strings.Repeat(gl.Rule, inner)), roleText, 0)
 
 	rows := p.maxRows()
 	start := 0
@@ -261,10 +265,6 @@ func (p *Picker) layout(width int) (string, []cardLine) {
 	for row := start; row < end; row++ {
 		o := p.Options[p.visible[row]]
 		active := row == p.cursor
-		pointer := "  "
-		if active {
-			pointer = titleStyle.Render(gl.Pointer + " ")
-		}
 		mark := ""
 		if p.Multi {
 			if o.Selected {
@@ -284,10 +284,8 @@ func (p *Picker) layout(width int) (string, []cardLine) {
 		if o.Badge != "" {
 			badge = "  " + riskStyle(o.Risk).Render(o.Badge)
 		}
-		rowText := truncateANSI(pointer+mark+label+badge, inner)
-		if active {
-			rowText = activeRowStyle.Render(fit(rowText, inner))
-		}
+		rowText := truncateANSI(mark+label+badge, max(10, inner-2))
+		rowText = focusRow(active, titleStyle, rowText, inner)
 		add(rowText, roleRow, row)
 		if o.Detail != "" && (active || p.Multi) {
 			add(mutedStyle.Render("    "+truncate(o.Detail, inner-4)), roleText, 0)
@@ -296,7 +294,7 @@ func (p *Picker) layout(width int) (string, []cardLine) {
 	if len(p.visible) > end {
 		add("    "+moreBelow(len(p.visible)-end), roleText, 0)
 	}
-	add("", roleText, 0)
+	add(faintStyle.Render(strings.Repeat(gl.Rule, inner)), roleText, 0)
 	var keyLine string
 	if p.Multi {
 		n := len(p.Selected())

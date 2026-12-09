@@ -385,7 +385,7 @@ sudo install -m 755 omega /usr/local/bin/omega</code>
         </figure>
 
         <dl class="specs">
-          <div><dt>94</dt><dd>étapes de maintenance sous Linux, 83 sous macOS et 67 sous Windows</dd></div>
+          <div><dt>94</dt><dd>étapes de maintenance sous Linux, 84 sous macOS et 67 sous Windows</dd></div>
           <div><dt>25</dt><dd>outils ciblés à la disposition de l'agent, rien de plus</dd></div>
           <div><dt>5</dt><dd>langues d'interface, vérifiées par des tests</dd></div>
           <div><dt>&lt;1¢</dt><dd>pour une exécution type avec le modèle automatique</dd></div>
@@ -505,7 +505,7 @@ sudo install -m 755 omega /usr/local/bin/omega</code>
         <div class="cat" id="cat" data-src="catalog.json">
           <div class="tools">
             <div class="seg" role="group" aria-label="Plateforme">
-              <button type="button" data-os="darwin" aria-pressed="true">macOS <b>83</b></button>
+              <button type="button" data-os="darwin" aria-pressed="true">macOS <b>84</b></button>
               <button type="button" data-os="linux" aria-pressed="false">Linux <b>94</b></button>
               <button type="button" data-os="windows" aria-pressed="false">Windows <b>67</b></button>
             </div>
@@ -522,7 +522,7 @@ sudo install -m 755 omega /usr/local/bin/omega</code>
             <table class="cat-table">
               <thead><tr><th scope="col">Étape</th><th scope="col">Ce que c'est</th><th scope="col">Commande</th><th scope="col">Risque</th></tr></thead>
               <tbody id="cat-rows">
-                <tr><td class="c-id"><code>disk</code></td><td class="c-name">Espace disque</td><td class="c-cmd"><code>df -h / &amp;&amp; du -sh ~/Library/Caches ~/Library/Logs ~/.Trash 2&gt;/dev/null</code></td><td class="c-risk"><span class="badge" data-risk="read-only">Lecture seule</span></td></tr>
+                <tr><td class="c-id"><code>disk</code></td><td class="c-name">Espace disque</td><td class="c-cmd"><code>df -h / &amp;&amp; du -sh ~/Library/Caches ~/Library/Logs ~/.Trash 2&gt;/dev/null; true</code></td><td class="c-risk"><span class="badge" data-risk="read-only">Lecture seule</span></td></tr>
                 <tr><td class="c-id"><code>brew-outdated</code></td><td class="c-name">Paquets Homebrew obsolètes</td><td class="c-cmd"><code>brew outdated --verbose</code></td><td class="c-risk"><span class="badge" data-risk="read-only">Lecture seule</span></td></tr>
                 <tr><td class="c-id"><code>brew-doctor</code></td><td class="c-name">Vérification Homebrew (brew doctor)</td><td class="c-cmd"><code>brew doctor; rc=$?; if [ $rc -eq 1 ]; then echo &#34;(brew doctor found warnings: they are advice, not a failure)&#34;; rc=0; fi; (exit $rc)</code></td><td class="c-risk"><span class="badge" data-risk="read-only">Lecture seule</span></td></tr>
                 <tr><td class="c-id"><code>macos-check</code></td><td class="c-name">Mises à jour de macOS</td><td class="c-cmd"><code>softwareupdate --list</code></td><td class="c-risk"><span class="badge" data-risk="read-only">Lecture seule</span></td></tr>

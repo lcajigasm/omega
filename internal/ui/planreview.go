@@ -667,15 +667,15 @@ func (m *reviewModel) detailLines(w int) []string {
 	}
 	tags := []string{}
 	if a.Risk == "dangerous" {
-		tags = append(tags, warnPlainStyle.Render(gl.Warn+" "+i18n.T("plan.risk_dangerous")))
+		tags = append(tags, warnChipStyle.Render(" "+gl.Warn+" "+i18n.T("plan.risk_dangerous")+" "))
 	} else {
-		tags = append(tags, okStyle.Render(gl.Tool+" "+i18n.T("plan.risk_normal")))
+		tags = append(tags, okChipStyle.Render(" "+gl.Tool+" "+i18n.T("plan.risk_normal")+" "))
 	}
 	if a.Recommended {
-		tags = append(tags, titleStyle.Render(gl.Note+" "+i18n.T("plan.recommended")))
+		tags = append(tags, pillStyle.Render(gl.Note+" "+i18n.T("plan.recommended")))
 	}
 	if a.Reversible {
-		tags = append(tags, mutedStyle.Render(gl.Undo+" "+i18n.T("plan.reversible")))
+		tags = append(tags, infoChipStyle.Render(" "+gl.Undo+" "+i18n.T("plan.reversible")+" "))
 	}
 	if imp := m.impact(a); imp != "" {
 		tags = append(tags, mutedStyle.Render(imp))

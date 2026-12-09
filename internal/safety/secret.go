@@ -119,6 +119,9 @@ func looseRegexp(pattern string) *regexp.Regexp {
 			} else if strings.HasPrefix(pattern[i:], "**") {
 				b.WriteString(".*")
 				i++
+			} else if i == 0 || pattern[i-1] == '/' {
+				// POSIX shell '*' does not match leading dotfiles.
+				b.WriteString("[^./][^/]*")
 			} else {
 				b.WriteString("[^/]*")
 			}
@@ -134,11 +137,25 @@ func looseRegexp(pattern string) *regexp.Regexp {
 			for i+1 < len(pattern) && pattern[i+1] == ']' {
 				i++ // the end of [[:alpha:]]
 			}
-			b.WriteString("[^/]+")
+			if i == 0 || (len(b.String()) > 0 && b.String()[len(b.String())-1] == '/') {
+				// POSIX shell '[...]' at the start of a path segment does not match a leading dot.
+				b.WriteString("[^./]")
+			} else {
+				b.WriteString("[^/]+")
+			}
 		case '{':
 			end := strings.IndexByte(pattern[i:], '}')
 			if end < 0 {
 				b.WriteString(regexp.QuoteMeta("{"))
+				continue
+			}
+			inner := pattern[i+1 : i+end]
+			if (!strings.Contains(inner, ",") && !strings.Contains(inner, "..")) ||
+				(len(inner) > 0 && inner[0] >= '0' && inner[0] <= '9' && strings.Contains(inner, ":")) {
+				// Shell brace expansion only applies to {a,b} or {a..b};
+				// literal {0}, {}, and format specifiers like {0,8:N2} do not expand.
+				b.WriteString(regexp.QuoteMeta(pattern[i : i+end+1]))
+				i += end
 				continue
 			}
 			i += end
@@ -159,7 +176,7 @@ func looseRegexp(pattern string) *regexp.Regexp {
 // file, a folder of them or one of extra (paths under the home directory),
 // through a pattern or a variable that is not set.
 func looselyReaches(p string, extra ...string) bool {
-	if !strings.ContainsAny(p, "*?[{$") {
+	if p == "{}" || !strings.ContainsAny(p, "*?[{$") {
 		return false
 	}
 	lower := strings.ToLower(absForm(emptyVar.ReplaceAllString(p, "")))
@@ -267,7 +284,7 @@ func prefixed(names []string) []string {
 }
 
 // secretDirs are folders whose files are secrets, as path suffixes.
-var secretDirs = []string{"/.ssh", "/.aws", "/.gnupg", "/.local/share/keyrings", "/keychains",
+var secretDirs = []string{"/.ssh", "/.aws", "/.gnupg", "/.local/share/keyrings", "/library/keychains",
 	"/.azure", "/.kube", "/.config/gcloud", "/library/cookies"}
 
 // secretDir reports a folder whose contents must not be printed.
@@ -351,8 +368,10 @@ func secretFile(raw string, relative bool) bool {
 	if bare := emptyVar.ReplaceAllString(p, ""); bare != p && bare != "" && bare != "/" && secretPath(path.Clean(bare)) {
 		return true
 	}
-	if looselyReaches(p) {
-		return true
+	if relative || strings.HasPrefix(p, "/") {
+		if looselyReaches(p) {
+			return true
+		}
 	}
 	// Inside omega's own folder a bare name ("keys", "./keys") is the key file.
 	if abs := absForm(p); abs != p && relative && !number.MatchString(p) {
@@ -360,7 +379,10 @@ func secretFile(raw string, relative bool) bool {
 			return true
 		}
 	}
-	return globReachesKeys(absForm(p)) || globReachesSecrets(p)
+	if relative || strings.HasPrefix(p, "/") {
+		return globReachesKeys(absForm(p)) || globReachesSecrets(p)
+	}
+	return false
 }
 
 // knownSecrets are the credential files with a fixed place under the home
@@ -397,7 +419,7 @@ var omegaBackup = regexp.MustCompile(`\.omega-bak-[0-9-]+$`)
 // file, or to any file of a folder that only holds secrets (a key in
 // ~/.ssh may have any name).
 func globReachesSecrets(p string) bool {
-	if !strings.ContainsAny(p, "*?[{") {
+	if p == "{}" || !strings.ContainsAny(p, "*?[{") {
 		return false
 	}
 	lower := strings.ToLower(absForm(p))
@@ -413,7 +435,7 @@ func globReachesSecrets(p string) bool {
 	parts := strings.Split(lower, "/")
 	for _, home := range homes {
 		for _, k := range knownSecrets {
-			if ok, err := path.Match(lower, home+k); err == nil && ok {
+			if shellGlobMatch(lower, home+k) {
 				return true
 			}
 		}
@@ -422,7 +444,7 @@ func globReachesSecrets(p string) bool {
 			if len(parts) <= len(dir) {
 				continue
 			}
-			if ok, err := path.Match(strings.Join(parts[:len(dir)], "/"), home+d); err != nil || !ok {
+			if !shellGlobMatch(strings.Join(parts[:len(dir)], "/"), home+d) {
 				continue
 			}
 			rest := strings.Join(parts[len(dir):], "/")
@@ -437,12 +459,32 @@ func globReachesSecrets(p string) bool {
 	return false
 }
 
+// shellGlobMatch matches pattern against target with path.Match, respecting
+// POSIX shell dotfile rules: a segment starting with '*' does not expand to
+// a hidden segment starting with '.' (so "*" in $HOME does not match ~/.env).
+func shellGlobMatch(pattern, target string) bool {
+	pp := strings.Split(pattern, "/")
+	tp := strings.Split(target, "/")
+	if len(pp) != len(tp) {
+		return false
+	}
+	for i := range pp {
+		if strings.HasPrefix(tp[i], ".") && strings.HasPrefix(pp[i], "*") {
+			return false
+		}
+		if ok, err := path.Match(pp[i], tp[i]); err != nil || !ok {
+			return false
+		}
+	}
+	return true
+}
+
 var braces = regexp.MustCompile(`\{[^{}]*\}`)
 
 // globReachesKeys reports a pattern (*, ?, [], {}) that can expand to
 // omega's key file from outside its folder, such as ~/.config/*/keys.
 func globReachesKeys(p string) bool {
-	if !strings.ContainsAny(p, "*?[{") {
+	if p == "{}" || path.Base(p) == "{}" || !strings.ContainsAny(p, "*?[{") {
 		return false
 	}
 	lower := strings.ToLower(p)
@@ -783,7 +825,13 @@ func leaksIn(segs [][]string) bool {
 			// The program's name is looked up on PATH, not in the folder.
 			isVerb := len(run) > 0 && i == len(seg)-len(run)
 			for _, cand := range wordPaths(w) {
-				if secretFile(cand, !isVerb) {
+				// A sed substitution tail like ".*//" from "sed 's/ .*//'" is a
+				// regex replacement, not a filesystem glob.
+				if verb == "sed" && !isVerb && (strings.HasSuffix(cand, "//") || strings.HasSuffix(cand, "//g")) {
+					continue
+				}
+				// After "cd <dir>", relative words resolve inside dir, not os.Getwd().
+				if secretFile(cand, !isVerb && dir == "") {
 					return true
 				}
 				if isOmegaDir(cand) {

@@ -28,10 +28,12 @@ type Inventory struct {
 
 	Permissions []Permission
 	// NoTCC is set when the user's privacy database could not be read: the
-	// terminal needs Full Disk Access. System-wide entries are still listed.
-	NoTCC     bool
-	AppList   []AppInfo
-	Leftovers []Leftover
+	// terminal needs Full Disk Access. NoSystemTCC is set when the system-wide
+	// privacy database could not be read either.
+	NoTCC       bool
+	NoSystemTCC bool
+	AppList     []AppInfo
+	Leftovers   []Leftover
 }
 
 // Load reads the sections asked for (all when none is given).
@@ -66,7 +68,7 @@ func Load(p *UserPolicy, sections ...string) (*Inventory, error) {
 	}()
 	defer func() { <-appsDone }()
 	if all || want["permissions"] {
-		inv.Permissions, inv.NoTCC = Permissions(p, inv.Apps)
+		inv.Permissions, inv.NoTCC, inv.NoSystemTCC = PermissionsWithStatus(p, inv.Apps)
 	}
 	if all || want["dock"] {
 		d, err := ReadDock(true)
@@ -439,12 +441,27 @@ func (inv *Inventory) Report(section string) string {
 
 func (inv *Inventory) reportPermissions(b *strings.Builder) {
 	b.WriteString("\n## Privacy permissions (System Settings → Privacy & Security)\n")
+	if inv.NoTCC && inv.NoSystemTCC {
+		_, host := HostApp()
+		if host == "" {
+			host = "the app that runs omega"
+		}
+		fmt.Fprintf(b, "NOTE: neither the user nor the system-wide privacy database (TCC.db) could be read because %s lacks Full Disk Access. "+
+			"Do NOT claim there are 0 stale or orphan permissions: nothing could be inspected yet. "+
+			"Tell the user to grant Full Disk Access to %s (`%s`), quit and reopen %s, and run `omega mac permissions` or omega again.\n",
+			host, host, PrivacyPane("SystemPolicyAllFiles"), host)
+		return
+	}
 	if inv.NoTCC {
-		b.WriteString("NOTE: the user's privacy database could not be read, so only system-wide permissions (Full Disk Access, Accessibility, " +
-			"Screen Recording, Input Monitoring, Developer Tools, App Management) are listed. To see the rest (Files & Folders, Automation, " +
-			"Camera, Microphone, data from other apps), the app that runs omega needs Full Disk Access. omega asks the user for it on a card " +
-			"of its own and reads the inventory again when it is granted; if a NOTE below says it was not, name it in the summary " +
-			"(`" + PrivacyPane("SystemPolicyAllFiles") + "` opens the pane).\n")
+		_, host := HostApp()
+		if host == "" {
+			host = "the app that runs omega"
+		}
+		fmt.Fprintf(b, "NOTE: the user's privacy database could not be read, so only system-wide permissions (Full Disk Access, Accessibility, "+
+			"Screen Recording, Input Monitoring, Developer Tools, App Management) are listed. To see the rest (Files & Folders, Automation, "+
+			"Camera, Microphone, data from other apps), %s needs Full Disk Access. omega asks the user for it on a card "+
+			"of its own and reads the inventory again when it is granted; if a NOTE below says it was not, name %s in the summary "+
+			"(`%s` opens the pane).\n", host, host, PrivacyPane("SystemPolicyAllFiles"))
 	}
 	stale := inv.StalePermissions()
 	fmt.Fprintf(b, "%d entries, %d left over.\n", len(inv.Permissions), len(stale))
@@ -458,6 +475,8 @@ func (inv *Inventory) reportPermissions(b *strings.Builder) {
 			what = "no installed app has this bundle id (Spotlight found none either)"
 		case WhyOlder:
 			what = "an older version of a binary that still exists; a newer version of it has this permission too, so this copy is likely unused"
+		case WhyDeniedDup:
+			what = "a denied (toggled-off) duplicate entry for a binary that appears multiple times"
 		}
 		copies := ""
 		if x.Copies > 1 {

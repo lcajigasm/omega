@@ -35,9 +35,10 @@ type Permission struct {
 
 // Reasons a permission is offered for removal.
 const (
-	WhyGone         = "gone"          // the binary's path no longer exists
-	WhyNotInstalled = "not-installed" // no app with that bundle id was found
-	WhyOlder        = "older"         // a newer version of the same binary has the permission too
+	WhyGone         = "gone"             // the binary's path no longer exists
+	WhyNotInstalled = "not-installed"    // no app with that bundle id was found
+	WhyOlder        = "older"            // a newer version of the same binary has the permission too
+	WhyDeniedDup    = "denied-duplicate" // denied duplicate entry for a binary that appears multiple times
 )
 
 // tccDBs are the privacy databases: the user's, then the system-wide one.
@@ -113,9 +114,9 @@ var bundleFound = func(bundle string) bool {
 const tccQuery = "select service, client, client_type, auth_value, coalesce(indirect_object_identifier,''), coalesce(last_modified,0) from access"
 
 // readTCC reads one privacy database. ok is false when it cannot be opened:
-// the user's database needs Full Disk Access for the terminal.
+// both the user's and the system-wide databases need Full Disk Access.
 func readTCC(db string, system bool) (perms []Permission, ok bool) {
-	out, err := Output("sqlite3", "-readonly", "-separator", "\x1f", db, tccQuery)
+	out, err := Output("sqlite3", "-cmd", ".timeout 5000", "-readonly", "-separator", "\x1f", db, tccQuery)
 	if err != nil {
 		return nil, false
 	}
@@ -242,14 +243,25 @@ func newestCopies(perms []Permission) map[string]string {
 // an app that is no longer installed. noAccess is true when the user's
 // database could not be read.
 func Permissions(p *UserPolicy, apps map[string]App) (perms []Permission, noAccess bool) {
+	perms, noUser, _ := PermissionsWithStatus(p, apps)
+	return perms, noUser
+}
+
+// PermissionsWithStatus reads both privacy databases and reports individually
+// whether the user database or the system-wide database could not be opened.
+func PermissionsWithStatus(p *UserPolicy, apps map[string]App) (perms []Permission, noUser, noSystem bool) {
 	for i, db := range tccDBs() {
 		rows, ok := readTCC(db, i > 0)
-		if !ok && i == 0 {
-			noAccess = true
+		if !ok {
+			if i == 0 {
+				noUser = true
+			} else {
+				noSystem = true
+			}
 		}
 		perms = append(perms, rows...)
 	}
-	return judgePermissions(p, perms, apps), noAccess
+	return judgePermissions(p, perms, apps), noUser, noSystem
 }
 
 func judgePermissions(p *UserPolicy, perms []Permission, apps map[string]App) []Permission {
@@ -272,6 +284,10 @@ func judgePermissions(p *UserPolicy, perms []Permission, apps map[string]App) []
 			} else if fam, v, ok := versionFamily(x.Client); ok && newerVersion(newest[x.Service+"\x00"+fam], v) {
 				// Still on disk, so it may still run: for review, not preselected.
 				x.Verdict, x.Why = Review, WhyOlder
+			} else if !x.Allowed && x.Copies > 1 {
+				// A toggled-off duplicate binary entry (e.g. repeated node rows)
+				// carries no active grant and only clutters System Settings.
+				x.Verdict, x.Why = Review, WhyDeniedDup
 			}
 		} else {
 			x.Name = x.Client
@@ -357,7 +373,8 @@ var servicePanes = map[string]string{
 	"SpeechRecognition": "Privacy_SpeechRecognition", "MediaLibrary": "Privacy_Media",
 	"SystemPolicyDesktopFolder": "Privacy_FilesAndFolders", "SystemPolicyDocumentsFolder": "Privacy_FilesAndFolders",
 	"SystemPolicyDownloadsFolder": "Privacy_FilesAndFolders", "SystemPolicyNetworkVolumes": "Privacy_FilesAndFolders",
-	"SystemPolicyRemovableVolumes": "Privacy_FilesAndFolders",
+	"SystemPolicyRemovableVolumes": "Privacy_FilesAndFolders", "FileProviderDomain": "Privacy_FilesAndFolders",
+	"SystemPolicySysAdminFiles": "Privacy_AllFiles", "SystemPolicyDeveloperFiles": "Privacy_FilesAndFolders",
 }
 
 // ShortService drops the kTCCService prefix: the name tccutil takes.
@@ -502,7 +519,7 @@ func tccBackupNamed(db, prefix string) (string, error) {
 		return "", err
 	}
 	// sqlite's own backup gives a consistent copy of a database in use.
-	if _, err := Output("sqlite3", "-readonly", db, ".backup "+sqlString(dest)); err != nil {
+	if _, err := Output("sqlite3", "-cmd", ".timeout 5000", "-readonly", db, ".backup "+sqlString(dest)); err != nil {
 		return "", err
 	}
 	return dest, os.Chmod(dest, 0o600)
@@ -542,7 +559,7 @@ func ResetPermission(service, client string) error {
 		}
 		if backup, err := tccBackupNamed(path, prefix); err == nil {
 			query := fmt.Sprintf("delete from access where service = %s and client = %s", sqlString("kTCCService"+service), sqlString(client))
-			if _, err := Output("sqlite3", path, query); err == nil {
+			if _, err := Output("sqlite3", "-cmd", ".timeout 5000", path, query); err == nil {
 				// The privacy daemon keeps its own copy in memory; launchd starts it again.
 				Output("killall", "tccd")
 				if still, _ := permissionListed(service, client); still < 0 {
@@ -565,18 +582,33 @@ type PruneResult struct {
 	Backup   string
 }
 
-// PruneDeadPermissions removes all dead binary entries (WhyGone) that macOS
-// allows omega to delete directly (user TCC.db, plus system TCC.db when SIP is
-// disabled) in a single transaction, and reports any SIP-protected system
-// entries that remain.
+// PruneDeadPermissions removes all dead binary entries (WhyGone) and denied
+// duplicate versioned binary entries that macOS allows omega to delete directly
+// (user TCC.db, plus system TCC.db when SIP is disabled) in a single
+// transaction, and reports any SIP-protected system entries that remain.
 func PruneDeadPermissions(p *UserPolicy, apps map[string]App, dryRun bool) PruneResult {
 	perms, noAccess := Permissions(p, apps)
-	res := PruneResult{NoAccess: noAccess}
-	var userTargets, sysTargets []Permission
+	var targets []Permission
 	for _, x := range perms {
-		if x.Verdict != Disable || x.Why != WhyGone {
-			continue
+		if (x.Verdict == Disable && x.Why == WhyGone) || (!x.Allowed && (x.Why == WhyOlder || x.Why == WhyDeniedDup)) {
+			targets = append(targets, x)
 		}
+	}
+	res := PrunePermissions(targets, dryRun)
+	res.NoAccess = noAccess
+	return res
+}
+
+// PrunePermissions removes the given permissions in one SQLite transaction per
+// writable database (after backing up the DB and waiting on locks), restarts
+// tccd once, and verifies empirically which rows were actually deleted.
+// SIP-protected system entries are returned in Manual; any writable-DB rows
+// that could not be removed are returned in Failed so callers can fall back to
+// a per-service tccutil reset or System Settings.
+func PrunePermissions(targets []Permission, dryRun bool) PruneResult {
+	var res PruneResult
+	var userTargets, sysTargets []Permission
+	for _, x := range targets {
 		if x.ManualOnly() {
 			res.Manual = append(res.Manual, x)
 			continue
@@ -592,29 +624,54 @@ func PruneDeadPermissions(p *UserPolicy, apps map[string]App, dryRun bool) Prune
 		res.Removed = append(res.Removed, sysTargets...)
 		return res
 	}
-	deleteBatch := func(dbIdx int, targets []Permission) {
-		if len(targets) == 0 {
+	deleteBatch := func(dbIdx int, batch []Permission) {
+		if len(batch) == 0 {
 			return
 		}
+		// Try Apple's tccutil first for bundle-ID entries (non-path).
+		var sqlTargets []Permission
+		for _, x := range batch {
+			if !x.IsPath {
+				Output("tccutil", "reset", ShortService(x.Service), x.Client)
+			}
+			sqlTargets = append(sqlTargets, x)
+		}
 		path := tccDBs()[dbIdx]
+		// Check which entries are already gone after tccutil.
+		before, _ := readTCC(path, dbIdx > 0)
+		present := map[string]bool{}
+		for _, r := range before {
+			present[r.ID()] = true
+		}
+		var needSQL []Permission
+		for _, x := range sqlTargets {
+			if len(before) > 0 && !present[x.ID()] {
+				res.Removed = append(res.Removed, x)
+			} else {
+				needSQL = append(needSQL, x)
+			}
+		}
+		if len(needSQL) == 0 {
+			return
+		}
 		prefix := "tcc-backup-"
 		if dbIdx == 1 {
 			prefix = "tcc-system-backup-"
 		}
 		backup, err := tccBackupNamed(path, prefix)
 		if err != nil {
-			res.Failed = append(res.Failed, targets...)
+			res.Failed = append(res.Failed, needSQL...)
 			return
 		}
 		res.Backup = backup
 		var stmts []string
 		stmts = append(stmts, "BEGIN;")
-		for _, x := range targets {
+		for _, x := range needSQL {
 			stmts = append(stmts, fmt.Sprintf("DELETE FROM access WHERE service = %s AND client = %s;", sqlString(x.Service), sqlString(x.Client)))
 		}
 		stmts = append(stmts, "COMMIT;")
-		if _, err := Output("sqlite3", path, strings.Join(stmts, "\n")); err != nil {
-			res.Failed = append(res.Failed, targets...)
+		if _, err := Output("sqlite3", "-cmd", ".timeout 5000", path, strings.Join(stmts, "\n")); err != nil {
+			res.Failed = append(res.Failed, needSQL...)
 			return
 		}
 		Output("killall", "tccd")
@@ -624,7 +681,7 @@ func PruneDeadPermissions(p *UserPolicy, apps map[string]App, dryRun bool) Prune
 		for _, r := range remaining {
 			still[r.ID()] = true
 		}
-		for _, x := range targets {
+		for _, x := range needSQL {
 			if still[x.ID()] {
 				res.Failed = append(res.Failed, x)
 			} else {
