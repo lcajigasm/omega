@@ -296,8 +296,8 @@ func (m *pilotModel) hero(w, h int) []string {
 	var rows []string
 	switch {
 	case h >= 26 && w >= 80:
-		// The big Ω, with the bubble at the height of its eyes and what is
-		// running under it.
+		// The big Ω instrument, with the bubble beside its meter and what
+		// is running under it.
 		art := avatar(mood, m.pulse.doing, frame)
 		rw := w - avatarWidth - 2
 		side := append([]string{"", ""}, m.bubble(rw, 3, 1)...)

@@ -19,6 +19,10 @@ import (
 // testPilot is an unattended run on a terminal of the given size.
 func testPilot(t *testing.T, width, height int) *pilotModel {
 	t.Helper()
+	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("OMEGA_ASCII", "")
+	t.Setenv("NO_COLOR", "")
+	setGlyphs(false)
 	i18n.Init("en")
 	stages := append([]GuideStage(nil), guideFixture...)
 	stages[3].Selected = false
@@ -62,12 +66,12 @@ func TestPilotScreen(t *testing.T) {
 	got := screen(m.View(), 100, 30)
 	for _, want := range []string{
 		"Stage 2 of 3", "Update", "omega update", // the stage it is on
-		"Bash(softwareupdate -ia) failed (exit 2). I note it and move on.", // the reaction to the failure, which outranks the refusal that came after
+		"Bash(softwareupdate -ia) failed (exit 2). I note it and", // the reaction to the failure, which outranks the refusal that came after
 		"Bash(brew upgrade)", "└ ==> Upgrading 4 outdated packages", // what is running now
 		"ROUTE", "1/3", "✓ Check omega", "Clean up", // the route
 		"DONE SO FAR", "actions: 2 done · 1 failed · 1 denied", "✓ Remember(pipx needs Python 3.13)", // the summary so far
 		"✓ Bash(brew update)", "✗ Bash(softwareupdate -ia)", "exit 2", "⊘ Bash(docker volume prune -f) · Unattended run", "denied",
-		"─ Check omega", "─ Update", "$0.0123", "claude-haiku-5-5", "▀▄      ▄▀", "▄▄██████▄▄", "UPDATING", "ctrl+c stop the run",
+		"─ Check omega", "─ Update", "$0.0123", "claude-haiku-5-5", "!", "████████████", "UPDATING", "ctrl+c stop the run",
 		"FOR YOU LATER", "Update · exit 2", "╭─ Stage 2 of 3", "omega update", "about", // what needs the user, the bubble, the estimate
 	} {
 		if !strings.Contains(got, want) {
@@ -95,7 +99,7 @@ func TestPilotScreen(t *testing.T) {
 	if _, cmd := m.Update(key("ctrl+c")); cmd != nil || !cancelled || !m.host.stop.Load() {
 		t.Errorf("ctrl+c: cancelled %v, stop %v, cmd %v", cancelled, m.host.stop.Load(), cmd)
 	}
-	if got := screen(m.View(), 100, 30); !strings.Contains(got, "ctrl+c again to leave now") || !strings.Contains(got, "──      ──") {
+	if got := screen(m.View(), 100, 30); !strings.Contains(got, "ctrl+c again to leave now") || !strings.Contains(got, "╺────────────╸") {
 		t.Errorf("stopping is not shown:\n%s", got)
 	}
 	if _, cmd := m.Update(key("ctrl+c")); cmd == nil {
@@ -120,7 +124,7 @@ func TestPilotSmallMascot(t *testing.T) {
 	m.Update(pilotStageMsg{idx: 1, ord: 2, of: 3})
 	m.frame = 10 // not on a blink
 	got := screen(m.View(), 100, 22)
-	if !strings.Contains(got, "▄█▀▀▀▀█▄") || strings.Contains(got, "▄▄██████▄▄") || !strings.Contains(got, "Stage 2 of 3") {
+	if !strings.Contains(got, "███▄") || strings.Contains(got, "░████████████░") || !strings.Contains(got, "Stage 2 of 3") {
 		t.Errorf("a terminal 22 lines high:\n%s", got)
 	}
 }
@@ -152,10 +156,10 @@ func TestPilotSmallTerminal(t *testing.T) {
 // The mascot's face and gauge follow the run.
 func TestMascot(t *testing.T) {
 	plain := func(art []string) string { return stripANSI(strings.Join(art, "\n")) }
-	faces := map[int]string{moodWork: "▪  ▪", moodOops: ">  <", moodHappy: "^  ^", moodSad: "─  ─", moodStop: "─  ─"}
-	for mood, face := range faces {
+	// Small Ω keeps a fixed silhouette; mood rides on colour and the meter.
+	for mood := moodIdle; mood <= moodStop; mood++ {
 		art := mascot(mood, doScan, 10)
-		if len(art) != mascotHeight || !strings.Contains(plain(art), face) {
+		if len(art) != mascotHeight || !strings.Contains(plain(art), "██") {
 			t.Errorf("mood %d:\n%s", mood, plain(art))
 		}
 		for _, line := range art {
@@ -164,10 +168,13 @@ func TestMascot(t *testing.T) {
 			}
 		}
 	}
+	if art := plain(mascot(moodStop, doScan, 10)); !strings.Contains(art, "────") {
+		t.Errorf("stopped strip:\n%s", art)
+	}
 	// The big Ω: every frame of every mood and kind of work has the same
 	// size, and the word above it says what the run is doing.
 	for mood, word := range map[int]string{moodIdle: "STANDING BY", moodThink: "THINKING", moodHappy: "DONE", moodStop: "STOPPING"} {
-		if art := plain(avatar(mood, doScan, 10)); !strings.Contains(art, word) || !strings.Contains(art, "██        ██") {
+		if art := plain(avatar(mood, doScan, 10)); !strings.Contains(art, word) || !strings.Contains(art, "████████            ████████") {
 			t.Errorf("mood %d:\n%s", mood, art)
 		}
 	}
@@ -208,12 +215,12 @@ func TestMascot(t *testing.T) {
 	if len(gauges) < 4 {
 		t.Errorf("the gauge hardly changes with the work: %v", gauges)
 	}
-	// Without block characters, the drawing in ASCII.
+	// OMEGA_ASCII keeps the same silhouette, with an ASCII meter and no blocks.
 	t.Setenv("OMEGA_ASCII", "1")
-	if art := plain(avatar(moodIdle, doIdle, 10)); !strings.Contains(art, "( o )   ( o )") || strings.Contains(art, "█") {
+	if art := plain(avatar(moodIdle, doIdle, 10)); !strings.Contains(art, "[") || !strings.Contains(art, "############") || strings.Contains(art, "█") {
 		t.Errorf("ASCII:\n%s", art)
 	}
-	if art := plain(mascot(moodHappy, doDone, 10)); !strings.Contains(art, "^ ^") || strings.Contains(art, "█") {
+	if art := plain(mascot(moodHappy, doDone, 10)); !strings.Contains(art, "####") || strings.Contains(art, "█") {
 		t.Errorf("ASCII small:\n%s", art)
 	}
 	t.Setenv("OMEGA_ASCII", "")
@@ -271,7 +278,7 @@ func TestPilotReport(t *testing.T) {
 		"━━ Check omega · done", "omega is set up",
 		"━━ Update · ended with an error · 1m00s", "Everything is up to date.", "macOS could not be updated.", "! the model stopped answering", "✗ Bash(sleep 100)",
 		"✗ Bash(softwareupdate -ia) · exit 2", "⊘ Bash(docker volume prune -f) · denied · It needs a person.", "Run log: /tmp/run.md",
-		"━━ Clean up · done", "─ ─ ─ ─ ─", "Finished, but 1 of the 3 stages that ran ended with an error.", "actions: 0 done · 2 failed · 1 denied",
+		"━━ Clean up · done", "╺────────────╸", "Finished, but 1 of the 3 stages that ran ended with an error.", "actions: 0 done · 2 failed · 1 denied",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the report does not say %q:\n%s", want, got)
@@ -285,7 +292,7 @@ func TestPilotReport(t *testing.T) {
 	ok.Update(pilotStageMsg{idx: 0, ord: 1, of: 1})
 	ok.Update(pilotEndMsg{idx: 0})
 	ok.Update(pilotFinishMsg{})
-	if got := stripANSI(strings.Join(ok.report(), "\n")); !strings.Contains(got, "▮ ▮ ▮ ▮ ▮") || !strings.Contains(got, "All done: no stage failed.") {
+	if got := stripANSI(strings.Join(ok.report(), "\n")); !strings.Contains(got, "╺▮▮▮▮▮▮▮▮▮▮▮▮╸") || !strings.Contains(got, "All done: no stage failed.") {
 		t.Errorf("a clean run:\n%s", got)
 	}
 }

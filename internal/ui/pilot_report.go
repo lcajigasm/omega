@@ -98,9 +98,15 @@ func (m *pilotModel) report() []string {
 		mood, verdict = moodSad, errStyle.Render(i18n.T("pilot.bye_failed", failedStages, ran))
 	}
 	ok, failed, denied := m.tally(-1)
-	side := []string{"", "", "", "", verdict, mutedStyle.Render(i18n.T("pilot.tally", ok, failed, denied)), "", "", "", ""}
+	side := make([]string, avatarHeight)
+	side[4] = verdict
+	side[5] = mutedStyle.Render(i18n.T("pilot.tally", ok, failed, denied))
 	for i, line := range drawAvatar(mood, doDone, 3, false) {
-		lines = append(lines, strings.TrimRight(" "+line+"  "+side[i], " "))
+		right := ""
+		if i < len(side) {
+			right = side[i]
+		}
+		lines = append(lines, strings.TrimRight(" "+line+"  "+right, " "))
 	}
 	return lines
 }
