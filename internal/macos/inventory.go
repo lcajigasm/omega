@@ -27,11 +27,13 @@ type Inventory struct {
 	NoBTM bool
 
 	Permissions []Permission
-	// NoTCC is set when the user's privacy database could not be read: the
-	// terminal needs Full Disk Access. NoSystemTCC is set when the system-wide
-	// privacy database could not be read either.
+	// NoTCC is set when the user's privacy database could not be read.
+	// UserTCCKind narrows why: UserTCCMissingFDA (grant Full Disk Access) or
+	// UserTCCSealed (macOS 27+ ProtectedSystem — FDA does not help). NoSystemTCC
+	// is set when the system-wide privacy database could not be read either.
 	NoTCC       bool
 	NoSystemTCC bool
+	UserTCCKind string
 	AppList     []AppInfo
 	Leftovers   []Leftover
 }
@@ -69,6 +71,11 @@ func Load(p *UserPolicy, sections ...string) (*Inventory, error) {
 	defer func() { <-appsDone }()
 	if all || want["permissions"] {
 		inv.Permissions, inv.NoTCC, inv.NoSystemTCC = PermissionsWithStatus(p, inv.Apps)
+		if inv.NoTCC {
+			inv.UserTCCKind = ClassifyUserTCC()
+		} else {
+			inv.UserTCCKind = UserTCCReadable
+		}
 	}
 	if all || want["dock"] {
 		d, err := ReadDock(true)
@@ -457,11 +464,21 @@ func (inv *Inventory) reportPermissions(b *strings.Builder) {
 		if host == "" {
 			host = "the app that runs omega"
 		}
-		fmt.Fprintf(b, "NOTE: the user's privacy database could not be read, so only system-wide permissions (Full Disk Access, Accessibility, "+
-			"Screen Recording, Input Monitoring, Developer Tools, App Management) are listed. To see the rest (Files & Folders, Automation, "+
-			"Camera, Microphone, data from other apps), %s needs Full Disk Access. omega asks the user for it on a card "+
-			"of its own and reads the inventory again when it is granted; if a NOTE below says it was not, name %s in the summary "+
-			"(`%s` opens the pane).\n", host, host, PrivacyPane("SystemPolicyAllFiles"))
+		if inv.UserTCCKind == UserTCCSealed {
+			fmt.Fprintf(b, "NOTE: the per-user privacy database is sealed on this macOS (moved under ProtectedSystem). "+
+				"Even with Full Disk Access, omega cannot list App Management, Files & Folders, Automation, Camera or Microphone. "+
+				"Path-keyed clutter such as dozens of identical \"node\" rows under App Management can only be cleared with "+
+				"`tccutil reset SystemPolicyAppBundles` (change: perm-reset-all:SystemPolicyAppBundles) or by hand in System Settings "+
+				"(%s). Active apps will ask again once. System-wide permissions below (Full Disk Access, Accessibility, "+
+				"Screen Recording, Input Monitoring) still come from the readable system database.\n",
+				PrivacyPane("SystemPolicyAppBundles"))
+		} else {
+			fmt.Fprintf(b, "NOTE: the user's privacy database could not be read, so only system-wide permissions (Full Disk Access, Accessibility, "+
+				"Screen Recording, Input Monitoring, Developer Tools) are listed. App Management, Files & Folders, Automation, "+
+				"Camera, Microphone and data from other apps live in the user database. To see them, %s needs Full Disk Access. "+
+				"omega asks the user for it on a card of its own and reads the inventory again when it is granted; if a NOTE below "+
+				"says it was not, name %s in the summary (`%s` opens the pane).\n", host, host, PrivacyPane("SystemPolicyAllFiles"))
+		}
 	}
 	stale := inv.StalePermissions()
 	fmt.Fprintf(b, "%d entries, %d left over.\n", len(inv.Permissions), len(stale))

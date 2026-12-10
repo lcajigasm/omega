@@ -141,15 +141,25 @@ permission asks again. For each entry you pick, omega:
    failure, never as done, and omega opens the settings pane where you can
    select it and press –.
 
-Step 2 and reading your own entries (Files & Folders, Automation, Camera, data
-from other apps) need **Full Disk Access** for the terminal that runs omega.
-Without it omega says so and lists only the system-wide permissions (Full Disk
-Access, Accessibility, Screen Recording, Input Monitoring, Developer Tools).
-Those live in a database macOS protects from every app, so omega can find the
-stale ones but you remove them in System Settings: for those omega does not try
-and fail, it opens the pane and names the entry to select. The AI cannot touch either
-database: a command that writes to `TCC.db` is blocked. The Local Network list
-is stored elsewhere and is not covered.
+Step 2 and reading your own entries (App Management, Files & Folders,
+Automation, Camera, data from other apps) need **Full Disk Access** for the
+terminal that runs omega on macOS 26 and earlier. Without it omega says so and
+lists only the system-wide permissions (Full Disk Access, Accessibility, Screen
+Recording, Input Monitoring, Developer Tools). Those live in a database macOS
+protects from every app (SIP), so omega can find the stale ones but you remove
+them in System Settings: for those omega does not try and fail, it opens the
+pane and names the entry to select.
+
+**macOS 27+:** the per-user privacy database moved under a ProtectedSystem
+container. Even with Full Disk Access, no third-party tool can list or edit it.
+App Management (where Claude Desktop, Cursor and Homebrew leave a new `node`
+row on every update) therefore cannot be cleaned row by row from omega. In that
+case `omega mac permissions` offers Apple's supported cleanup:
+`tccutil reset SystemPolicyAppBundles`, which clears the whole App Management
+list; apps that still need it ask once next time. You can also open the pane and
+press – on each duplicate when the button is available. The AI cannot touch
+either database: a command that writes to `TCC.db` is blocked. The Local Network
+list is stored elsewhere and is not covered.
 
 ### When macOS blocks omega itself
 

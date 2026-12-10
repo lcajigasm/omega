@@ -1,7 +1,10 @@
 package macos
 
 import (
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	posix "path"
 	"path/filepath"
@@ -15,6 +18,65 @@ import (
 	"github.com/lcajigasm/omega/internal/config"
 	"github.com/lcajigasm/omega/internal/i18n"
 )
+
+// Why the user's privacy database could not be listed.
+const (
+	UserTCCReadable   = "readable"    // opened and queried
+	UserTCCMissingFDA = "missing-fda" // classic path exists but Full Disk Access is missing
+	UserTCCSealed     = "sealed"      // macOS 27+: DB moved to ProtectedSystem; even FDA cannot read it
+)
+
+// SealedUserServices are permissions stored in the per-user TCC database that
+// commonly accumulate path-keyed duplicates (dozens of identical "node" rows in
+// App Management from Claude Desktop, Cursor, Homebrew…). When the user DB is
+// sealed they cannot be enumerated, so omega offers a whole-service reset.
+func SealedUserServices() []string {
+	return []string{"SystemPolicyAppBundles"}
+}
+
+// macOSMajor is the first component of sw_vers -productVersion (27 on macOS 27).
+// Tests replace it.
+var macOSMajor = func() int {
+	out, err := Output("sw_vers", "-productVersion")
+	if err != nil {
+		return 0
+	}
+	major, _, _ := strings.Cut(strings.TrimSpace(string(out)), ".")
+	n, _ := strconv.Atoi(major)
+	return n
+}
+
+// ClassifyUserTCC reports whether the per-user privacy database can be listed,
+// and why not: missing Full Disk Access, or sealed on macOS 27+.
+func ClassifyUserTCC() string {
+	path := tccDBs()[0]
+	err := canRead(path)
+	if err == nil || errors.Is(err, io.EOF) {
+		return UserTCCReadable
+	}
+	if denied(err) {
+		return UserTCCMissingFDA
+	}
+	// ENOENT (or other): the classic ~/Library/.../TCC.db path is gone. On
+	// macOS 27 the database lives under ProtectedSystem and cannot be opened
+	// even with Full Disk Access; on older releases ENOENT usually means the
+	// process lacks FDA and the path is hidden, or no grant was ever written.
+	if probeFullDiskAccessDirs() == AccessGranted || macOSMajor() >= 27 {
+		return UserTCCSealed
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return UserTCCMissingFDA
+	}
+	return UserTCCSealed
+}
+
+// ResetService forgets every decision of one permission for the current user.
+// It is the only supported way to clear path-keyed App Management rows when the
+// user TCC database is sealed.
+func ResetService(service string) error {
+	_, err := Output("tccutil", "reset", ShortService(service))
+	return err
+}
 
 // Permission is one entry of the privacy database (TCC): what System
 // Settings → Privacy & Security lists under each permission.

@@ -2,6 +2,7 @@ package macos
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,52 @@ import (
 	"github.com/lcajigasm/omega/internal/config"
 	"github.com/lcajigasm/omega/internal/i18n"
 )
+
+func TestClassifyUserTCC(t *testing.T) {
+	oldRead, oldDir, oldMajor, oldDBs := canRead, canReadDir, macOSMajor, tccDBs
+	t.Cleanup(func() { canRead, canReadDir, macOSMajor, tccDBs = oldRead, oldDir, oldMajor, oldDBs })
+	tccDBs = func() []string { return []string{"/user/TCC.db", "/system/TCC.db"} }
+
+	canRead = func(string) error { return nil }
+	if got := ClassifyUserTCC(); got != UserTCCReadable {
+		t.Fatalf("openable path: got %s", got)
+	}
+
+	canRead = func(string) error { return fs.ErrPermission }
+	if got := ClassifyUserTCC(); got != UserTCCMissingFDA {
+		t.Fatalf("permission denied: got %s", got)
+	}
+
+	canRead = func(string) error { return fs.ErrNotExist }
+	canReadDir = func(string) error { return nil }
+	macOSMajor = func() int { return 15 }
+	if got := ClassifyUserTCC(); got != UserTCCSealed {
+		t.Fatalf("ENOENT with FDA: got %s", got)
+	}
+
+	canReadDir = func(string) error { return fs.ErrPermission }
+	macOSMajor = func() int { return 27 }
+	if got := ClassifyUserTCC(); got != UserTCCSealed {
+		t.Fatalf("ENOENT on macOS 27 without FDA probe: got %s", got)
+	}
+
+	macOSMajor = func() int { return 15 }
+	if got := ClassifyUserTCC(); got != UserTCCMissingFDA {
+		t.Fatalf("ENOENT on older macOS without FDA: got %s", got)
+	}
+}
+
+func TestPermissionsReportSealedUserTCC(t *testing.T) {
+	r := (&Inventory{NoTCC: true, UserTCCKind: UserTCCSealed}).Report("permissions")
+	for _, want := range []string{"sealed", "ProtectedSystem", "SystemPolicyAppBundles", "node"} {
+		if !strings.Contains(r, want) {
+			t.Errorf("sealed report lacks %q:\n%s", want, r)
+		}
+	}
+	if strings.Contains(r, "needs Full Disk Access") {
+		t.Errorf("sealed report must not blame missing FDA:\n%s", r)
+	}
+}
 
 // fakeTCC serves canned privacy databases through Output.
 func fakeTCC(t *testing.T, user, system string, userErr error) {
@@ -117,8 +164,11 @@ func TestPermissionsWithoutFullDiskAccess(t *testing.T) {
 	if len(perms) != 1 || perms[0].Verdict != Disable {
 		t.Fatalf("system entries are still listed: %+v", perms)
 	}
-	if r := (&Inventory{Permissions: perms, NoTCC: true}).Report("permissions"); !strings.Contains(r, "Full Disk Access") {
+	if r := (&Inventory{Permissions: perms, NoTCC: true, UserTCCKind: UserTCCMissingFDA}).Report("permissions"); !strings.Contains(r, "Full Disk Access") {
 		t.Errorf("the report must say how to get the rest:\n%s", r)
+	}
+	if r := (&Inventory{Permissions: perms, NoTCC: true, UserTCCKind: UserTCCMissingFDA}).Report("permissions"); strings.Contains(r, "App Management) are listed") {
+		t.Errorf("App Management is per-user, not system-wide:\n%s", r)
 	}
 	// When BOTH user and system databases are unreadable, the report must not
 	// claim there are 0 left over entries.
