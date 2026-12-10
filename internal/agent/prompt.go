@@ -234,8 +234,9 @@ var macTaskPrompts = map[string]string{
 		"(the developer, the program path, web_search when needed) and recommend. For each shortcut conflict, ask me who keeps the combo with " +
 		"propose_actions (multiple: false, the recommended owner first, each option saying what the others would move to), then move the others " +
 		"to a free alternative. For privacy permissions, offer to remove the entries left behind by binaries whose path is gone (bundled node " +
-		"copies pile up there with every update) and by apps that are no longer installed; if the list could not be read, tell me how to give " +
-		"the terminal Full Disk Access. For apps, show what I have not opened in months, what still runs under Rosetta and the leftovers of " +
+		"copies pile up there with every update) and by apps that are no longer installed; if the inventory says the user TCC is sealed " +
+		"(macOS 27+), offer perm-reset-all for App Management to clear duplicate node rows — FDA cannot list that pane; if it only lacks " +
+		"Full Disk Access, tell me how to grant it. For apps, show what I have not opened in months, what still runs under Rosetta and the leftovers of " +
 		"removed apps, and let me choose: never preselect removing an app. " +
 		"Offer the rest grouped by section with propose_actions (multiple: true), each option with what changes and why. " +
 		"Anything the inventory marks MANUAL ONLY is a switch macOS gives to the user alone: do not offer those as options you will apply and do not " +
@@ -306,8 +307,10 @@ func promptRules(goos string) string {
   marked as an app's default may have been changed by the user: say so when it matters. When the user decides something
   lasting (who owns a shortcut, an item to always keep or disable), save it with mac_policy.
 - For privacy permissions (System Settings → Privacy & Security) and installed apps, also use mac_inventory (sections permissions and
-  apps) and mac_change. Never edit the privacy database (TCC.db) yourself and never run tccutil reset without a client: that forgets
-  the permission for every app.
+  apps) and mac_change. Never edit the privacy database (TCC.db) yourself. Prefer per-client resets; a bare tccutil reset
+  of a whole service (perm-reset-all) forgets that permission for every app — offer it only when the inventory says the
+  user TCC is sealed (macOS 27+ ProtectedSystem: App Management "node" duplicates cannot be listed) or when single
+  SIP-protected rows cannot be removed, and only after the user agrees.
 - Everything omega does from the command line is yours to use when the user asks in words: install developer tools (dev_install,
   dev_activate), revert omega's changes on the Mac (mac_history, mac_undo), look at earlier runs (run_history), manage the notes
   (notes), read and change omega's settings (omega_settings), check its setup (omega_doctor) and see which models the provider offers, how they score and what they cost (model_ranking). Transcripts of earlier runs are

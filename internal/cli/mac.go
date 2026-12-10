@@ -120,8 +120,12 @@ func loadInventory(sections ...string) (*macos.Inventory, error) {
 		macNotice(r, ui.MarkWarn, i18n.T("mac.no_btm"))
 	}
 	if err == nil && inv.NoTCC {
-		macNotice(r, ui.MarkWarn, i18n.T("mac.no_tcc"))
-		offerFullDiskAccess()
+		if inv.UserTCCKind == macos.UserTCCSealed {
+			macNotice(r, ui.MarkWarn, i18n.T("mac.no_tcc_sealed"))
+		} else {
+			macNotice(r, ui.MarkWarn, i18n.T("mac.no_tcc"))
+			offerFullDiskAccess()
+		}
 	}
 	return inv, err
 }
@@ -369,7 +373,17 @@ func appWhy(inv *macos.Inventory, a macos.AppInfo) string {
 // database when SIP is off) are applied directly; SIP-protected system entries
 // are grouped by service so System Settings is opened once with live
 // verification (or an explicit service reset) instead of spamming open calls.
+// When the per-user TCC database is sealed (macOS 27+), it also offers a
+// whole-service reset of App Management — the only way to clear path-keyed
+// "node" duplicates that cannot be listed.
 func macPermissions(inv *macos.Inventory, tty bool) error {
+	r := ui.NewReport(os.Stdout)
+	var firstErr error
+	if inv.UserTCCKind == macos.UserTCCSealed {
+		if err := handleSealedUserPermissions(r, tty); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
 	var opts []ui.Option
 	changes := map[string]macos.Change{}
 	byID := map[string]macos.Permission{}
@@ -384,11 +398,10 @@ func macPermissions(inv *macos.Inventory, tty bool) error {
 		opts = append(opts, ui.Option{ID: c.ID, Label: x.Label(), Detail: detail, Badge: permWhy(x),
 			Risk: verdictRisk(x.Verdict), Selected: x.Verdict == macos.Disable})
 	}
-	r := ui.NewReport(os.Stdout)
 	fmt.Println(r.Muted(i18n.T("mac.perm_summary", len(inv.Permissions), len(opts))))
 	picked := pickChanges(i18n.T("mac.pick.permissions"), opts, changes, tty)
 	if len(picked) == 0 {
-		return nil
+		return firstErr
 	}
 	var autoPerms []macos.Permission
 	manualByService := map[string][]macos.Permission{}
@@ -411,7 +424,6 @@ func macPermissions(inv *macos.Inventory, tty bool) error {
 		}
 		autoPerms = append(autoPerms, x)
 	}
-	var firstErr error
 	if len(autoPerms) > 0 {
 		res := macos.PrunePermissions(autoPerms, false)
 		if len(res.Removed) > 0 {
@@ -430,6 +442,57 @@ func macPermissions(inv *macos.Inventory, tty bool) error {
 	for _, s := range manualOrder {
 		if err := handleManualSystemPermissions(r, inv, s, manualByService[s], tty); err != nil && firstErr == nil {
 			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+// handleSealedUserPermissions offers the only cleanup that works when macOS
+// seals the per-user TCC database: a whole-service tccutil reset (or opening
+// System Settings so the user can press –). App Management is the usual
+// offender — dozens of identical "node" rows from versioned binaries.
+func handleSealedUserPermissions(r *ui.Report, tty bool) error {
+	r.Blank()
+	macNotice(r, ui.MarkWarn, i18n.T("mac.perm_sealed_intro"))
+	var firstErr error
+	for _, service := range macos.SealedUserServices() {
+		svcName := macos.ServiceName(service)
+		if !tty {
+			macNotice(r, ui.MarkInfo, i18n.T("mac.perm_sealed_guide", svcName, service, svcName))
+			continue
+		}
+		opts := []ui.Option{
+			{ID: "reset", Label: i18n.T("mac.perm_sealed_opt_reset", svcName), Detail: i18n.T("mac.perm_sealed_opt_reset_detail", svcName), Risk: "dangerous", Selected: true},
+			{ID: "settings", Label: i18n.T("mac.perm_system_opt_settings"), Detail: i18n.T("mac.perm_sealed_opt_settings_detail"), Risk: "read-only"},
+			{ID: "skip", Label: i18n.T("mac.perm_system_opt_skip"), Risk: "read-only"},
+		}
+		choice, err := ui.Pick(i18n.T("mac.perm_sealed_pick", svcName), i18n.T("mac.pick_owner_hint"), opts, false, tty, os.Stdin, os.Stdout)
+		if err != nil || len(choice) == 0 || choice[0] == "skip" {
+			continue
+		}
+		switch choice[0] {
+		case "settings":
+			if err := macos.OpenPrivacyPane(service); err != nil {
+				macNotice(r, ui.MarkErr, err.Error())
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+			macNotice(r, ui.MarkInfo, i18n.T("mac.perm_sealed_guide", svcName, service, svcName))
+			_ = ask(i18n.T("mac.perm_system_wait"), "")
+		case "reset":
+			c := macos.ResetServiceChange(service)
+			if err := applyChanges([]macos.Change{c}); err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+			macNotice(r, ui.MarkOK, i18n.T("mac.perm_sealed_done", svcName))
+			if err := macos.OpenPrivacyPane(service); err == nil {
+				macNotice(r, ui.MarkInfo, i18n.T("mac.perm_sealed_verify", svcName))
+			}
 		}
 	}
 	return firstErr
@@ -991,7 +1054,13 @@ func runPermPrune(dryRun bool) error {
 	}
 	res := macos.PruneDeadPermissions(p, macos.InstalledApps(), dryRun)
 	if res.NoAccess {
-		fmt.Println(i18n.T("mac.no_tcc"))
+		if macos.ClassifyUserTCC() == macos.UserTCCSealed {
+			fmt.Println(i18n.T("mac.no_tcc_sealed"))
+			name := macos.ServiceName("SystemPolicyAppBundles")
+			fmt.Println(i18n.T("mac.perm_sealed_guide", name, "SystemPolicyAppBundles", name))
+		} else {
+			fmt.Println(i18n.T("mac.no_tcc"))
+		}
 	}
 	if len(res.Removed) > 0 {
 		fmt.Println(i18n.T("mac.perm_prune_removed", len(res.Removed), res.Backup))
