@@ -232,6 +232,14 @@ func MoveTTL(journal *Journal, original, category string, ttl time.Duration) (En
 	if trash == "" {
 		return Entry{}, ErrNoRestoreAvailable
 	}
+	// Linux CI and fresh accounts often have no Trash yet; create the
+	// FreeDesktop files/ dir (and macOS ~/.Trash when missing) before moving.
+	if err := os.MkdirAll(trash, 0o700); err != nil {
+		return Entry{}, err
+	}
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+		_ = os.MkdirAll(filepath.Join(filepath.Dir(trash), "info"), 0o700)
+	}
 	moved, err := moveUnique(original, trash)
 	if err != nil {
 		return Entry{}, err

@@ -1,8 +1,11 @@
 package quarantine
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -339,21 +342,40 @@ func TestReadableBytes(t *testing.T) {
 }
 
 func TestMoveMany(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("trash is not reachable from Go on Windows")
+	}
 	dir := t.TempDir()
-	trashDir := filepath.Join(dir, "trash")
-	os.MkdirAll(trashDir, 0o700)
-	j, _ := Open(filepath.Join(dir, "journal.json"))
+	home := filepath.Join(dir, "home")
+	os.MkdirAll(home, 0o700)
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
+	// Intentionally do not create Trash: Move must create it.
+	j, err := Open(filepath.Join(dir, "journal.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	var paths []string
 	for i := 0; i < 3; i++ {
 		p := filepath.Join(dir, "file"+string(rune('0'+i))+".txt")
-		os.WriteFile(p, []byte("content"), 0o600)
+		if err := os.WriteFile(p, []byte("content"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		paths = append(paths, p)
 	}
 
 	entries := MoveMany(j, paths, "test")
 	if len(entries) != 3 {
-		t.Errorf("entries = %d, want 3", len(entries))
+		t.Fatalf("entries = %d, want 3 (trash=%q)", len(entries), trashDir())
+	}
+	for _, e := range entries {
+		if _, err := os.Lstat(e.Moved); err != nil {
+			t.Errorf("moved path missing: %v", err)
+		}
+		if _, err := os.Lstat(e.Original); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("original still present: %s", e.Original)
+		}
 	}
 }
 
