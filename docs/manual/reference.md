@@ -210,12 +210,12 @@ omega [task] [options]
 | `--only`, `--skip` | `omega full` and `omega ultra`: the stages to run or leave out, by id |
 | `-U, --unattended` | `omega full` only: the upkeep stages (doctor, analyze, health, update, clean, docker) with no questions, the sudo password asked once ([more](tasks.md#unattended-runs)) |
 | `-v, --version` | version |
-| `--no-ai`, `--offline` | run deterministically without calling an AI model. Only `full`, `quick`, `update`, `clean`, `analyze` and `health` exist without it: any other task, and a request in your own words, is an error |
+| `--no-ai` | run deterministically without calling an AI model. Only `full`, `quick`, `update`, `clean`, `analyze` and `health` exist without it: any other task, and a request in your own words, is an error |
 | `--json` | one JSON report on stdout; implies `--no-ai`. `omega full` has none |
 | `--format json\|text` | `json` is the same as `--json`, `text` the default; anything else is an error |
 | `-q, --quiet` | with `--no-ai`: suppress the progress lines |
 | `-v, --verbose` | with `--no-ai`: show the output of every command |
-| `--debug` | accepted, and reserved: it prints nothing more yet |
+| `--debug` | print debug-level logs to stderr |
 | `--fail-on-warning` | with `--no-ai`: exit with 2 if a check warns |
 | `--fail-on-outdated` | with `--no-ai`: exit with 2 if outdated packages are found |
 | `--fail-on-critical` | with `--no-ai`: exit with 1 if any step fails, checks included (a step that changes something and fails already does) |
@@ -243,7 +243,7 @@ The run without AI speaks your language, its summary included. The JSON report k
 | `omega docker` | measure Docker and clean what you select |
 | `omega menu` | home screen: every command on one screen, started with Enter |
 | `omega full [--only a,b] [--skip a,b]` | everything, stage by stage in one interface: choose the stages, see what each does and why, skip, repeat or stop |
-| `omega ultra [--review] [--only a,b] [--skip a,b]` | every stage of `omega full` plus the deep clean (`deep`) and every review (`care`), on stronger models: a read-only audit first, then one interactive plan you review and tick; `--review` reopens the saved plan without auditing again; needs a terminal and refuses `--yes`, `--auto`, `--no-ai`, `--offline` and `--json` ([more](tasks.md#everything-deeper-omega-ultra)); `omega deep` is the same |
+| `omega ultra [--review] [--only a,b] [--skip a,b]` | every stage of `omega full` plus the deep clean (`deep`) and every review (`care`), on stronger models: a read-only audit first, then one interactive plan you review and tick; `--review` reopens the saved plan without auditing again; needs a terminal and refuses `--yes`, `--auto`, `--no-ai` and `--json` ([more](tasks.md#everything-deeper-omega-ultra)); `omega deep` is the same |
 | `omega magic [--check] [--review] [--only a,b] [--skip a,b]` | checks that omega has every required permission first (Full Disk Access, Automation, App Management on macOS, plus provider and sudo readiness), guides you through granting any that are missing, and then runs the complete two-stage ultra suite ([more](tasks.md#permissions-first-then-the-whole-suite-omega-magic)) |
 | `omega unattended [--only a,b] [--skip a,b]` | `omega full --unattended`: upkeep only (checks, updates, caches) with no questions, the sudo password asked once and every approval answered yes; it never changes how you set up the machine |
 | `omega mac [status\|login\|background\|menubar\|dock\|shortcuts]` | review what runs at login and in the background, the menu bar, the Dock and shortcut conflicts (AI-guided without a subcommand) |

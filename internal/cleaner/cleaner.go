@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/lcajigasm/omega/internal/runner"
 	"io"
 	"io/fs"
 	"net/url"
@@ -23,6 +22,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lcajigasm/omega/internal/quarantine"
+	"github.com/lcajigasm/omega/internal/runner"
 )
 
 var goos = runtime.GOOS
@@ -328,6 +330,25 @@ func FindArtifacts(roots []string, daysOld int) []ArtifactDir {
 // PruneArtifact removes the specified artifact directory.
 func PruneArtifact(path string) error {
 	return os.RemoveAll(path)
+}
+
+// PruneArtifactQuarantine moves the specified artifact to the system Trash and
+// records the move in the given journal. On Windows it falls back to
+// os.RemoveAll (no accessible recycle bin) and returns ErrNoRestoreAvailable.
+// If journal is nil, falls back to PruneArtifact.
+func PruneArtifactQuarantine(journal *quarantine.Journal, path string) error {
+	if journal == nil {
+		return PruneArtifact(path)
+	}
+	_, err := quarantine.Move(journal, path, "clean")
+	if err != nil {
+		if errors.Is(err, quarantine.ErrNoRestoreAvailable) {
+			// Windows: no Trash accessible, fall back to remove.
+			return PruneArtifact(path)
+		}
+		return err
+	}
+	return nil
 }
 
 // ScanOptions say how FindDuplicates and FindLargeFiles walk a folder.

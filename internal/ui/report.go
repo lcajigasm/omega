@@ -83,6 +83,8 @@ func (r *Report) Title(title, detail string) {
 	if asciiMode() {
 		mark = ""
 	}
+	title = sanitize(title)
+	detail = sanitize(detail)
 	s := r.accent.Render(mark + title)
 	if detail != "" {
 		s += r.muted.Render("  " + gl.Sep + " " + detail)
@@ -93,6 +95,7 @@ func (r *Report) Title(title, detail string) {
 // Section starts a block with a heading. count, when not negative, is shown
 // after it in a fainter colour.
 func (r *Report) Section(name string, count int) {
+	name = sanitize(name)
 	s := r.accent.Render(strings.ToUpper(name))
 	if count >= 0 {
 		s += " " + r.faint.Render(fmt.Sprint(count))
@@ -125,6 +128,8 @@ func (r *Report) Glyph(m Mark) string {
 // Check writes "  ✓ label   value", the label padded to labelWidth so the
 // values of consecutive lines line up. value is wrapped under itself.
 func (r *Report) Check(m Mark, label string, labelWidth int, value string) {
+	label = sanitize(label)
+	value = sanitize(value)
 	head := "  " + r.Glyph(m) + " " + r.bold.Render(pad(label, labelWidth))
 	if value == "" {
 		fmt.Fprintln(r.w, strings.TrimRight(head, " "))
@@ -143,6 +148,7 @@ func (r *Report) Check(m Mark, label string, labelWidth int, value string) {
 
 // Line writes text indented by two spaces, wrapped to the width.
 func (r *Report) Line(text string) {
+	text = sanitize(text)
 	for _, l := range wrapText(text, r.width-2) {
 		fmt.Fprintln(r.w, "  "+l)
 	}
@@ -150,6 +156,7 @@ func (r *Report) Line(text string) {
 
 // Detail writes a fainter, further indented line under the previous one.
 func (r *Report) Detail(text string) {
+	text = sanitize(text)
 	for _, l := range wrapText(text, r.width-6) {
 		fmt.Fprintln(r.w, "    "+r.muted.Render(l))
 	}
@@ -157,6 +164,7 @@ func (r *Report) Detail(text string) {
 
 // Hint writes a closing suggestion: "› text".
 func (r *Report) Hint(text string) {
+	text = sanitize(text)
 	lines := wrapText(text, r.width-4)
 	for i, l := range lines {
 		if i == 0 {
@@ -171,14 +179,14 @@ func (r *Report) Hint(text string) {
 func (r *Report) Blank() { fmt.Fprintln(r.w) }
 
 // Muted, Faint, Bold, OK, Warn and Err colour a span for use inside a line.
-func (r *Report) Muted(s string) string { return r.muted.Render(s) }
-func (r *Report) Faint(s string) string { return r.faint.Render(s) }
-func (r *Report) Bold(s string) string  { return r.bold.Render(s) }
-func (r *Report) OK(s string) string    { return r.ok.Render(s) }
-func (r *Report) Warn(s string) string  { return r.warn.Render(s) }
-func (r *Report) Err(s string) string   { return r.err.Render(s) }
+func (r *Report) Muted(s string) string { return r.muted.Render(sanitize(s)) }
+func (r *Report) Faint(s string) string { return r.faint.Render(sanitize(s)) }
+func (r *Report) Bold(s string) string  { return r.bold.Render(sanitize(s)) }
+func (r *Report) OK(s string) string    { return r.ok.Render(sanitize(s)) }
+func (r *Report) Warn(s string) string  { return r.warn.Render(sanitize(s)) }
+func (r *Report) Err(s string) string   { return r.err.Render(sanitize(s)) }
 func (r *Report) Accent(s string) string {
-	return r.accent.Render(s)
+	return r.accent.Render(sanitize(s))
 }
 
 // Column describes one column of a Table.
@@ -199,12 +207,12 @@ type Column struct {
 func (r *Report) Table(cols []Column, rows [][]string, marks []Mark) {
 	widths := make([]int, len(cols))
 	for i, c := range cols {
-		widths[i] = max(c.Min, lipgloss.Width(c.Title))
+		widths[i] = max(c.Min, lipgloss.Width(sanitize(c.Title)))
 	}
 	for _, row := range rows {
 		for i := range cols {
 			if i < len(row) && !cols[i].Wrap {
-				if w := lipgloss.Width(row[i]); w > widths[i] {
+				if w := lipgloss.Width(sanitize(row[i])); w > widths[i] {
 					widths[i] = w
 				}
 			}
@@ -230,6 +238,7 @@ func (r *Report) Table(cols []Column, rows [][]string, marks []Mark) {
 		}
 	}
 	cell := func(i int, s string) string {
+		s = sanitize(s)
 		if cols[i].Wrap {
 			return s
 		}

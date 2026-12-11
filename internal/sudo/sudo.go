@@ -69,6 +69,17 @@ func realSudo() string {
 	return "/usr/bin/sudo"
 }
 
+// sudoPath returns the sudo binary path or "" when sudo is not on PATH.
+// Used by Validate and Passwordless to fail fast on platforms without sudo.
+func sudoPath() string {
+	if p, err := lookPath("sudo"); err == nil {
+		if abs, err := filepath.Abs(p); err == nil && !strings.Contains(abs, "omega-sudo-") {
+			return abs
+		}
+	}
+	return ""
+}
+
 // Start creates the wrapper, the askpass helper and the socket.
 func Start(ask AskFunc, password string) (*Bridge, error) {
 	dir, err := os.MkdirTemp("", "omega-sudo-")
@@ -182,8 +193,13 @@ func (b *Bridge) handle(conn net.Conn) {
 }
 
 // Validate checks a password with sudo itself, ignoring any cached ticket.
+// Returns false when sudo is not available (e.g. Windows).
 func Validate(password string) bool {
-	cmd := exec.Command("/usr/bin/sudo", "-S", "-k", "-v", "-p", "")
+	path := sudoPath()
+	if path == "" {
+		return false
+	}
+	cmd := exec.Command(path, "-S", "-k", "-v", "-p", "")
 	cmd.Stdin = strings.NewReader(password + "\n")
 	setSession(cmd)
 	return cmd.Run() == nil
@@ -191,8 +207,13 @@ func Validate(password string) bool {
 
 // Passwordless reports whether sudo runs without a password here (NOPASSWD),
 // ignoring any cached ticket, so omega does not ask for one it never needs.
+// Returns false when sudo is not available (e.g. Windows).
 func Passwordless() bool {
-	cmd := exec.Command("/usr/bin/sudo", "-n", "-k", "true")
+	path := sudoPath()
+	if path == "" {
+		return false
+	}
+	cmd := exec.Command(path, "-n", "-k", "true")
 	setSession(cmd)
 	return cmd.Run() == nil
 }

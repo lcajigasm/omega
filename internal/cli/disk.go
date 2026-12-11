@@ -20,6 +20,7 @@ import (
 	"github.com/lcajigasm/omega/internal/cleaner"
 	"github.com/lcajigasm/omega/internal/gitops"
 	"github.com/lcajigasm/omega/internal/i18n"
+	"github.com/lcajigasm/omega/internal/quarantine"
 	"github.com/lcajigasm/omega/internal/ui"
 )
 
@@ -468,12 +469,16 @@ func pickArtifacts(found []cleaner.ArtifactDir) ([]cleaner.ArtifactDir, error) {
 }
 
 func pruneArtifacts(w io.Writer, chosen []cleaner.ArtifactDir) error {
+	journal, err := quarantine.Open(quarantine.DefaultPath())
+	if err != nil {
+		journal, _ = quarantine.Open(filepath.Join(os.TempDir(), "omega-journal-temp.json"))
+	}
 	r := ui.NewReport(w)
 	r.Blank()
 	failed := 0
 	var freed int64
 	for _, a := range chosen {
-		if err := cleaner.PruneArtifact(a.Path); err != nil {
+		if err := cleaner.PruneArtifactQuarantine(journal, a.Path); err != nil {
 			failed++
 			r.Check(ui.MarkErr, tildePath(a.Path), 0, err.Error())
 			continue

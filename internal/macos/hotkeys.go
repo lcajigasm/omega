@@ -156,7 +156,8 @@ var knownAppHotkeys = []appHotkey{
 func mustCombo(s string) Combo {
 	c, err := ParseCombo(s)
 	if err != nil {
-		panic(err)
+		fmt.Fprintf(os.Stderr, "omega: hotkey %s: %v (skipped)\n", s, err)
+		return Combo{}
 	}
 	return c
 }
@@ -180,6 +181,10 @@ func systemHotkeyList() []Hotkey {
 	for _, s := range systemHotkeys {
 		h := Hotkey{Owner: SystemOwner, Action: s.action, Combo: mustCombo(s.combo), Enabled: s.on, sysID: s.id, essential: s.essential,
 			Where: "System Settings → Keyboard → Keyboard Shortcuts"}
+		if h.Combo == (Combo{}) {
+			// Parsing failed (should not happen for hardcoded combos): skip.
+			continue
+		}
 		if e, ok := stored[strconv.Itoa(s.id)].(map[string]any); ok {
 			h.sysRaw = e
 			if _, ok := e["enabled"]; ok {
@@ -345,7 +350,11 @@ func Hotkeys(apps map[string]App) []Hotkey {
 			if !ok || (k.prefKey != "" && fromPrefs[b][k.prefKey]) {
 				continue
 			}
-			out = append(out, Hotkey{Owner: app.Name, Bundle: b, Action: k.action, Combo: mustCombo(k.combo), Enabled: true,
+			c := mustCombo(k.combo)
+			if c == (Combo{}) {
+				continue
+			}
+			out = append(out, Hotkey{Owner: app.Name, Bundle: b, Action: k.action, Combo: c, Enabled: true,
 				Assumed: true, Where: k.where, essential: k.essential, prefKey: k.prefKey, format: k.format, domain: b})
 		}
 	}
@@ -551,7 +560,11 @@ func (h Hotkey) undoSys() string {
 		def := Hotkey{sysID: h.sysID}
 		for _, s := range systemHotkeys {
 			if s.id == h.sysID {
-				return def.sysWrite(s.on, mustCombo(s.combo))
+				c := mustCombo(s.combo)
+				if c == (Combo{}) {
+					return ""
+				}
+				return def.sysWrite(s.on, c)
 			}
 		}
 		return ""

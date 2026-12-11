@@ -1,0 +1,219 @@
+// Package plan provides content-addressed plans with SHA-256 digests.
+// A plan is a JSON document listing mutations; apply refuses to run if
+// the document has changed since plan was written (guarding against the
+// world changing between plan and apply).
+//
+// Schema: plan → digest → apply (same digest) → done.
+// If the digest doesn't match, apply refuses with a clear message.
+package plan
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// Mutation records one planned mutation.
+type Mutation struct {
+	// ID is a stable identifier for this mutation (used by quarantine).
+	ID string `json:"id"`
+	// Action is what to do: "restore", "delete", "keep".
+	Action string `json:"action"`
+	// Original is the path the item had before quarantine.
+	Original string `json:"original,omitempty"`
+	// Moved is where the item currently lives (quarantine path).
+	Moved string `json:"moved,omitempty"`
+	// Category is the source (clean, disk, uninstall, deepclean).
+	Category string `json:"category,omitempty"`
+	// Size is the size in bytes.
+	Size int64 `json:"size,omitempty"`
+	// Reason explains why this action was recommended.
+	Reason string `json:"reason,omitempty"`
+	// TTL is the time-to-live for quarantine entries.
+	TTL string `json:"ttl,omitempty"`
+}
+
+// Plan is a content-addressed list of mutations with a digest.
+type Plan struct {
+	// Version of the plan schema.
+	Version int `json:"version"`
+	// WrittenAt is when the plan was generated.
+	WrittenAt time.Time `json:"written_at"`
+	// ExpiresAt is when the plan expires (nil = no expiry).
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	// Digest is the SHA-256 of the plan body (excluding Digest itself).
+	Digest string `json:"digest"`
+	// Mutations lists the planned actions.
+	Mutations []Mutation `json:"mutations"`
+}
+
+// Generate creates a new plan from mutations and computes its digest.
+func Generate(mutations []Mutation, ttl time.Duration) (*Plan, error) {
+	now := time.Now()
+	plan := &Plan{
+		Version:   1,
+		WrittenAt: now,
+		Mutations: mutations,
+	}
+	if ttl > 0 {
+		exp := now.Add(ttl)
+		plan.ExpiresAt = &exp
+	}
+	plan.Digest = digest(plan)
+	return plan, nil
+}
+
+// Load reads a plan from a JSON file.
+func Load(path string) (*Plan, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var p Plan
+	if err := json.Unmarshal(data, &p); err != nil {
+		return nil, fmt.Errorf("invalid plan: %w", err)
+	}
+	return &p, nil
+}
+
+// Save writes the plan to a JSON file.
+func (p *Plan) Save(path string) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o600)
+}
+
+// Valid checks whether the plan's digest matches and whether it has expired.
+func (p *Plan) Valid() error {
+	if p.Digest == "" {
+		return errors.New("plan has no digest")
+	}
+	if expected := digest(p); p.Digest != expected {
+		return fmt.Errorf("plan digest mismatch: file=%s, expected=%s (content changed since plan)", p.Digest, expected)
+	}
+	if p.ExpiresAt != nil && time.Now().After(*p.ExpiresAt) {
+		return fmt.Errorf("plan expired at %s", p.ExpiresAt.Format(time.RFC3339))
+	}
+	return nil
+}
+
+// TotalSize adds up the sizes of all mutations.
+func (p *Plan) TotalSize() int64 {
+	var total int64
+	for _, m := range p.Mutations {
+		total += m.Size
+	}
+	return total
+}
+
+// MutationsByCategory groups mutations by their category.
+func (p *Plan) MutationsByCategory() map[string][]Mutation {
+	m := make(map[string][]Mutation)
+	for _, mut := range p.Mutations {
+		if mut.Category != "" {
+			m[mut.Category] = append(m[mut.Category], mut)
+		}
+	}
+	return m
+}
+
+// digest computes the SHA-256 of the plan body (everything except Digest).
+func digest(p *Plan) string {
+	// Create a copy without Digest to compute hash.
+	clone := *p
+	clone.Digest = ""
+	data, _ := json.Marshal(clone)
+	h := sha256.Sum256(data)
+	return hex.EncodeToString(h[:])
+}
+
+// DefaultPath returns the default plan file path.
+func DefaultPath() string {
+	home, _ := os.UserHomeDir()
+	stateDir := os.Getenv("XDG_STATE_HOME")
+	if stateDir == "" {
+		stateDir = filepath.Join(home, ".local", "state")
+	}
+	return filepath.Join(stateDir, "omega", "latest-plan.json")
+}
+
+// WriteTemporary creates a plan in a temporary file and returns its path.
+// The caller should move it to the final path after verifying.
+func WriteTemporary(plan *Plan) (string, error) {
+	dir, err := os.MkdirTemp("", "omega-plan-")
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, "plan.json")
+	if err := plan.Save(path); err != nil {
+		os.RemoveAll(dir)
+		return "", err
+	}
+	return path, nil
+}
+
+// MutationsForAction returns mutations matching an action.
+func (p *Plan) MutationsForAction(action string) []Mutation {
+	var out []Mutation
+	for _, m := range p.Mutations {
+		if m.Action == action {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// FileExists checks whether at least one mutation's original path still exists.
+// Returns false if the world has changed.
+func (p *Plan) FileExists() bool {
+	for _, m := range p.Mutations {
+		if m.Original != "" {
+			if _, err := os.Lstat(m.Original); err != nil {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// Precondition checks that the plan is valid and the file still exists.
+func (p *Plan) Precondition() error {
+	if err := p.Valid(); err != nil {
+		return err
+	}
+	if !p.FileExists() {
+		return errors.New("planned items no longer exist; the world changed since the plan")
+	}
+	return nil
+}
+
+// SizeBytes returns the JSON size of the plan on disk.
+func (p *Plan) SizeBytes() int {
+	data, _ := json.Marshal(p)
+	return len(data)
+}
+
+// ReadableBytes converts bytes to a human-readable string.
+func ReadableBytes(n int64) string {
+	if n < 1024 {
+		return fmt.Sprintf("%d B", n)
+	}
+	if n < 1024*1024 {
+		return fmt.Sprintf("%.1f KB", float64(n)/1024)
+	}
+	if n < 1024*1024*1024 {
+		return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
+	}
+	return fmt.Sprintf("%.1f GB", float64(n)/(1024*1024*1024))
+}

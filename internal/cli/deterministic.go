@@ -92,7 +92,7 @@ func (f runFlags) wantsJSON() bool { return f.json || strings.EqualFold(f.format
 // that approves its own commands every week, on whatever a page or a file
 // told it. A scheduled run is the built-in steps and nothing else.
 func (f runFlags) deterministic() bool {
-	return f.noAI || f.offline || f.wantsJSON() || config.Scheduled()
+	return f.noAI || f.wantsJSON() || config.Scheduled()
 }
 
 // validate refuses a flag value omega would otherwise ignore or misread.
