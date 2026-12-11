@@ -11,12 +11,46 @@ import (
 	"github.com/lcajigasm/omega/internal/i18n"
 )
 
-// copyClipboard writes text to the clipboard. Tests replace it.
+// sanitize strips control characters, bidirectional control codes, ANSI
+// escape sequences, and non-printable Unicode from text before writing it
+// to the clipboard or sending OSC52 sequences.
+func sanitize(text string) string {
+	var out []rune
+	inEscape := false
+	for _, r := range text {
+		switch {
+		case r == '\x1b':
+			inEscape = true
+		case inEscape:
+			if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') {
+				inEscape = false
+			}
+		case r < '\x20' && r != '\t' && r != '\n' && r != '\r':
+			out = append(out, '?')
+		case r == '\x7f':
+			out = append(out, '?')
+		case r >= 0x200E && r <= 0x200F: // LRM, RLM
+			out = append(out, '?')
+		case r >= 0x202A && r <= 0x202E: // Bidi controls
+			out = append(out, '?')
+		case r >= 0xFFF0 && r <= 0xFFFF: // Non-characters
+			out = append(out, '?')
+		default:
+			out = append(out, r)
+		}
+	}
+	if len(out) == 0 {
+		return text
+	}
+	return string(out)
+}
+
 var copyClipboard = writeClipboard
 
 // writeClipboard copies text with OSC 52 (so a remote terminal receives it)
 // and with the OS clipboard when one is available. Either path is enough.
 func writeClipboard(text string) error {
+	text = sanitize(text)
 	oscErr := writeOSC52(text)
 	clipErr := clipboard.WriteAll(text)
 	if oscErr == nil || clipErr == nil {

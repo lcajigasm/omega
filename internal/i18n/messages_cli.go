@@ -705,6 +705,35 @@ var cliMessages = map[string][]string{
 		"aucun modèle à qui demander (%v). Voici ce que dit le manuel :", "kein Modell zum Fragen (%v). Das steht im Handbuch:",
 		"não há modelo a quem perguntar (%v). Eis o que diz o manual:",
 	},
+	// ---- omega restore ----
+	"cmd.restore": {"Restore items from quarantine", "Restaurar elementos de la cuarentena", "Restaurer des éléments de la quarantaine", "Elemente aus der Quarantäne wiederherstellen", "Restaurar itens da quarentena"},
+	"cmd.restore_long": {
+		"Reads the quarantine journal and restores items moved to trash.\n" +
+			"Without arguments lists entries; with a path restores that item;\n" +
+			"--all restores everything; --expired purges expired entries; --id <id> restores by stable id.",
+		"Lee el registro de cuarentena y restaura elementos movidos a la papelera.\n" +
+			"Sin argumentos muestra entradas; con una ruta restaura ese elemento;\n" +
+			"--all restaura todo; --expired elimina entradas expiradas; --id <id> restaura por id estable.",
+		"Lit le journal de quarantaine et restaure les éléments déplacés à la corbeille.\n" +
+			"Sans arguments affiche les entrées ; avec un chemin restaure cet élément ;\n" +
+			"--all restaure tout ; --expired supprime les expirés ; --id <id> restaure par id stable.",
+		"Liest das Quarantäne-Journal und stellt Elemente wieder her, die in den Papierkorb verschoben wurden.\n" +
+			"Ohne Argumente zeigt Einträge an; mit einem Pfad stellt es dieses Element wieder her;\n" +
+			"--all stellt alles wieder; --expired löscht abgelaufene Einträge; --id <id> stellt nach stabiler ID wieder.",
+		"Lê o jornal da quarentena e restaura itens movidos para a lixeira.\n" +
+			"Sem argumentos lista entradas; com um caminho restaura esse item;\n" +
+			"--all restaura tudo; --expired elimina expirados; --id <id> restaura por id estável.",
+	},
+	"restore.empty":      {"Nothing in quarantine yet.", "Nada en cuarentena todavía.", "Rien en quarantaine pour le moment.", "Noch nichts in der Quarantäne.", "Nada na quarentena ainda."},
+	"restore.ok":         {"restored", "restaurado", "restauré", "wiederhergestellt", "restaurado"},
+	"restore.ok_all":     {"all items restored", "todos los elementos restaurados", "tous les éléments restaurés", "alle Elemente wiederhergestellt", "todos os itens restaurados"},
+	"restore.not_found":  {"%s is not in quarantine", "%s no está en cuarentena", "%s n'est pas en quarantaine", "%s befindet sich nicht in der Quarantäne", "%s não está na quarentena"},
+	"restore.all":        {"restore all", "restaurar todo", "restaurer tout", "alles wiederherstellen", "restaurar tudo"},
+	"restore.expired":    {"purge expired quarantine entries", "purgar entradas de cuarentena caducadas", "purger les entrées de quarantaine expirées", "abgelaufene Quarantäne-Einträge löschen", "purgar entradas de quarentena expiradas"},
+	"restore.id":         {"restore the quarantine entry with this id", "restaurar la entrada de cuarentena con este id", "restaurer l'entrée de quarantaine avec cet id", "den Quarantäne-Eintrag mit dieser ID wiederherstellen", "restaurar a entrada de quarentena com este id"},
+	"restore.no_expired": {"no expired entries", "ninguna entrada expirada", "aucune entrée expirée", "keine abgelaufenen Einträge", "nenhuma entrada expirada"},
+	"restore.deleted":    {"deleted permanently", "eliminado permanentemente", "supprimé définitivement", "dauerhaft gelöscht", "excluído permanentemente"},
+	"restore.hint":       {"%d items in quarantine · %s total · run \"omega restore <path>\" to restore one, or \"--all\" · \"--expired\" to purge", "%d elementos en cuarentena · %s total · ejecuta \"omega restore <ruta>\" para restaurar uno, o \"--all\" · \"--expired\" para purgar", "%d éléments en quarantaine · %s total · lancez \"omega restore <chemin>\" pour en restaurer un, ou \"--all\" · \"--expired\" pour purger", "%d Elemente in Quarantäne · %s gesamt · führe \"omega restore <pfad>\" aus, um eines wiederherzustellen, oder \"--all\" · \"--expired\" zum Bereinigen", "%d itens na quarentena · %s total · execute \"omega restore <caminho>\" para restaurar um, ou \"--all\" · \"--expired\" para purgar"},
 }
 
 func init() {

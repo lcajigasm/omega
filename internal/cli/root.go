@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/signal"
 	"regexp"
@@ -52,7 +53,6 @@ type runFlags struct {
 	demo           bool
 	auto           bool
 	noAI           bool
-	offline        bool
 	json           bool
 	format         string
 	quiet          bool
@@ -199,6 +199,10 @@ func newRoot(f *runFlags) *cobra.Command {
 				// The job's own log grows every week: it is cut here.
 				scheduler.RotateLogs()
 			}
+			// --debug enables debug-level logging to stderr.
+			if f.debug {
+				initLogger(os.Stderr, slog.LevelDebug)
+			}
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -224,7 +228,7 @@ func newRoot(f *runFlags) *cobra.Command {
 		dockerCmd(), macCmd(), devCmd(), menuCmd(), group(configCmd()), stepsCmd(), notesCmd(), pendingCmd(),
 		logsCmd(), doctorCmd(), group(netCmd()), group(auditCmd()), privacyCmd(), group(gitCmd()), group(diskCmd()),
 		uninstallCmd(), skillsCmd(), agentsCmd(), assistCmd(), mcpCmd(), docsCmd(root), group(scheduleCmd()), rollbackCmd(), exportCmd(), bootstrapCmd(), shellCmd(),
-		completionGroup(completionCmd(root)), manCmd(root),
+		completionGroup(completionCmd(root)), manCmd(root), restoreCmd(),
 	)
 	groupCommands(root)
 	finishTree(root)
@@ -238,7 +242,7 @@ var commandGroups = []struct {
 	id, title string
 	names     []string
 }{
-	{"run", "help.g.run", []string{"full", "ultra", "magic", "quick", "update", "clean", "analyze", "health", "tune", "custom", "fix", "menu", "shell", "schedule", "rollback"}},
+	{"run", "help.g.run", []string{"full", "ultra", "magic", "quick", "update", "clean", "analyze", "health", "tune", "custom", "fix", "menu", "shell", "schedule", "rollback", "restore"}},
 	{"tools", "help.g.tools", []string{"assist", "agents", "skills", "dev", "docker", "mac", "uninstall"}},
 	{"system", "help.g.system", []string{"disk", "net", "git", "audit", "privacy"}},
 	{"setup", "help.g.setup", []string{"setup", "auth", "model", "models", "config", "steps", "history", "notes", "pending", "logs", "doctor", "export", "bootstrap"}},
@@ -489,8 +493,8 @@ func bindAgentFlags(pf *pflag.FlagSet, f *runFlags) {
 	pf.BoolVar(&f.auto, "auto", false, i18n.T("flag.auto"))
 	pf.BoolVar(&f.demo, "demo", false, "scripted session with no API calls and no real commands (for screenshots)")
 	_ = pf.MarkHidden("demo")
-	pf.BoolVar(&f.debug, "debug", false, "reserved; prints nothing more yet")
-	_ = pf.MarkHidden("debug") // it does nothing yet: not worth a line in every help
+	pf.BoolVar(&f.debug, "debug", false, "print debug-level logs to stderr")
+	_ = pf.MarkHidden("debug") // it does not print more than the regular output; use for tracing internal steps
 	pf.Float64Var(&f.maxCost, "max-cost", 0.0, i18n.T("flag.max_cost"))
 	pf.IntVar(&f.maxTurns, "max-turns", 0, i18n.T("flag.max_turns"))
 	markGroup(pf, groupAI, "provider", "model", "effort", "no-tui", "sudo", "prompt", "once", "auto", "max-cost", "max-turns")
@@ -500,8 +504,6 @@ func bindAgentFlags(pf *pflag.FlagSet, f *runFlags) {
 // without the AI.
 func bindNoAIFlags(pf *pflag.FlagSet, f *runFlags) {
 	pf.BoolVar(&f.noAI, "no-ai", false, i18n.T("flag.no_ai"))
-	pf.BoolVar(&f.offline, "offline", false, "alias for --no-ai")
-	_ = pf.MarkHidden("offline") // steps still use the network: --no-ai is the honest name
 	pf.BoolVar(&f.json, "json", false, i18n.T("flag.json_run"))
 	pf.StringVar(&f.format, "format", "", i18n.T("flag.format"))
 	pf.BoolVarP(&f.quiet, "quiet", "q", false, i18n.T("flag.quiet"))

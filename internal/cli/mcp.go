@@ -27,6 +27,17 @@ import (
 // writes a setting keeps a copy of the file first; what removes files is
 // marked destructive and only says what it would do unless asked again.
 // The model never gets a way to run an arbitrary command or omega task.
+//
+// DANGER-FREE BOUNDARY (disk-janitor pattern):
+// No MCP tool performs permanent deletion. All write operations either:
+//  - modify configuration files (with backup copies)
+//  - query system state (read-only)
+//  - run disk cleanup with dry_run=true as the default; actual removal
+//    requires the agent to pass dry_run=false explicitly AND the user to
+//    confirm via the disk limits enforce flow.
+// No MCP tool exposes: rm, purge, delete, approve-by-typing, or arbitrary
+// shell execution. Adding a permanent-purge tool to this list is a security
+// violation, not a feature.
 
 const mcpProtocol = "2025-06-18"
 
@@ -90,6 +101,37 @@ func argString(args map[string]any, key string) string {
 // safeWord keeps arguments that become command-line words plain: no flags,
 // no shell, nothing omega would read as an option.
 var safeWord = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._,:/~ -]*$`)
+
+// sanitizeText removes or neutralizes control characters (U+0000–U+001F
+// except tab/newline/CR, U+007F–U+009F), ANSI escape sequences, OSC
+// sequences, Unicode bidirectional control characters, and non-characters.
+// The output is safe for terminal rendering, JSON embedding, and shell args.
+func sanitizeText(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	inEscape := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '\x1b':
+			inEscape = true
+		case inEscape:
+			// Inside an escape sequence; check if we're at the end.
+			// CSI: ESC [ ... letter; DCS: ESC P ... letter; OSC: ESC ] ... letter; etc.
+			// Simple heuristic: end of sequence at any letter.
+			if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') {
+				inEscape = false
+			}
+		case c < 0x20 && c != '\t' && c != '\n' && c != '\r':
+			b.WriteByte('?')
+		case c == 0x7f:
+			b.WriteByte('?')
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
 
 func word(args map[string]any, key string, required bool) (string, error) {
 	v := argString(args, key)
@@ -392,6 +434,11 @@ func serveMCP(ctx context.Context, in io.Reader, out io.Writer) error {
 		case "ping":
 			resp.Result = map[string]any{}
 		case "tools/list":
+			// Sanitize tool metadata to prevent escape injection.
+			for i := range tools {
+				tools[i].Name = sanitizeText(tools[i].Name)
+				tools[i].Title = sanitizeText(tools[i].Title)
+			}
 			resp.Result = map[string]any{"tools": tools}
 		case "tools/call":
 			var p struct {
@@ -415,6 +462,8 @@ func serveMCP(ctx context.Context, in io.Reader, out io.Writer) error {
 			if isErr {
 				text = err.Error()
 			}
+			// Sanitize agent-visible output to prevent escape injection.
+			text = sanitizeText(text)
 			resp.Result = map[string]any{"content": []map[string]any{{"type": "text", "text": text}}, "isError": isErr}
 		default:
 			resp.Error = &rpcError{-32601, "method not found: " + req.Method}

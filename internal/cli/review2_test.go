@@ -151,7 +151,6 @@ func TestDeterministicRefusesWhatNeedsTheModel(t *testing.T) {
 	i18n.Init("en")
 	for _, f := range []runFlags{
 		{noAI: true, prompt: "what is using my disk"},
-		{offline: true, prompt: "what is using my disk"},
 		{json: true, prompt: "what is using my disk"},
 		{format: "json", prompt: "what is using my disk"},
 	} {
@@ -169,7 +168,7 @@ func TestDeterministicRefusesWhatNeedsTheModel(t *testing.T) {
 	if _, err := execRoot(t, "fix", "--json"); err == nil || !strings.Contains(err.Error(), "--json") || !strings.Contains(err.Error(), "omega fix --help") {
 		t.Errorf("omega fix --json: %v", err)
 	}
-	needAI := [][]string{{"dev", "--no-ai"}, {"tune", "--offline"}}
+	needAI := [][]string{{"dev", "--no-ai"}, {"tune", "--no-ai"}}
 	if runtime.GOOS == "darwin" { // elsewhere `omega mac` says it is for macOS
 		needAI = append(needAI, []string{"mac", "--json"})
 	}

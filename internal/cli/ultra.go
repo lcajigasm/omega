@@ -150,7 +150,6 @@ func validateSuiteFlags(cmd *cobra.Command, f runFlags, review bool, only, skip 
 		{f.yes, "--yes"},
 		{f.auto, "--auto"},
 		{f.noAI, "--no-ai"},
-		{f.offline, "--offline"},
 		{f.wantsJSON(), "--json"},
 		{f.prompt != "", "--prompt"},
 	} {
@@ -167,7 +166,7 @@ func validateSuiteFlags(cmd *cobra.Command, f runFlags, review bool, only, skip 
 func bindSuiteFlags(c *cobra.Command, f *runFlags, skip, only *[]string, review *bool) {
 	bindRunFlags(c.Flags(), f)
 	// What ultra/magic refuses or has no use for is not offered in its help.
-	for _, name := range []string{"prompt", "once", "yes", "auto", "no-ai", "offline", "json", "format", "quiet", "verbose",
+	for _, name := range []string{"prompt", "once", "yes", "auto", "no-ai", "json", "format", "quiet", "verbose",
 		"fail-on-warning", "fail-on-outdated", "fail-on-critical", "debug"} {
 		c.Flags().MarkHidden(name)
 	}

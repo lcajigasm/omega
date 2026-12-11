@@ -172,7 +172,7 @@ How it differs from `omega full`:
   `~/.local/state/omega/rescued/`, before it goes; its branch always stays.
   Agent files go to the Trash.
 - **Nothing changes until you tick it.** The audit is read-only whatever a
-  stage tries; `--yes`, `--auto`, `--no-ai`, `--offline` and `--json` are
+  stage tries; `--yes`, `--auto`, `--no-ai` and `--json` are
   refused. Your tick is the approval of exactly the steps the plan shows:
   nothing else runs, and what the safety policy blocks is still refused. It
   needs a terminal: for runs nobody watches, use `omega full --unattended`.

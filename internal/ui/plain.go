@@ -77,7 +77,7 @@ func RunPlain(ctx context.Context, ag *agent.Agent, in io.Reader, interactive bo
 			tools.start(e.Tool+"\x00"+e.Command, head)
 			continue
 		case agent.EvOutput:
-			tools.out(e.Tool+"\x00"+e.Command, fmt.Sprintf("  %s\n", mutedStyle.Render(e.Text)))
+			tools.out(e.Tool+"\x00"+e.Command, fmt.Sprintf("  %s\n", mutedStyle.Render(sanitize(e.Text))))
 			continue
 		case agent.EvToolEnd:
 			var end string
@@ -105,7 +105,7 @@ func RunPlain(ctx context.Context, ag *agent.Agent, in io.Reader, interactive bo
 			if arg != "" {
 				arg = "(" + arg + ")"
 			}
-			fmt.Printf("\n%s %s%s\n  %s %s %s %s\n", warnStyle.Render(gl.Tool), name, arg, gl.Result, i18n.T("ui.denied"), gl.Sep, firstSentence(e.Reason))
+			fmt.Printf("\n%s %s%s\n  %s %s %s %s\n", warnStyle.Render(gl.Tool), name, arg, gl.Result, i18n.T("ui.denied"), gl.Sep, sanitize(firstSentence(e.Reason)))
 		case agent.EvModel:
 			fmt.Println(mutedStyle.Render("\n" + gl.Up + " " + i18n.T("ui.model_switch", e.Text)))
 		case agent.EvMode:
@@ -118,7 +118,7 @@ func RunPlain(ctx context.Context, ag *agent.Agent, in io.Reader, interactive bo
 			}
 			fmt.Printf("\n%s (%s)\n  %s\n", warnStyle.Render(i18n.T("ui.confirm")), i18n.T("ui.risk", riskLabel(e.Risk)), cmdStyle.Render(shown))
 			if e.Reason != "" {
-				fmt.Println(mutedStyle.Render("  " + strings.ReplaceAll(e.Reason, "\n", "\n  ")))
+				fmt.Println(mutedStyle.Render("  " + sanitize(strings.ReplaceAll(e.Reason, "\n", "\n  "))))
 			}
 			if e.Always {
 				fmt.Println(warnStyle.Render("  "+gl.Warn+" ") + i18n.T("ui.always_note"))
@@ -295,6 +295,7 @@ var (
 // inline code lose their marks; lists, headings and code blocks stay as
 // they are, since they read well as they are.
 func plainMarkdown(s string) string {
+	s = sanitize(s)
 	lines := strings.Split(s, "\n")
 	fence := false
 	for i, l := range lines {
