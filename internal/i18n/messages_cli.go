@@ -734,6 +734,55 @@ var cliMessages = map[string][]string{
 	"restore.no_expired": {"no expired entries", "ninguna entrada expirada", "aucune entrée expirée", "keine abgelaufenen Einträge", "nenhuma entrada expirada"},
 	"restore.deleted":    {"deleted permanently", "eliminado permanentemente", "supprimé définitivement", "dauerhaft gelöscht", "excluído permanentemente"},
 	"restore.hint":       {"%d items in quarantine · %s total · run \"omega restore <path>\" to restore one, or \"--all\" · \"--expired\" to purge", "%d elementos en cuarentena · %s total · ejecuta \"omega restore <ruta>\" para restaurar uno, o \"--all\" · \"--expired\" para purgar", "%d éléments en quarantaine · %s total · lancez \"omega restore <chemin>\" pour en restaurer un, ou \"--all\" · \"--expired\" pour purger", "%d Elemente in Quarantäne · %s gesamt · führe \"omega restore <pfad>\" aus, um eines wiederherzustellen, oder \"--all\" · \"--expired\" zum Bereinigen", "%d itens na quarentena · %s total · execute \"omega restore <caminho>\" para restaurar um, ou \"--all\" · \"--expired\" para purgar"},
+	// ---- omega plan ----
+	"cmd.plan": {"Write a content-addressed cleanup plan", "Escribir un plan de limpieza con digest", "Écrire un plan de nettoyage adressé par digest", "Einen inhaltsadressierten Aufräumplan schreiben", "Escrever um plano de limpeza com digest"},
+	"cmd.plan_long": {
+		"Builds a JSON plan with a SHA-256 digest for the paths you name.\n" +
+			"omega plan apply refuses to run if the digest changed, the plan expired,\n" +
+			"or the files no longer match. Paths are moved to the Trash and recorded\n" +
+			"in the quarantine journal (omega restore undoes them).",
+		"Construye un plan JSON con digest SHA-256 para las rutas que indiques.\n" +
+			"omega plan apply se niega si el digest cambió, el plan caducó o los\n" +
+			"ficheros ya no coinciden. Las rutas van a la Papelera y al journal\n" +
+			"de cuarentena (omega restore las deshace).",
+		"Construit un plan JSON avec digest SHA-256 pour les chemins indiqués.\n" +
+			"omega plan apply refuse si le digest a changé, le plan a expiré ou les\n" +
+			"fichiers ne correspondent plus. Les chemins vont à la corbeille et au\n" +
+			"journal de quarantaine (omega restore les annule).",
+		"Erstellt einen JSON-Plan mit SHA-256-Digest für die genannten Pfade.\n" +
+			"omega plan apply verweigert sich, wenn der Digest geändert wurde, der\n" +
+			"Plan abgelaufen ist oder die Dateien nicht mehr passen. Pfade wandern\n" +
+			"in den Papierkorb und das Quarantäne-Journal (omega restore macht es rückgängig).",
+		"Constrói um plano JSON com digest SHA-256 para os caminhos indicados.\n" +
+			"omega plan apply recusa-se se o digest mudou, o plano expirou ou os\n" +
+			"ficheiros já não coincidem. Os caminhos vão para a Lixeira e o jornal\n" +
+			"da quarentena (omega restore desfaz).",
+	},
+	"cmd.plan_apply": {"Apply a plan after checking its digest", "Aplicar un plan tras comprobar su digest", "Appliquer un plan après vérification du digest", "Einen Plan nach Digest-Prüfung anwenden", "Aplicar um plano após verificar o digest"},
+	"cmd.plan_apply_long": {
+		"Loads a plan, verifies the digest and that paths still match, then moves\n" +
+			"each quarantine/delete mutation to the Trash. Use --yes without a terminal.",
+		"Carga un plan, verifica el digest y que las rutas sigan igual, y mueve\n" +
+			"cada mutación quarantine/delete a la Papelera. Usa --yes sin terminal.",
+		"Charge un plan, vérifie le digest et que les chemins correspondent encore,\n" +
+			"puis déplace chaque mutation quarantine/delete à la corbeille. --yes sans terminal.",
+		"Lädt einen Plan, prüft Digest und Pfade, und verschiebt jede\n" +
+			"quarantine/delete-Mutation in den Papierkorb. --yes ohne Terminal.",
+		"Carrega um plano, verifica o digest e se os caminhos ainda coincidem, e move\n" +
+			"cada mutação quarantine/delete para a Lixeira. Usa --yes sem terminal.",
+	},
+	"cmd.plan_show":      {"Show the latest plan (or a file)", "Mostrar el último plan (o un fichero)", "Afficher le dernier plan (ou un fichier)", "Den neuesten Plan (oder eine Datei) anzeigen", "Mostrar o último plano (ou um ficheiro)"},
+	"plan.output":        {"write the plan to this file (default: state dir)", "escribir el plan en este fichero (por defecto: state dir)", "écrire le plan dans ce fichier (défaut : state dir)", "Plan in diese Datei schreiben (Standard: state dir)", "escrever o plano neste ficheiro (predefinição: state dir)"},
+	"plan.category":      {"category label stored on each mutation", "etiqueta de categoría en cada mutación", "libellé de catégorie de chaque mutation", "Kategorie-Label jeder Mutation", "etiqueta de categoria em cada mutação"},
+	"plan.written":       {"wrote plan for %d paths · %s", "plan escrito para %d rutas · %s", "plan écrit pour %d chemins · %s", "Plan für %d Pfade geschrieben · %s", "plano escrito para %d caminhos · %s"},
+	"plan.apply_hint":    {"Review with omega plan show, then omega plan apply.", "Revisa con omega plan show, luego omega plan apply.", "Relisez avec omega plan show, puis omega plan apply.", "Mit omega plan show prüfen, dann omega plan apply.", "Reveja com omega plan show, depois omega plan apply."},
+	"plan.none":          {"No plan on disk yet. Pass paths: omega plan <path>…", "Aún no hay plan. Pasa rutas: omega plan <ruta>…", "Pas encore de plan. Donnez des chemins : omega plan <chemin>…", "Noch kein Plan. Pfade angeben: omega plan <pfad>…", "Ainda não há plano. Passe caminhos: omega plan <caminho>…"},
+	"plan.valid":         {"plan digest ok · paths still match", "digest del plan ok · las rutas siguen igual", "digest du plan ok · chemins inchangés", "Plan-Digest ok · Pfade stimmen noch", "digest do plano ok · caminhos ainda coincidem"},
+	"plan.apply_summary": {"Will quarantine %d paths · %s", "Cuarentenará %d rutas · %s", "Mettra en quarantaine %d chemins · %s", "Quarantäne für %d Pfade · %s", "Quarentenará %d caminhos · %s"},
+	"plan.need_yes":      {"nothing applied: pass --yes without a terminal", "no se ha aplicado nada: usa --yes sin terminal", "rien appliqué : passez --yes sans terminal", "nichts angewendet: --yes ohne Terminal", "nada aplicado: usa --yes sem terminal"},
+	"plan.confirm":       {"Apply this plan (move listed paths to the Trash)?", "¿Aplicar este plan (mover las rutas a la Papelera)?", "Appliquer ce plan (déplacer les chemins vers la corbeille) ?", "Diesen Plan anwenden (Pfade in den Papierkorb)?", "Aplicar este plano (mover caminhos para a Lixeira)?"},
+	"plan.applied":       {"applied %d mutations", "aplicadas %d mutaciones", "%d mutations appliquées", "%d Mutationen angewendet", "aplicadas %d mutações"},
+	"plan.restore_hint":  {"Undo with omega restore. Purge expired with omega restore --expired.", "Deshaz con omega restore. Purga caducados con omega restore --expired.", "Annulez avec omega restore. Purgez les expirés avec omega restore --expired.", "Rückgängig mit omega restore. Abgelaufene mit omega restore --expired löschen.", "Desfaz com omega restore. Purga expirados com omega restore --expired."},
 }
 
 func init() {

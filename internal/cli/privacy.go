@@ -7,10 +7,26 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/lcajigasm/omega/internal/cleaner"
 	"github.com/lcajigasm/omega/internal/i18n"
+	"github.com/lcajigasm/omega/internal/quarantine"
 	"github.com/lcajigasm/omega/internal/secscan"
 	"github.com/lcajigasm/omega/internal/ui"
 )
+
+// privacyClearCache moves a browser cache folder to Trash (journaled when
+// possible) and recreates an empty directory the browser expects.
+func privacyClearCache(journal *quarantine.Journal, path string) error {
+	if journal != nil {
+		if _, err := cleaner.RemoveJournaled(journal, path, "privacy"); err == nil {
+			return os.MkdirAll(path, 0o755)
+		}
+	}
+	if err := os.RemoveAll(path); err != nil {
+		return err
+	}
+	return os.MkdirAll(path, 0o755)
+}
 
 func privacyCmd() *cobra.Command {
 	var clean, yes, asJSON bool
@@ -73,14 +89,12 @@ func privacyCmd() *cobra.Command {
 					return nil
 				}
 			}
+			journal, _ := quarantine.OpenDefault()
 			failed := 0
 			for _, b := range audit.BrowserCaches {
-				// A browser that is open keeps files in use: say what
-				// was not cleared instead of a tick.
-				err := os.RemoveAll(b.Path)
-				if err == nil {
-					err = os.MkdirAll(b.Path, 0o755)
-				}
+				// Move the cache folder to Trash (journaled) and recreate
+				// an empty one. A browser that is open keeps files in use.
+				err := privacyClearCache(journal, b.Path)
 				if err != nil {
 					failed++
 					r.Check(ui.MarkWarn, b.Browser, 0, i18n.T("privacy.not_cleared", err))

@@ -22,7 +22,11 @@ import (
 type Mutation struct {
 	// ID is a stable identifier for this mutation (used by quarantine).
 	ID string `json:"id"`
-	// Action is what to do: "restore", "delete", "keep".
+	// Action is what to do:
+	//   "quarantine" / "delete" — move Original to Trash and journal it
+	//   "restore" — move Moved back to Original
+	//   "purge" — permanently remove a quarantined item
+	//   "keep" — no-op
 	Action string `json:"action"`
 	// Original is the path the item had before quarantine.
 	Original string `json:"original,omitempty"`
@@ -30,13 +34,16 @@ type Mutation struct {
 	Moved string `json:"moved,omitempty"`
 	// Category is the source (clean, disk, uninstall, deepclean).
 	Category string `json:"category,omitempty"`
-	// Size is the size in bytes.
+	// Size is the size in bytes (used to detect the world changing).
 	Size int64 `json:"size,omitempty"`
 	// Reason explains why this action was recommended.
 	Reason string `json:"reason,omitempty"`
 	// TTL is the time-to-live for quarantine entries.
 	TTL string `json:"ttl,omitempty"`
 }
+
+// DefaultApplyTTL is how long a freshly written plan stays valid for apply.
+const DefaultApplyTTL = time.Hour
 
 // Plan is a content-addressed list of mutations with a digest.
 type Plan struct {
@@ -174,28 +181,95 @@ func (p *Plan) MutationsForAction(action string) []Mutation {
 	return out
 }
 
-// FileExists checks whether at least one mutation's original path still exists.
-// Returns false if the world has changed.
+// FileExists reports whether every mutation that needs a path on disk still
+// finds it. Prefer Precondition, which also checks sizes.
 func (p *Plan) FileExists() bool {
-	for _, m := range p.Mutations {
-		if m.Original != "" {
-			if _, err := os.Lstat(m.Original); err != nil {
-				return false
-			}
-		}
-	}
-	return true
+	return p.worldOK() == nil
 }
 
-// Precondition checks that the plan is valid and the file still exists.
+func (p *Plan) worldOK() error {
+	for _, m := range p.Mutations {
+		switch m.Action {
+		case "keep", "":
+			continue
+		case "restore", "purge":
+			path := m.Moved
+			if path == "" {
+				path = m.Original
+			}
+			if path == "" {
+				return fmt.Errorf("mutation %s (%s) has no path", m.ID, m.Action)
+			}
+			if _, err := os.Lstat(path); err != nil {
+				return fmt.Errorf("planned %s target missing (%s): the world changed since the plan", m.Action, path)
+			}
+		case "quarantine", "delete":
+			if m.Original == "" {
+				return fmt.Errorf("mutation %s has no original path", m.ID)
+			}
+			fi, err := os.Lstat(m.Original)
+			if err != nil {
+				return fmt.Errorf("planned path missing (%s): the world changed since the plan", m.Original)
+			}
+			if m.Size > 0 {
+				got := fi.Size()
+				if fi.IsDir() {
+					got = dirSize(m.Original)
+				}
+				if got != m.Size {
+					return fmt.Errorf("planned path size changed (%s): was %d, now %d", m.Original, m.Size, got)
+				}
+			}
+		default:
+			return fmt.Errorf("unknown plan action %q", m.Action)
+		}
+	}
+	return nil
+}
+
+// Precondition checks that the plan digest is intact, it has not expired,
+// and the paths it names still match what was planned.
 func (p *Plan) Precondition() error {
 	if err := p.Valid(); err != nil {
 		return err
 	}
-	if !p.FileExists() {
-		return errors.New("planned items no longer exist; the world changed since the plan")
+	return p.worldOK()
+}
+
+// FromPaths builds a quarantine plan for the given absolute paths.
+func FromPaths(paths []string, category, reason string) (*Plan, error) {
+	var muts []Mutation
+	for _, p := range paths {
+		fi, err := os.Lstat(p)
+		if err != nil {
+			return nil, err
+		}
+		size := fi.Size()
+		if fi.IsDir() {
+			size = dirSize(p)
+		}
+		h := sha256.Sum256([]byte(p))
+		muts = append(muts, Mutation{
+			ID:       hex.EncodeToString(h[:8]),
+			Action:   "quarantine",
+			Original: p,
+			Category: category,
+			Size:     size,
+			Reason:   reason,
+		})
 	}
-	return nil
+	return Generate(muts, DefaultApplyTTL)
+}
+
+func dirSize(path string) int64 {
+	var total int64
+	_ = filepath.Walk(path, func(_ string, info os.FileInfo, err error) error {
+		if err == nil && info != nil && !info.IsDir() {
+			total += info.Size()
+		}
+		return nil
+	})
+	return total
 }
 
 // SizeBytes returns the JSON size of the plan on disk.

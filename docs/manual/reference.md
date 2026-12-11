@@ -292,7 +292,8 @@ The run without AI speaks your language, its summary included. The JSON report k
 | `omega uninstall <app>` | finds one app by its exact name and what it left behind (preferences, caches, app support), and moves it all to the Trash after asking |
 | `omega schedule install\|status\|uninstall` | automated background maintenance with native daemons (launchd, systemd, Windows Task Scheduler); `--interval daily\|weekly\|monthly`, `--task quick\|update\|clean\|full\|analyze\|health\|custom`. The job runs `omega <task> --yes --no-tui --no-ai`: the built-in steps, never the model, and it never empties the Trash |
 | `omega rollback` | inspect and restore safety filesystem snapshots (APFS, Btrfs, Windows System Restore) |
-| `omega restore [path]` | list or restore items omega moved to the Trash (`--all`, `--id`, `--expired`, `--json`); today wired for disk-limit cleanups |
+| `omega restore [path]` | list or restore items omega moved to the Trash (`--all`, `--id`, `--expired`, `--json`) |
+| `omega plan [path…]` | write a content-addressed cleanup plan (SHA-256); `omega plan show`; `omega plan apply [--yes] [file]` moves paths to Trash if the digest and sizes still match |
 | `omega export [file]` | write the machine's blueprint to omega-blueprint.json (mode `0600`): Homebrew formulae and casks, global npm packages, pipx packages, the developer tools found (for reference), omega's settings and your routines (`custom.toml`). What could not be listed is named |
 | `omega bootstrap <file> [-n] [-y] [-f]` | show what a blueprint would install and restore, then do it after a yes at the terminal (or with `-y`); `-n` shows the plan only. Routines that differ from this machine's `custom.toml` replace it only after a yes at the terminal or with `--force` (the old file stays as `custom.toml.bak`) |
 | `omega shell` | interactive maintenance REPL console |

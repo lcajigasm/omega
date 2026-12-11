@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lcajigasm/omega/internal/quarantine"
 )
 
 func TestAgentScratchNames(t *testing.T) {
@@ -78,7 +80,7 @@ func fakeEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
-	oldBusy, oldSelf, oldClock, oldTrash := busyDirs, selfDir, clock, trash
+	oldBusy, oldSelf, oldClock, oldTrash, oldJournal := busyDirs, selfDir, clock, trash, openJournal
 	busyDirs = func(context.Context) []string { return nil }
 	selfDir = func() string { return "/nowhere" }
 	// The commits were made a minute ago: look from a week later, so
@@ -86,7 +88,11 @@ func fakeEnv(t *testing.T) {
 	later := time.Now().Add(7 * 24 * time.Hour)
 	clock = func() time.Time { return later }
 	trash = func(p string) (string, error) { return "", os.Remove(p) }
-	t.Cleanup(func() { busyDirs, selfDir, clock, trash = oldBusy, oldSelf, oldClock, oldTrash })
+	// Keep Apply hermetic: do not write a real quarantine journal.
+	openJournal = func() (*quarantine.Journal, error) { return nil, nil }
+	t.Cleanup(func() {
+		busyDirs, selfDir, clock, trash, openJournal = oldBusy, oldSelf, oldClock, oldTrash, oldJournal
+	})
 }
 
 func scan(t *testing.T, main string) Report {

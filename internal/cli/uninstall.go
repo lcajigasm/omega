@@ -10,6 +10,7 @@ import (
 
 	"github.com/lcajigasm/omega/internal/cleaner"
 	"github.com/lcajigasm/omega/internal/i18n"
+	"github.com/lcajigasm/omega/internal/quarantine"
 	"github.com/lcajigasm/omega/internal/ui"
 )
 
@@ -68,8 +69,9 @@ func uninstallCmd() *cobra.Command {
 			if app.AppBundle != "" {
 				paths = append([]string{app.AppBundle}, paths...)
 			}
+			journal, _ := quarantine.OpenDefault()
 			for _, p := range paths {
-				dest, err := cleaner.Remove(p)
+				dest, err := cleaner.RemoveJournaled(journal, p, "uninstall")
 				switch {
 				case err != nil:
 					failed++

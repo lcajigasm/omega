@@ -469,7 +469,7 @@ func pickArtifacts(found []cleaner.ArtifactDir) ([]cleaner.ArtifactDir, error) {
 }
 
 func pruneArtifacts(w io.Writer, chosen []cleaner.ArtifactDir) error {
-	journal, err := quarantine.Open(quarantine.DefaultPath())
+	journal, err := quarantine.OpenDefault()
 	if err != nil {
 		journal, _ = quarantine.Open(filepath.Join(os.TempDir(), "omega-journal-temp.json"))
 	}

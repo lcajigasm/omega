@@ -332,6 +332,22 @@ func PruneArtifact(path string) error {
 	return os.RemoveAll(path)
 }
 
+// RemoveJournaled moves path to the Trash and records it in journal under
+// category. On Windows (or when journal is nil) it falls back to Remove.
+func RemoveJournaled(journal *quarantine.Journal, path, category string) (string, error) {
+	if journal == nil {
+		return Remove(path)
+	}
+	e, err := quarantine.Move(journal, path, category)
+	if err != nil {
+		if errors.Is(err, quarantine.ErrNoRestoreAvailable) {
+			return Remove(path)
+		}
+		return "", err
+	}
+	return e.Moved, nil
+}
+
 // PruneArtifactQuarantine moves the specified artifact to the system Trash and
 // records the move in the given journal. On Windows it falls back to
 // os.RemoveAll (no accessible recycle bin) and returns ErrNoRestoreAvailable.
@@ -340,15 +356,8 @@ func PruneArtifactQuarantine(journal *quarantine.Journal, path string) error {
 	if journal == nil {
 		return PruneArtifact(path)
 	}
-	_, err := quarantine.Move(journal, path, "clean")
-	if err != nil {
-		if errors.Is(err, quarantine.ErrNoRestoreAvailable) {
-			// Windows: no Trash accessible, fall back to remove.
-			return PruneArtifact(path)
-		}
-		return err
-	}
-	return nil
+	_, err := RemoveJournaled(journal, path, "disk")
+	return err
 }
 
 // ScanOptions say how FindDuplicates and FindLargeFiles walk a folder.
