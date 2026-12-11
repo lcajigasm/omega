@@ -43,7 +43,7 @@ func restoreCmd() *cobra.Command {
 			if n > 1 {
 				return fmt.Errorf("use only one of a path, --all, --expired or --id")
 			}
-			journal, err := quarantine.Open(quarantine.DefaultPath())
+			journal, err := quarantine.OpenDefault()
 			if err != nil {
 				return fmt.Errorf("cannot open journal: %w", err)
 			}

@@ -42,6 +42,7 @@ type Journal struct {
 	mu      sync.Mutex
 	entries []Entry
 	path    string
+	audit   *AuditLog // optional; when set, Move/Restore/Delete append here
 }
 
 var errNotFound = errors.New("entry not found in journal")
@@ -61,8 +62,35 @@ func Open(path string) (*Journal, error) {
 	return j, nil
 }
 
+// OpenDefault opens the journal at DefaultPath and attaches the default
+// audit log when it can be opened. A corrupt audit log is left detached
+// so quarantine still works; Verify on that file reports the problem.
+func OpenDefault() (*Journal, error) {
+	j, err := Open(DefaultPath())
+	if err != nil {
+		return nil, err
+	}
+	if a, err := OpenAuditLog(DefaultAuditPath()); err == nil {
+		j.audit = a
+	}
+	return j, nil
+}
+
+// SetAudit attaches an audit log. Tests use this; OpenDefault sets the default.
+func (j *Journal) SetAudit(a *AuditLog) { j.audit = a }
+
+// Audit returns the attached audit log, or nil.
+func (j *Journal) Audit() *AuditLog { return j.audit }
+
 // Path returns the journal file path.
 func (j *Journal) Path() string { return j.path }
+
+func (j *Journal) auditAppend(action, target, category, details string) {
+	if j == nil || j.audit == nil {
+		return
+	}
+	_, _ = j.audit.Append(action, target, category, details)
+}
 
 // Save writes the journal to disk. Callers must hold j.mu.
 func (j *Journal) save() error {
@@ -256,6 +284,7 @@ func MoveTTL(journal *Journal, original, category string, ttl time.Duration) (En
 	if err := journal.Add(e); err != nil {
 		return e, err
 	}
+	journal.auditAppend("quarantine_move", original, category, e.Moved)
 	return e, nil
 }
 
@@ -289,7 +318,11 @@ func Restore(journal *Journal, original string) error {
 	if err := os.Rename(e.Moved, dest); err != nil {
 		return err
 	}
-	return journal.Remove(original)
+	if err := journal.Remove(original); err != nil {
+		return err
+	}
+	journal.auditAppend("quarantine_restore", original, e.Category, e.Moved)
+	return nil
 }
 
 // RestoreAll restores every pending entry from the journal.
@@ -309,7 +342,11 @@ func Delete(journal *Journal, original string) error {
 		return errNotFound
 	}
 	os.RemoveAll(e.Moved)
-	return journal.Remove(original)
+	if err := journal.Remove(original); err != nil {
+		return err
+	}
+	journal.auditAppend("quarantine_delete", original, e.Category, e.Moved)
+	return nil
 }
 
 // DeleteExpired removes all expired entries from the journal and deletes

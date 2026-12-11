@@ -223,27 +223,27 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
   - Hacer: o bien `--offline` bloquea red en runner/llm/docs fetch, o
     eliminar el alias y documentar solo `--no-ai`.
 
-- [~] **P0 — Quarantine + revalidación antes de borrados irreversibles**
+- [x] **P0 — Quarantine + revalidación antes de borrados irreversibles**
   - Por qué: Void, disk-janitor, agentrinse, Brello; CleanMyMac/Mole ganan
     en “puedo deshacer”.
   - Hacer: mutaciones de clean/disk/agents/deepclean → Trash o quarantine
     TTL; re-check inode/mtime/symlink; `omega restore`; journal único.
   - MCP: **nunca** exponer purge permanente ni approve tipado (patrón
     disk-janitor).
-  - **v0.46.0 (parcial):** paquete [`internal/quarantine`](internal/quarantine)
-    + `omega restore` + Trash-first en `disk limits enforce` vía
-    `PruneArtifactQuarantine`. **Falta:** journal único en clean/agents/
-    deepclean/uninstall; re-check inode/mtime/symlink antes de mutar;
-    cablear `AuditLog` (hoy solo tests); TTL purge de cuarentena en el
-    flujo real.
+  - **Hecho:** journal + `AuditLog` en Move/Restore/Delete; Trash-first en
+    disk artifacts, disk-limits enforce, uninstall, deepclean
+    (scratch/temp), privacy caches; `omega restore` / `--expired`.
+  - **Sigue abierto (P1):** steps de clean vía catálogo (`rm` de caches de
+    PM) y `git worktree remove` no pasan por el journal; re-check de
+    inode/mtime más allá del size en plan apply.
 
-- [~] **P0 — Plan con digest (content-addressed) para limpiezas batch**
+- [x] **P0 — Plan con digest (content-addressed) para limpiezas batch**
   - Por qué: Roomy / disk-janitor / Void `plan`→`apply`.
   - Hacer: `omega plan` escribe JSON + SHA-256; `apply` exige digest
     intacto; caducidad; abortar si el mundo cambió.
-  - **v0.46.0 (a medias):** librería [`internal/plan`](internal/plan) con
-    digest SHA-256 + tests. **No hay** comando `omega plan` / `apply`, ni
-    ningún caller fuera del paquete: código huérfano hasta cablearlo.
+  - **Hecho:** `omega plan` / `plan show` / `plan apply` cablean
+    [`internal/plan`](internal/plan); apply verifica digest, caducidad y
+    tamaño; mutaciones van a quarantine.
 
 ---
 
@@ -525,17 +525,17 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
 ### Oleada A — Confianza (bloquea el claim “nº 1 seguro”)
 
 1. P0 sudo `realSudo` / `sudoPath` + peer auth Windows — **hecho** (v0.46)
-2. P0 quarantine / Trash-first / restore + plan digest — **parcial**
-   (restore + quarantine en disk-limits; plan digest y audit log sin cablear;
-   no cubre aún clean/agents/deepclean)
+2. P0 quarantine / Trash-first / restore + plan digest — **hecho**
+   (AuditLog cableado; `omega plan`/`apply`; Trash-first en disk/limits/
+   uninstall/deepclean scratch+temp/privacy; gaps de steps PM y worktrees
+   quedan como P1)
 3. P0 honestidad `--offline` eliminado / `--debug`→slog — **hecho** (v0.46;
    correlación turn/tool sigue P1 fase 2)
 4. P1 MCP danger-free + contrato JSON versionado — **parcial** (boundary
    documentada, sin purge/approve en MCP; falta schema versionado
-   scan/plan/apply/restore)
+   scan/plan/apply/restore en el contrato de agentes)
 
-⚠️ No marcar Oleada A como cerrada hasta cablear `internal/plan`, el
-`AuditLog`, y Trash-first en el resto de mutaciones de limpieza.  
+✅ Oleada A (1–3) cerrada en producto; el ítem 4 sigue en Oleada C / P1.  
 
 ### Oleada B — Paridad visual Mac + updates
 

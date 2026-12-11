@@ -12,6 +12,7 @@ import (
 
 	"github.com/lcajigasm/omega/internal/cleaner"
 	"github.com/lcajigasm/omega/internal/config"
+	"github.com/lcajigasm/omega/internal/quarantine"
 )
 
 // rescueLimit is the most Apply copies out of a worktree before removing it.
@@ -30,6 +31,9 @@ var ErrChanged = errors.New("it changed since it was scanned")
 var (
 	trash = cleaner.Remove
 	clock = time.Now
+	// openJournal is the quarantine journal for Trash moves. Tests set it
+	// to return (nil, nil) so the trash seam stays hermetic.
+	openJournal = quarantine.OpenDefault
 )
 
 // Result is what Apply did.
@@ -135,7 +139,7 @@ func Apply(ctx context.Context, f Finding) (Result, error) {
 			if err != nil {
 				continue
 			}
-			if _, err := trash(p); err != nil {
+			if _, err := trashTracked(p); err != nil {
 				failed = append(failed, name+": "+err.Error())
 				continue
 			}
@@ -173,7 +177,7 @@ func Apply(ctx context.Context, f Finding) (Result, error) {
 	case KindTempFiles:
 		var failed []string
 		for _, e := range collectTempEntries(f.Path, f.Ref, clock()) {
-			if _, err := trash(e.path); err != nil {
+			if _, err := trashTracked(e.path); err != nil {
 				failed = append(failed, e.name+": "+err.Error())
 				continue
 			}
@@ -187,6 +191,15 @@ func Apply(ctx context.Context, f Finding) (Result, error) {
 		return res, fmt.Errorf("omega does not know how to remove a %s", f.Kind)
 	}
 	return res, nil
+}
+
+// trashTracked moves path to the Trash and records it in the quarantine
+// journal when openJournal returns one; otherwise it uses the trash seam.
+func trashTracked(path string) (string, error) {
+	if j, err := openJournal(); err == nil && j != nil {
+		return cleaner.RemoveJournaled(j, path, "deepclean")
+	}
+	return trash(path)
 }
 
 // scratchFiles are the agent files in a folder now.

@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/lcajigasm/omega/internal/cleaner"
+	"github.com/lcajigasm/omega/internal/quarantine"
 )
 
 // The folders omega empties are always ones a definition names below a
@@ -17,8 +20,10 @@ func within(p, root string) bool {
 }
 
 // emptyDirs removes what the folders hold and keeps the folders, which the
-// app expects to find.
+// app expects to find. Contents go to Trash via the quarantine journal when
+// possible.
 func emptyDirs(root string, dirs ...string) (int64, error) {
+	journal, _ := quarantine.OpenDefault()
 	var freed int64
 	for _, d := range dirs {
 		if !within(d, root) {
@@ -31,13 +36,22 @@ func emptyDirs(root string, dirs ...string) (int64, error) {
 		for _, e := range entries {
 			p := filepath.Join(d, e.Name())
 			n := size(p)
-			if err := os.RemoveAll(p); err != nil {
+			if err := removePath(journal, p); err != nil {
 				return freed, err
 			}
 			freed += n
 		}
 	}
 	return freed, nil
+}
+
+func removePath(journal *quarantine.Journal, p string) error {
+	if journal != nil {
+		if _, err := cleaner.RemoveJournaled(journal, p, "limits"); err == nil {
+			return nil
+		}
+	}
+	return os.RemoveAll(p)
 }
 
 // removeOldest removes the oldest files under dirs until they hold no more
@@ -65,12 +79,13 @@ func removeOldest(root string, budget int64, dirs ...string) (int64, error) {
 		})
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].mod < files[j].mod })
+	journal, _ := quarantine.OpenDefault()
 	var freed int64
 	for _, f := range files {
 		if total-freed <= budget {
 			break
 		}
-		if err := os.Remove(f.path); err != nil {
+		if err := removePath(journal, f.path); err != nil {
 			return freed, err
 		}
 		freed += f.size
@@ -143,13 +158,14 @@ func oldVersions(dir string, links ...string) []string {
 
 // removeAll removes paths below root and says how much was freed.
 func removeAll(root string, paths []string) (int64, error) {
+	journal, _ := quarantine.OpenDefault()
 	var freed int64
 	for _, p := range paths {
 		if !within(p, root) {
 			return freed, fmt.Errorf("%s is outside %s: not touched", p, root)
 		}
 		n := size(p)
-		if err := os.RemoveAll(p); err != nil {
+		if err := removePath(journal, p); err != nil {
 			return freed, err
 		}
 		freed += n
