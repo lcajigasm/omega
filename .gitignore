@@ -1,5 +1,7 @@
 /bin/
 /dist/
+/omega
+/omega.exe
 *.omega-bak-*
 .DS_Store
 .claude/

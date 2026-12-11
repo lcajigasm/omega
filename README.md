@@ -155,6 +155,7 @@ topgrade and Mole are excellent until something breaks. Then the work is yours.
 | **Uninstall apps** | `omega uninstall` | Finds an app by its exact name with its Application Support, Preferences and Cache files, and moves them to the Trash |
 | **Automate** | `omega schedule` | Native background scheduling (`launchd`, `systemd --user`, Windows Task Scheduler) |
 | **Snapshot safety** | `omega rollback` | Creates filesystem safety snapshots (APFS, Btrfs, Windows Restore Points) and restores them on demand |
+| **Quarantine restore** | `omega restore` | Lists and restores items omega moved to the Trash (disk-limit cleanups today); `--all`, `--id`, `--expired`, `--json` |
 | **Blueprint & setup** | `omega export` | Exports the installed packages and omega's settings to `omega-blueprint.json`; `omega bootstrap` shows what a blueprint would install and installs it after you say yes |
 | **Docker** | `omega docker` | Shows what Docker uses and removes only what you select. It always asks |
 | **Your Mac** | `omega mac` | Login and background items, the menu bar, the Dock, shortcut conflicts, stale privacy permissions |

@@ -1,7 +1,9 @@
 # TODO: hoja de ruta para situar omega como nº 1
 
 Auditoría competitiva + interna del **10 de diciembre de 2026** sobre `main`
-(~`cf8921c`, **v0.45.1**). Este fichero sustituye por completo el contenido
+(~`cf8921c`, entonces **v0.45.1**). Revisión de avance el **11 de diciembre
+de 2026** contra **v0.46.0** (`967f5f0`): qué quedó hecho, a medias o sin
+tocar tras el trabajo de Oleada A (#69). Este fichero sustituye el contenido
 anterior (revisiones cerradas de noviembre); el historial sigue en git.
 
 **Categoría:** mantenimiento de máquina con IA — actualizar, limpiar,
@@ -221,18 +223,27 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
   - Hacer: o bien `--offline` bloquea red en runner/llm/docs fetch, o
     eliminar el alias y documentar solo `--no-ai`.
 
-- [x] **P0 — Quarantine + revalidación antes de borrados irreversibles**
+- [~] **P0 — Quarantine + revalidación antes de borrados irreversibles**
   - Por qué: Void, disk-janitor, agentrinse, Brello; CleanMyMac/Mole ganan
     en “puedo deshacer”.
   - Hacer: mutaciones de clean/disk/agents/deepclean → Trash o quarantine
     TTL; re-check inode/mtime/symlink; `omega restore`; journal único.
   - MCP: **nunca** exponer purge permanente ni approve tipado (patrón
     disk-janitor).
+  - **v0.46.0 (parcial):** paquete [`internal/quarantine`](internal/quarantine)
+    + `omega restore` + Trash-first en `disk limits enforce` vía
+    `PruneArtifactQuarantine`. **Falta:** journal único en clean/agents/
+    deepclean/uninstall; re-check inode/mtime/symlink antes de mutar;
+    cablear `AuditLog` (hoy solo tests); TTL purge de cuarentena en el
+    flujo real.
 
-- [x] **P0 — Plan con digest (content-addressed) para limpiezas batch**
+- [~] **P0 — Plan con digest (content-addressed) para limpiezas batch**
   - Por qué: Roomy / disk-janitor / Void `plan`→`apply`.
   - Hacer: `omega plan` escribe JSON + SHA-256; `apply` exige digest
     intacto; caducidad; abortar si el mundo cambió.
+  - **v0.46.0 (a medias):** librería [`internal/plan`](internal/plan) con
+    digest SHA-256 + tests. **No hay** comando `omega plan` / `apply`, ni
+    ningún caller fuera del paquete: código huérfano hasta cablearlo.
 
 ---
 
@@ -337,9 +348,12 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
     agentrinse: Codex vacuum con rollback.
   - Hacer: acciones Caution con copia de seguridad.
 
-- [ ] **P1 — Modelos locales: shared layers + dedup COW/hardlink**
+- [ ] **P1 — Modelos locales / pesos abiertos: shared layers + dedup COW/hardlink**
   - Void: Ollama layers una vez; HF detached; clone APFS de duplicados.
   - Integrar en `disk limits` / clean.
+  - **Estado 11-dic-2026:** no implementado. Providers locales (Ollama /
+    LM Studio / custom) ya existen para *usar* modelos; esto es dedup de
+    pesos en disco, no soporte de provider.
 
 - [ ] **P1 — Hooks SessionStart / WorktreeRemove**
   - Void: avisar disco bajo; trim artifacts al cerrar worktree.
@@ -510,11 +524,18 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
 
 ### Oleada A — Confianza (bloquea el claim “nº 1 seguro”)
 
-1. P0 sudo `realSudo` + peer auth Windows  
-2. P0 quarantine / Trash-first / restore + plan digest  
-3. P0 honestidad `--offline` / `--debug`  
-4. P1 MCP danger-free + contrato JSON versionado  
-✅ Oleada A completada: 1-3 hechos, 4 en progreso (boundary MCP documentada, sin herramientas de destrucción expuestas).  
+1. P0 sudo `realSudo` / `sudoPath` + peer auth Windows — **hecho** (v0.46)
+2. P0 quarantine / Trash-first / restore + plan digest — **parcial**
+   (restore + quarantine en disk-limits; plan digest y audit log sin cablear;
+   no cubre aún clean/agents/deepclean)
+3. P0 honestidad `--offline` eliminado / `--debug`→slog — **hecho** (v0.46;
+   correlación turn/tool sigue P1 fase 2)
+4. P1 MCP danger-free + contrato JSON versionado — **parcial** (boundary
+   documentada, sin purge/approve en MCP; falta schema versionado
+   scan/plan/apply/restore)
+
+⚠️ No marcar Oleada A como cerrada hasta cablear `internal/plan`, el
+`AuditLog`, y Trash-first en el resto de mutaciones de limpieza.  
 
 ### Oleada B — Paridad visual Mac + updates
 
@@ -569,12 +590,16 @@ y demostrable:
 
 | Fuente | Uso |
 |---|---|
-| README, manual, `omega_help`, v0.45.1 | Superficie de producto actual |
+| README, manual, `omega_help`, v0.45.1 → v0.46.0 | Superficie de producto actual |
 | Exploración de `internal/*`, `cmd/*`, `macos/*`, CI | Arquitectura, P0 sudo/offline, gaps tests |
 | Docs Mole (mole.fit, nov 2026), GitHub Mole/topgrade | Competidores directos |
 | Comparativas CleanMyMac / Sensei / DaisyDisk / Pearcleaner 2026 | Suites Mac |
 | Void, Roomy, lysosome, disk-janitor, agentrinse | Competidores agent-disk |
 | `docs/ROADMAP.md` | Documentación desfasada (acción P1) |
+| Revisión 11-dic-2026 de #69 / v0.46.0 | Qué se shippeó vs librerías huérfanas |
+
+**Leyenda de checkboxes:** `[x]` hecho y cableado · `[~]` parcial / librería
+sin producto · `[ ]` pendiente.
 
 **Fuera de alcance de este TODO:** reimplementar las features aquí listadas;
 solo el inventario priorizado. Las revisiones `[x]` antiguas viven en el
