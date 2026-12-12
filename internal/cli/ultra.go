@@ -335,20 +335,10 @@ func reviewSuite(w io.Writer, f runFlags, sc suiteConfig) error {
 	return reviewAndRun(w, plan, acts, info, f, sc, before)
 }
 
-// ultraSudo asks for the sudo password once, before any screen takes the
-// terminal; nothing else is asked until the plan is shown. The returned
-// cleanup wipes the cached password from memory when the run ends.
-func ultraSudo(w io.Writer, f *runFlags) (func(), error) {
-	noop := func() {}
-	if goos == "windows" || f.dryRun || f.demo || sudoPasswordless() {
-		return noop, nil
-	}
-	pw, err := askSudoOnce()
-	if err != nil {
-		return noop, err
-	}
-	sudoAsked, f.sudo = pw, true
-	return func() { sudoAsked = "" }, nil
+// ultraSudo is the suite elevation path for ultra/magic (always ask once on
+// Unix). w is unused; kept so call sites stay readable.
+func ultraSudo(_ io.Writer, f *runFlags) (func(), error) {
+	return prepareSuiteElevation(f, true)
 }
 
 func ultraFlags(f runFlags) []string {
@@ -650,36 +640,9 @@ func ultraStageIDList() string {
 
 // pickUltraStages reads --only and --skip against the ultra stages.
 func pickUltraStages(stages []fullStage, only, skip []string) (map[string]bool, error) {
-	known := map[string]bool{}
-	for _, s := range ultraStages() {
-		known[s.id] = true
-	}
-	split := func(list []string) (map[string]bool, error) {
-		out := map[string]bool{}
-		for _, item := range list {
-			for _, id := range strings.Split(item, ",") {
-				if id = strings.ToLower(strings.TrimSpace(id)); id == "" {
-					continue
-				}
-				if !known[id] {
-					return nil, usageErr(nil, i18n.T("full.unknown_stage", id, ultraStageIDList()))
-				}
-				out[id] = true
-			}
-		}
-		return out, nil
-	}
-	o, err := split(only)
+	chosen, err := pickStagesFrom(ultraStages(), stages, only, skip, ultraStageIDList())
 	if err != nil {
-		return nil, err
-	}
-	sk, err := split(skip)
-	if err != nil {
-		return nil, err
-	}
-	chosen := map[string]bool{}
-	for _, s := range stages {
-		chosen[s.id] = (len(o) == 0 || o[s.id]) && !sk[s.id]
+		return nil, usageErr(nil, err.Error())
 	}
 	return chosen, nil
 }

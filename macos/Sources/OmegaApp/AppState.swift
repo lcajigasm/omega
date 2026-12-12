@@ -37,8 +37,10 @@ final class AppState: ObservableObject {
     @Published var setupBusy = false
     /// True when Info says the provider can run (or demo mode).
     @Published var providerReady = false
+    @Published var monitor = MonitorSnap()
 
     private var bridge: Bridge?
+    private var monitorTask: Task<Void, Never>?
 
     var t: (String) -> String {
         { key in self.info?.text[key] ?? key }
@@ -55,14 +57,34 @@ final class AppState: ObservableObject {
             }
             bridge = b
             Task { await refreshInfo() }
+            startMonitorPolling()
         } catch {
             errorText = error.localizedDescription
         }
     }
 
     func stop() {
+        monitorTask?.cancel()
+        monitorTask = nil
         bridge?.stop()
         bridge = nil
+    }
+
+    func startMonitorPolling() {
+        monitorTask?.cancel()
+        monitorTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refreshMonitor()
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+            }
+        }
+    }
+
+    func refreshMonitor() async {
+        guard let bridge else { return }
+        if let dto: MonitorDTO = try? await bridge.call("Monitor") {
+            monitor = MonitorSnap(dto)
+        }
     }
 
     func refreshInfo() async {

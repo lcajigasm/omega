@@ -3,11 +3,15 @@ import SwiftUI
 
 @main
 struct OmegaApp: App {
-    private let state = AppState()
+    @StateObject private var state = AppState()
 
     init() {
-        // Prefer a real app activation when bundled; harmless in `swift run`.
-        NSApplication.shared.setActivationPolicy(.regular)
+        // Menubar-only: no Dock icon until the user opens the main window.
+        if Self.menubarOnly {
+            NSApplication.shared.setActivationPolicy(.accessory)
+        } else {
+            NSApplication.shared.setActivationPolicy(.regular)
+        }
     }
 
     var body: some Scene {
@@ -17,15 +21,41 @@ struct OmegaApp: App {
                 .frame(minWidth: 880, minHeight: 560)
                 .onAppear {
                     state.start(bridgeURL: Self.bridgeURL(), demo: Self.demo)
-                    NSApp.activate(ignoringOtherApps: true)
+                    if Self.menubarOnly {
+                        for w in NSApp.windows where w.canBecomeMain {
+                            w.orderOut(nil)
+                        }
+                    } else {
+                        NSApp.activate(ignoringOtherApps: true)
+                    }
                 }
                 .onDisappear {
-                    state.stop()
+                    if !Self.menubarOnly {
+                        state.stop()
+                    }
                 }
         }
         .commands {
             CommandGroup(replacing: .newItem) {}
         }
+        MenuBarExtra(state.monitor.menuLabel, systemImage: menuIcon) {
+            MenuBarView()
+                .environmentObject(state)
+        }
+        .menuBarExtraStyle(.menu)
+    }
+
+    private var menuIcon: String {
+        switch state.monitor.alert {
+        case "critical": return "externaldrive.fill.badge.exclamationmark"
+        case "low": return "externaldrive.fill.badge.minus"
+        default: return "externaldrive.fill"
+        }
+    }
+
+    /// `OmegaApp --menubar` keeps only the menu bar extra (no main window).
+    private static var menubarOnly: Bool {
+        ProcessInfo.processInfo.arguments.contains("--menubar")
     }
 
     private static var demo: Bool {

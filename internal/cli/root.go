@@ -221,14 +221,16 @@ func newRoot(f *runFlags) *cobra.Command {
 	root.PersistentFlags().Bool(strings.TrimPrefix(scheduler.FlagScheduled, "--"), false, "run as the scheduled job does (OMEGA_SCHEDULED=1)")
 	_ = root.PersistentFlags().MarkHidden(strings.TrimPrefix(scheduler.FlagScheduled, "--"))
 
+	updateCmd := taskCmd(f, agent.TaskUpdate)
+	updateCmd.AddCommand(updateAppsCmd())
 	root.AddCommand(
-		fullCmd(), ultraCmd(), magicCmd(), quickCmd(f), customCmd(), fixCmd(f), setupCmd(), group(authCmd()), modelCmd(), modelsCmd(),
-		taskCmd(f, agent.TaskUpdate), taskCmd(f, agent.TaskClean), taskCmd(f, agent.TaskAnalyze),
+		fullCmd(), ultraCmd(), magicCmd(), careCmd(f), quickCmd(f), customCmd(), fixCmd(f), setupCmd(), group(authCmd()), modelCmd(), modelsCmd(),
+		updateCmd, taskCmd(f, agent.TaskClean), taskCmd(f, agent.TaskAnalyze),
 		taskCmd(f, agent.TaskHealth), taskCmd(f, agent.TaskTune), historyCmd(),
 		dockerCmd(), macCmd(), devCmd(), menuCmd(), group(configCmd()), stepsCmd(), notesCmd(), pendingCmd(),
 		logsCmd(), doctorCmd(), group(netCmd()), group(auditCmd()), privacyCmd(), group(gitCmd()), group(diskCmd()),
-		uninstallCmd(), skillsCmd(), agentsCmd(), assistCmd(), mcpCmd(), docsCmd(root), group(scheduleCmd()), rollbackCmd(), exportCmd(), bootstrapCmd(), shellCmd(),
-		completionGroup(completionCmd(root)), manCmd(root), restoreCmd(), planCmd(),
+		optimizeCmd(), uninstallCmd(), skillsCmd(), agentsCmd(), assistCmd(), mcpCmd(), docsCmd(root), group(scheduleCmd()), rollbackCmd(), exportCmd(), bootstrapCmd(), shellCmd(),
+		completionGroup(completionCmd(root)), manCmd(root), restoreCmd(), planCmd(), migrateCmd(),
 	)
 	groupCommands(root)
 	finishTree(root)
@@ -242,10 +244,10 @@ var commandGroups = []struct {
 	id, title string
 	names     []string
 }{
-	{"run", "help.g.run", []string{"full", "ultra", "magic", "quick", "update", "clean", "analyze", "health", "tune", "custom", "fix", "menu", "shell", "schedule", "rollback", "restore", "plan"}},
-	{"tools", "help.g.tools", []string{"assist", "agents", "skills", "dev", "docker", "mac", "uninstall"}},
+	{"run", "help.g.run", []string{"full", "ultra", "magic", "care", "quick", "update", "clean", "analyze", "health", "tune", "custom", "fix", "menu", "shell", "schedule", "rollback", "restore", "plan"}},
+	{"tools", "help.g.tools", []string{"assist", "agents", "skills", "dev", "docker", "mac", "uninstall", "optimize"}},
 	{"system", "help.g.system", []string{"disk", "net", "git", "audit", "privacy"}},
-	{"setup", "help.g.setup", []string{"setup", "auth", "model", "models", "config", "steps", "history", "notes", "pending", "logs", "doctor", "export", "bootstrap"}},
+	{"setup", "help.g.setup", []string{"setup", "auth", "model", "models", "config", "steps", "history", "notes", "pending", "logs", "doctor", "export", "bootstrap", "migrate"}},
 	{"help", "help.g.help", []string{"docs", "man", "mcp", "completion", "help"}},
 }
 
@@ -322,7 +324,8 @@ var taskWords = map[string]string{
 	"repair": agent.TaskFix, "reparar": agent.TaskFix, "arreglar": agent.TaskFix, "reparieren": agent.TaskFix,
 	"security": agent.TaskHealth, "checkup": agent.TaskHealth, "salud": agent.TaskHealth, "seguridad": agent.TaskHealth,
 	"santé": agent.TaskHealth, "gesundheit": agent.TaskHealth, "saúde": agent.TaskHealth,
-	"optimize": agent.TaskTune, "optimise": agent.TaskTune, "optimizar": agent.TaskTune, "ajustar": agent.TaskTune, "optimiser": agent.TaskTune, "otimizar": agent.TaskTune,
+	// "optimize" is the real command (omega optimize); keep language aliases only.
+	"optimise": agent.TaskTune, "optimizar": agent.TaskTune, "ajustar": agent.TaskTune, "optimiser": agent.TaskTune, "otimizar": agent.TaskTune,
 }
 
 // shortcuts are words that stand for a longer command line: the commands
@@ -487,7 +490,11 @@ func bindAgentFlags(pf *pflag.FlagSet, f *runFlags) {
 	pf.BoolVarP(&f.yes, "yes", "y", false, i18n.T("flag.yes"))
 	pf.BoolVar(&f.noTUI, "no-tui", false, i18n.T("flag.no_tui"))
 	pf.BoolVarP(&f.dryRun, "dry-run", "n", false, i18n.T("flag.dry_run"))
-	pf.BoolVar(&f.sudo, "sudo", false, i18n.T("flag.sudo"))
+	sudoHelp := i18n.T("flag.sudo")
+	if goos == "windows" {
+		sudoHelp = i18n.T("winadmin.flag_sudo")
+	}
+	pf.BoolVar(&f.sudo, "sudo", false, sudoHelp)
 	pf.StringVarP(&f.prompt, "prompt", "p", "", i18n.T("flag.prompt"))
 	pf.BoolVar(&f.once, "once", false, i18n.T("flag.once"))
 	pf.BoolVar(&f.auto, "auto", false, i18n.T("flag.auto"))
@@ -838,9 +845,10 @@ func runAgent(task string, f runFlags) error {
 	defer cancel()
 
 	sudoPassword := ""
-	if f.sudo && goos == "windows" {
-		fmt.Fprintln(os.Stderr, i18n.T("sudo.not_windows"))
-	} else if f.sudo && (!r.readOnly || f.audit != nil) && stdinTTY {
+	if err := preflightWindowsAdmin(f.sudo); err != nil {
+		return err
+	}
+	if f.sudo && goos != "windows" && (!r.readOnly || f.audit != nil) && stdinTTY {
 		if sudoPassword, err = askSudo(); err != nil {
 			return err
 		}

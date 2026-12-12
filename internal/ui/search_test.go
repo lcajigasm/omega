@@ -84,3 +84,13 @@ func TestSearchDoesNotApproveACard(t *testing.T) {
 		t.Fatalf("query %q", m.searchQ)
 	}
 }
+
+func TestStripANSI(t *testing.T) {
+	in := "\x1b[31mred\x1b[0m plain \x1b[1mbold\x1b[0m"
+	if got := stripANSI(in); got != "red plain bold" {
+		t.Errorf("stripANSI = %q", got)
+	}
+	if got := stripANSI("no codes"); got != "no codes" {
+		t.Errorf("stripANSI unchanged = %q", got)
+	}
+}

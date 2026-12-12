@@ -348,3 +348,14 @@ input[type=number] { width: 96px; border: 1px solid var(--line); background: var
 .days { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .days label { display: inline-flex; gap: 4px; align-items: center; padding: 3px 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; cursor: pointer; }
 .days label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+
+.disk-scan { margin-bottom: 8px; }
+.disk-scan input { flex: 1; }
+.disk-rows { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.disk-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.disk-row:first-child { border-top: 0; }
+.disk-row .bar { font-family: var(--mono); color: var(--accent); width: 28px; flex: none; overflow: hidden; }
+.disk-row .size { font-variant-numeric: tabular-nums; width: 72px; flex: none; text-align: right; color: var(--muted); }
+.disk-row .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.disk-row.blocked { opacity: .55; }
+#disk-actions { margin-top: 10px; align-items: center; }

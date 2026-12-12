@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/lcajigasm/omega/internal/display"
 	"github.com/lcajigasm/omega/internal/i18n"
 )
 
@@ -73,7 +74,8 @@ func toolLabel(tool, command string) (string, string) {
 		name = "omega"
 		arg = strings.TrimPrefix(command, "omega ")
 	}
-	return name, homeTilde(arg)
+	arg = display.SafePath(homeTilde(arg))
+	return name, arg
 }
 
 // ToolLabel names a tool call the way the interface shows it: a short name

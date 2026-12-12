@@ -289,6 +289,24 @@
           <ul id="check-lines" class="lines"></ul>
         </div>
       </div>
+      <div class="panel" id="disk-tree">
+        <div class="panel-head">
+          <div><h2 data-t="gui.disk.title"></h2><p class="muted" data-t="gui.disk.intro"></p></div>
+        </div>
+        <form id="disk-scan" class="ask disk-scan">
+          <input id="disk-folder" type="text" autocomplete="off" spellcheck="false" data-ph="gui.disk.folder">
+          <button type="submit" id="disk-scan-btn" class="primary" data-t="gui.disk.scan"></button>
+        </form>
+        <label class="check"><input id="disk-all" type="checkbox"> <span data-t="gui.disk.all"></span></label>
+        <p id="disk-summary" class="muted small mono selectable" hidden></p>
+        <div id="disk-rows" class="disk-rows" hidden></div>
+        <p id="disk-more" class="muted small" hidden></p>
+        <div id="disk-actions" class="buttons" hidden>
+          <label class="check"><input id="disk-dry" type="checkbox"> <span data-t="gui.dry_run"></span></label>
+          <button type="button" id="disk-trash" class="danger" data-t="gui.disk.pick"></button>
+        </div>
+        <pre id="disk-result" class="result selectable small" hidden></pre>
+      </div>
       <div class="panel">
         <div class="panel-head">
           <div><h2 data-t="gui.system.steps"></h2><p class="muted" data-t="gui.system.steps_intro"></p></div>

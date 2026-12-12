@@ -111,6 +111,17 @@ func TestRunsAndNotes(t *testing.T) {
 	}
 }
 
+func TestMonitorStatus(t *testing.T) {
+	isolate(t, nil)
+	m := MonitorStatus()
+	if m.FreeBytes == 0 && m.TotalBytes == 0 {
+		t.Skip("system disk size unavailable in this environment")
+	}
+	if m.FreePct <= 0 || m.FreePct > 100 {
+		t.Fatalf("free_pct: %v", m.FreePct)
+	}
+}
+
 // The app draws the steps itself, so its check leaves them out.
 func TestRunCheckLeavesTheStepsOut(t *testing.T) {
 	isolate(t, map[string]string{})

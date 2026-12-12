@@ -139,7 +139,7 @@ func toolDevInstall(ctx context.Context, a *Agent, in map[string]any) (string, e
 			}
 			fmt.Fprintf(&b, "- %s: installed.\n", t.Name)
 			if t.ID == "orbstack" {
-				fmt.Fprintf(&b, "  NOTE: OrbStack is installed as an app bundle but not started or set as the active Docker context yet. Run the `orbstack-switch` step (or `open -ga OrbStack && docker context use orbstack`) to start it, switch Docker CLI to OrbStack, and stop Docker Desktop.\n")
+				fmt.Fprintf(&b, "  NOTE: OrbStack is installed but not migrated yet. Offer `orbstack-assess` / `omega docker migrate --assess` so the user sees implications for other projects, then `orbstack-switch` / `omega docker migrate` to copy Docker Desktop data, switch context and stop Desktop. Uninstall Docker only after verification (`--uninstall-docker`).\n")
 			}
 		}
 		if t.Init != "" {
@@ -173,8 +173,8 @@ func toolDevActivate(ctx context.Context, a *Agent, in map[string]any) (string, 
 	}
 	rc := devtools.RCFile()
 	if !devtools.CanActivate() && !a.opts.SkipDetect {
-		return "The user's shell is neither zsh nor bash, so omega does not edit its startup file. Tell the user to add the equivalent of these lines " +
-			"for their shell:\n" + strings.Join(lines, "\n"), nil
+		return "omega does not edit the startup file of this shell (" + devtools.RCFile() + " is unsupported). Tell the user to add the equivalent of these lines:\n" +
+			strings.Join(lines, "\n"), nil
 	}
 	reason := i18n.T("agent.dev_activate", rc) + "\n\n" + strings.Join(lines, "\n")
 	// The startup file decides what runs in every new shell: asked every

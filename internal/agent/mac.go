@@ -98,9 +98,7 @@ func unattendedRefused(id string) bool {
 // personalDenied rejects, in a run nobody watches, a change to what the user
 // arranged themselves.
 func (a *Agent) personalDenied(tool, command, what string) error {
-	why := "Unattended run: " + what + " is how the user arranged this machine, not maintenance, so it was left as it is. " +
-		"Do not retry it or an equivalent; mention it in your summary as a suggestion. The user can apply it by running omega mac " +
-		"themselves, where a person answers the cards (it is refused only in unattended runs)."
+	why := i18n.T("agent.deny.unattended_mac_personal", what)
 	a.emit(Event{Kind: EvDenied, Tool: tool, Command: command, Reason: why})
 	return explained(errors.New(why))
 }
@@ -114,8 +112,7 @@ func toolMacChange(ctx context.Context, a *Agent, in map[string]any) (string, er
 		// Removing an app cannot be undone, turning off a login item stops
 		// software the user installed, and resetting every permission makes
 		// every app ask again: a person decides those.
-		why := "Unattended run: " + id + " removes an app, stops software the user installed from starting, or resets a permission for every " +
-			"app, which needs a person, so it was not done. Do not retry it; list it in your summary as a suggestion for the user."
+		why := i18n.T("agent.deny.unattended_mac_change", id)
 		a.emit(Event{Kind: EvDenied, Tool: "mac_change", Command: id, Reason: why})
 		return "", explained(errors.New(why))
 	}

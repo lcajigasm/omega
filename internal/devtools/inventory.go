@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -229,15 +230,26 @@ func systemName() string {
 // what is activated. The first one is where it adds lines: ~/.zshrc, or
 // ~/.bashrc when the shell is bash.
 func rcFiles() []string {
-	if Current().Shell == "bash" {
-		h := home()
+	h := home()
+	switch normalizeShell(Current().Shell) {
+	case "bash":
 		return []string{filepath.Join(h, ".bashrc"), filepath.Join(h, ".bash_profile"), filepath.Join(h, ".bash_login"), filepath.Join(h, ".profile")}
+	case "fish":
+		return []string{filepath.Join(h, ".config", "fish", "config.fish")}
+	case "powershell":
+		if runtime.GOOS == "windows" {
+			return []string{filepath.Join(h, "Documents", "PowerShell", "Microsoft.PowerShell_profile.ps1")}
+		}
+		return []string{filepath.Join(h, ".config", "powershell", "Microsoft.PowerShell_profile.ps1")}
+	case "nu":
+		return []string{filepath.Join(h, ".config", "nushell", "env.nu"), filepath.Join(h, ".config", "nushell", "config.nu")}
+	default:
+		dir := os.Getenv("ZDOTDIR")
+		if dir == "" {
+			dir = h
+		}
+		return []string{filepath.Join(dir, ".zshrc"), filepath.Join(dir, ".zprofile"), filepath.Join(h, ".zshenv")}
 	}
-	dir := os.Getenv("ZDOTDIR")
-	if dir == "" {
-		dir = home()
-	}
-	return []string{filepath.Join(dir, ".zshrc"), filepath.Join(dir, ".zprofile"), filepath.Join(home(), ".zshenv")}
 }
 
 func rcText() string {

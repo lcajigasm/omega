@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/lcajigasm/omega/internal/config"
+	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/safety"
 )
 
@@ -178,8 +179,7 @@ func toolRunCommand(ctx context.Context, a *Agent, in map[string]any) (string, e
 		return "", explained(errors.New(msg))
 	}
 	if m := settingsLink.FindStringSubmatch(cmd); m != nil && a.opts.Unattended {
-		why := "Unattended run: nobody is at the screen, so System Settings was not opened. Put this link in your summary " +
-			"for the user to open: " + m[1]
+		why := i18n.T("agent.deny.unattended_settings", m[1])
 		a.emit(Event{Kind: EvDenied, Tool: "run_command", Command: visible(cmd), Reason: why})
 		return "", explained(errors.New(why))
 	}

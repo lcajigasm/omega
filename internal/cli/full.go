@@ -116,6 +116,16 @@ func guideStage(s fullStage, selected bool) ui.GuideStage {
 // pickStages reads --only and --skip: which stages start ticked. A name
 // that is not a stage is an error, so a typo does not run everything.
 func pickStages(stages []fullStage, only, skip []string) (map[string]bool, error) {
+	return pickStagesFrom(fullStages, stages, only, skip, stageIDList())
+}
+
+// pickStagesFrom is shared by omega full, ultra and magic when resolving
+// --only / --skip against a stage catalogue.
+func pickStagesFrom(catalog, here []fullStage, only, skip []string, idList string) (map[string]bool, error) {
+	known := map[string]bool{}
+	for _, s := range catalog {
+		known[s.id] = true
+	}
 	split := func(list []string) (map[string]bool, error) {
 		out := map[string]bool{}
 		for _, item := range list {
@@ -123,12 +133,8 @@ func pickStages(stages []fullStage, only, skip []string) (map[string]bool, error
 				if id = strings.ToLower(strings.TrimSpace(id)); id == "" {
 					continue
 				}
-				known := false
-				for _, s := range fullStages {
-					known = known || s.id == id
-				}
-				if !known {
-					return nil, fmt.Errorf("%s", i18n.T("full.unknown_stage", id, stageIDList()))
+				if !known[id] {
+					return nil, fmt.Errorf("%s", i18n.T("full.unknown_stage", id, idList))
 				}
 				out[id] = true
 			}
@@ -144,7 +150,7 @@ func pickStages(stages []fullStage, only, skip []string) (map[string]bool, error
 		return nil, err
 	}
 	chosen := map[string]bool{}
-	for _, s := range stages {
+	for _, s := range here {
 		chosen[s.id] = (len(onlyIDs) == 0 || onlyIDs[s.id]) && !skipIDs[s.id]
 	}
 	return chosen, nil
@@ -376,15 +382,12 @@ func fullCmd() *cobra.Command {
 				return fmt.Errorf("%s", i18n.T("full.need_tty"))
 			}
 
-			// The password is asked once, before the interface takes the
-			// terminal; every stage then uses it, with or without the
-			// full-screen interface.
-			if f.sudo && goos != "windows" && !f.dryRun && !f.deterministic() && stdinIsTerminal() {
-				if sudoAsked, err = askSudoOnce(); err != nil {
-					return err
-				}
-				defer func() { sudoAsked = "" }()
+			// Shared with ultra/magic: UAC or one sudo prompt before the TUI.
+			cleanupElev, err := prepareSuiteElevation(&f, false)
+			if err != nil {
+				return err
 			}
+			defer cleanupElev()
 			if ui.WantTUI(f.noTUI) {
 				info := ui.GuideInfo{Version: version}
 				for _, fl := range []struct {

@@ -13,6 +13,8 @@ every step and every setting.
 | [Models and cost](models.md) | How the two models are chosen, prices, fixing a model, local models |
 | [Your tools](tools.md) | `omega tune`, `omega dev` and `omega docker` |
 | [Assistants, disk limits, MCP and the manual](assistants.md) | `omega assist`, `omega disk limits`, `omega mcp` for AI agents, `omega docs ask` |
+| [omega for teams](teams.md) | Schedules, blueprints, policy — fleet outline |
+| [GUI parity (SwiftUI vs Wails)](gui-parity.md) | Nav, features, and `guirpc` method checklist |
 | [Your Mac](mac.md) | Login and background items, menu bar, Dock, shortcut conflicts, privacy permissions, apps and leftovers |
 | [Linux](linux.md) | Exactly what works on Linux and what does not |
 | [Windows](windows.md) | Exactly what works on Windows and what does not |

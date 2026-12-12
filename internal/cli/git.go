@@ -10,9 +10,11 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/lcajigasm/omega/internal/deepclean"
 	"github.com/lcajigasm/omega/internal/gitops"
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/ui"
@@ -29,6 +31,8 @@ func gitCmd() *cobra.Command {
 		Long:  i18n.T("cmd.git_long", strings.Join(gitRootNames(), ", ")),
 		Example: "  omega git status\n" +
 			"  omega git status --all --json\n" +
+			"  omega git worktrees --json\n" +
+			"  omega git graveyard --days 90\n" +
 			"  omega git clean --dry-run\n" +
 			"  omega git clean\n" +
 			"  omega git gc",
@@ -107,8 +111,162 @@ func gitCmd() *cobra.Command {
 		},
 	}
 
-	c.AddCommand(status, clean, gc)
+	var graveDays int
+	graveyard := &cobra.Command{
+		Use:   "graveyard",
+		Short: i18n.T("cmd.git_graveyard"),
+		Long:  i18n.T("cmd.git_graveyard_long"),
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx, stop := signalContext()
+			defer stop()
+			inactive := time.Duration(graveDays) * 24 * time.Hour
+			list, err := gitops.Graveyard(ctx, gitops.DefaultRoots(), inactive)
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				return writeIndented(cmd.OutOrStdout(), struct {
+					Days  int                    `json:"days"`
+					Repos []gitops.GraveyardRepo `json:"repos"`
+					Total int                    `json:"total"`
+				}{graveDays, list, len(list)})
+			}
+			return writeGraveyard(cmd.OutOrStdout(), graveDays, list)
+		},
+	}
+	graveyard.Flags().IntVar(&graveDays, "days", 90, i18n.T("flag.git_graveyard_days"))
+	graveyard.Flags().BoolVar(&asJSON, "json", false, i18n.T("flag.tools_json"))
+
+	worktrees := &cobra.Command{
+		Use:   "worktrees",
+		Short: i18n.T("cmd.git_worktrees"),
+		Long:  i18n.T("cmd.git_worktrees_long"),
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx, stop := signalContext()
+			defer stop()
+			report := deepclean.ScanWorktrees(ctx, gitops.DefaultRoots(), time.Now())
+			if asJSON {
+				return writeWorktreesJSON(cmd.OutOrStdout(), report)
+			}
+			return writeWorktrees(cmd.OutOrStdout(), report)
+		},
+	}
+	worktrees.Flags().BoolVar(&asJSON, "json", false, i18n.T("flag.tools_json"))
+
+	c.AddCommand(status, clean, gc, graveyard, worktrees)
 	return c
+}
+
+type worktreeRow struct {
+	Path       string                 `json:"path"`
+	Repo       string                 `json:"repo,omitempty"`
+	Branch     string                 `json:"branch,omitempty"`
+	Owner      string                 `json:"owner,omitempty"`
+	Size       int64                  `json:"size"`
+	Verdict    deepclean.Verdict      `json:"verdict"`
+	SafeToDrop bool                   `json:"safe_to_drop"`
+	Reasons    []string               `json:"reasons,omitempty"`
+	Remove     string                 `json:"remove,omitempty"`
+	Remote     *deepclean.RemoteState `json:"remote,omitempty"`
+	LastUsed   time.Time              `json:"last_used,omitempty"`
+	Kind       deepclean.Kind         `json:"kind"`
+}
+
+func worktreeRows(report deepclean.Report) []worktreeRow {
+	var rows []worktreeRow
+	for _, f := range report.Findings {
+		if f.Kind != deepclean.KindWorktree && f.Kind != deepclean.KindWorktreeMeta {
+			continue
+		}
+		rows = append(rows, worktreeRow{
+			Path: f.Path, Repo: f.Repo, Branch: f.Ref, Owner: f.Owner, Size: f.Size,
+			Verdict: f.Verdict, SafeToDrop: f.Verdict == deepclean.Safe, Reasons: f.Reasons,
+			Remove: worktreeRemoveHint(f), Remote: f.Remote, LastUsed: f.LastUsed, Kind: f.Kind,
+		})
+	}
+	return rows
+}
+
+func worktreeRemoveHint(f deepclean.Finding) string {
+	if f.Verdict == deepclean.Keep || f.Kind == deepclean.KindWorktreeMeta {
+		return f.Action
+	}
+	if f.Kind != deepclean.KindWorktree {
+		return f.Action
+	}
+	return fmt.Sprintf("git worktree remove %s (from %s; never --force)", tildePath(f.Path), tildePath(f.Repo))
+}
+
+func writeWorktreesJSON(w io.Writer, report deepclean.Report) error {
+	out := struct {
+		Worktrees []worktreeRow `json:"worktrees"`
+		Errors    []string      `json:"errors,omitempty"`
+	}{worktreeRows(report), report.Errors}
+	if err := writeJSON(w, out); err != nil {
+		return err
+	}
+	if len(report.Errors) > 0 {
+		return exitCode(1)
+	}
+	return nil
+}
+
+func writeWorktrees(w io.Writer, report deepclean.Report) error {
+	rows := worktreeRows(report)
+	r := ui.NewReport(w)
+	r.Title("omega git worktrees", i18n.N("git.worktrees_title", len(rows)))
+	if len(rows) == 0 && len(report.Errors) == 0 {
+		r.Blank()
+		r.Check(ui.MarkOK, i18n.T("git.worktrees_none"), 0, "")
+		return nil
+	}
+	const lw = 12
+	for _, wt := range rows {
+		label := tildePath(wt.Path)
+		if wt.Kind == deepclean.KindWorktreeMeta {
+			r.Section(label, -1)
+			r.Line(r.Muted(tildePath(wt.Repo)))
+			for _, why := range wt.Reasons {
+				r.Check(ui.MarkInfo, i18n.T("git.worktrees_verdict"), lw, why)
+			}
+			r.Detail(wt.Remove)
+			continue
+		}
+		mark := ui.MarkInfo
+		switch wt.Verdict {
+		case deepclean.Safe:
+			mark = ui.MarkOK
+		case deepclean.Keep:
+			mark = ui.MarkWarn
+		case deepclean.Review:
+			mark = ui.MarkWarn
+		}
+		detail := wt.Branch
+		if wt.Owner != "" {
+			detail += " · " + wt.Owner
+		}
+		if wt.Size > 0 {
+			detail += " · " + ui.Bytes(wt.Size)
+		}
+		r.Section(label, -1)
+		r.Line(r.Muted(tildePath(wt.Repo) + " · " + detail))
+		r.Check(mark, i18n.T("git.worktrees_verdict"), lw, string(wt.Verdict))
+		for _, why := range wt.Reasons {
+			r.Detail(why)
+		}
+		r.Detail(wt.Remove)
+	}
+	for _, err := range report.Errors {
+		r.Check(ui.MarkErr, err, 0, "")
+	}
+	r.Blank()
+	r.Hint(i18n.T("git.worktrees_hint"))
+	if len(report.Errors) > 0 {
+		return fmt.Errorf("%s", i18n.N("git.worktrees_errors", len(report.Errors)))
+	}
+	return nil
 }
 
 // gitRootNames are the folders looked through, as the user writes them.
@@ -389,4 +547,40 @@ func cleanBranches(ctx context.Context, w, progressTo io.Writer, yes, dryRun boo
 		return fmt.Errorf("%s", i18n.N("git.clean_failed", failed))
 	}
 	return nil
+}
+
+func writeGraveyard(w io.Writer, days int, list []gitops.GraveyardRepo) error {
+	r := ui.NewReport(w)
+	r.Title("omega git graveyard", i18n.T("git.graveyard_title", days))
+	if len(list) == 0 {
+		r.Blank()
+		r.Check(ui.MarkOK, i18n.T("git.graveyard_none", days), 0, "")
+		return nil
+	}
+	const lw = 14
+	for _, repo := range list {
+		flags := graveyardFlags(repo)
+		r.Section(repo.Name, -1)
+		r.Line(r.Muted(tildePath(repo.Path) + " · " + i18n.T("git.graveyard_idle", repo.InactiveDays) + " · .git " + ui.Bytes(repo.GitSize)))
+		if flags != "" {
+			r.Check(ui.MarkInfo, i18n.T("git.graveyard_flags"), lw, flags)
+		}
+	}
+	r.Blank()
+	r.Hint(i18n.T("git.graveyard_hint"))
+	return nil
+}
+
+func graveyardFlags(repo gitops.GraveyardRepo) string {
+	var parts []string
+	if !repo.HasRemote {
+		parts = append(parts, i18n.T("git.graveyard_no_remote"))
+	}
+	if repo.HasUncommitted {
+		parts = append(parts, i18n.T("git.graveyard_dirty"))
+	}
+	if repo.UnpushedCount > 0 {
+		parts = append(parts, i18n.T("git.graveyard_unpushed", repo.UnpushedCount))
+	}
+	return strings.Join(parts, ", ")
 }

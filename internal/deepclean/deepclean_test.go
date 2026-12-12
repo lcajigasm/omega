@@ -35,6 +35,18 @@ func TestParseStatusSplitsWhoseFilesTheyAre(t *testing.T) {
 	}
 }
 
+func TestWorktreeAgentID(t *testing.T) {
+	cases := map[string]string{
+		filepath.Join("/home/u", ".claude", "worktrees", "a"): "claude",
+		"/tmp/.cursor/worktrees/x":                            "cursor",
+	}
+	for p, want := range cases {
+		if got := WorktreeAgentID(p); got != want {
+			t.Errorf("%q: got %q want %q", p, got, want)
+		}
+	}
+}
+
 func TestParseWorktrees(t *testing.T) {
 	out := "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/wt\nHEAD bbb\ndetached\nlocked\n\nworktree /gone\nHEAD ccc\nbranch refs/heads/x\nprunable gitdir file points to non-existent location\n"
 	wts := parseWorktrees(out)

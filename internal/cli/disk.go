@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"github.com/lcajigasm/omega/internal/agentdisk"
 	"github.com/lcajigasm/omega/internal/assist"
 	"github.com/lcajigasm/omega/internal/cleaner"
 	"github.com/lcajigasm/omega/internal/gitops"
@@ -30,12 +31,14 @@ func diskCmd() *cobra.Command {
 		Short: i18n.T("cmd.disk"),
 		Long:  i18n.T("cmd.disk_long"),
 		Example: "  omega disk large\n" +
+			"  omega disk tree\n" +
 			"  omega disk large ~/Movies --min 500MB --limit 50\n" +
 			"  omega disk duplicates ~/Pictures --min 5MB\n" +
 			"  omega disk artifacts 60 --dry-run\n" +
-			"  omega disk limits",
+			"  omega disk limits\n" +
+			"  omega disk models --dry-run",
 	}
-	c.AddCommand(diskLimitsCmd(), diskDuplicatesCmd(), diskLargeCmd(), diskArtifactsCmd())
+	c.AddCommand(diskLimitsCmd(), diskModelsCmd(), diskDuplicatesCmd(), diskLargeCmd(), diskTreeCmd(), diskArtifactsCmd(), diskSystemDataCmd())
 	return c
 }
 
@@ -172,6 +175,89 @@ func writeScanNotes(r *ui.Report, st cleaner.ScanStats) {
 	if st.Interrupted {
 		r.Check(ui.MarkWarn, i18n.T("tools.interrupted"), 0, "")
 	}
+}
+
+// ---- model weight dedup ----
+
+func diskModelsCmd() *cobra.Command {
+	var asJSON, yes, dryRun bool
+	c := &cobra.Command{
+		Use:     "models",
+		Short:   i18n.T("cmd.disk_models"),
+		Long:    i18n.T("cmd.disk_models_long"),
+		Example: "  omega disk models\n  omega disk models --json\n  omega disk models --yes",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, stop := signalContext()
+			defer stop()
+			rep, err := agentdisk.ScanDedup(ctx, 1<<20)
+			if err != nil {
+				return err
+			}
+			w := cmd.OutOrStdout()
+			if asJSON {
+				type out struct {
+					agentdisk.DedupReport
+					Applied int `json:"applied,omitempty"`
+				}
+				o := out{DedupReport: rep}
+				if yes && rep.Wasted > 0 {
+					o.Applied, err = agentdisk.ApplyDedup(ctx, rep, false)
+					if err != nil {
+						return err
+					}
+				}
+				return writeJSON(w, o)
+			}
+			r := ui.NewReport(w)
+			r.Title("omega disk models", i18n.T("disk.models_detail"))
+			r.Blank()
+			if len(rep.Roots) == 0 {
+				r.Check(ui.MarkOK, i18n.T("disk.models_no_roots"), 0, "")
+				return nil
+			}
+			for _, root := range rep.Roots {
+				r.Line(r.Muted(tildePath(root)))
+			}
+			r.Blank()
+			if len(rep.Groups) == 0 {
+				r.Check(ui.MarkOK, i18n.T("disk.models_none"), 0, "")
+				return nil
+			}
+			for i, g := range rep.Groups {
+				r.Section(i18n.T("disk.models_set", i+1, ui.Bytes(g.Size), ui.Bytes(g.SaveBytes)), len(g.Remove)+1)
+				r.Line(i18n.T("disk.models_keep", tildePath(g.Keep)))
+				for _, p := range g.Remove {
+					r.Line(tildePath(p))
+				}
+			}
+			r.Blank()
+			r.Line(i18n.T("disk.models_total", len(rep.Groups), ui.Bytes(rep.Wasted)))
+			if rep.Wasted == 0 {
+				return nil
+			}
+			if !yes || dryRun {
+				r.Hint(i18n.T("disk.models_dry"))
+				return nil
+			}
+			if !stdinIsTerminal() {
+				return fmt.Errorf("%s", i18n.T("assist.need_yes"))
+			}
+			if !askYesNo(i18n.T("disk.models_confirm")) {
+				return nil
+			}
+			n, err := agentdisk.ApplyDedup(ctx, rep, false)
+			if err != nil {
+				return err
+			}
+			say(w, ui.MarkOK, i18n.N("disk.models_done", n))
+			return nil
+		},
+	}
+	c.Flags().BoolVar(&asJSON, "json", false, i18n.T("flag.tools_json"))
+	c.Flags().BoolVarP(&yes, "yes", "y", false, i18n.T("flag.tools_yes"))
+	c.Flags().BoolVarP(&dryRun, "dry-run", "n", false, i18n.T("flag.tools_dry"))
+	return c
 }
 
 // ---- duplicates ----
@@ -327,6 +413,199 @@ func diskLargeCmd() *cobra.Command {
 	c.Flags().BoolVar(&all, "all", false, i18n.T("flag.disk_all"))
 	c.Flags().BoolVar(&asJSON, "json", false, i18n.T("flag.tools_json"))
 	return c
+}
+
+func diskTreeCmd() *cobra.Command {
+	var depth, limit int
+	var asJSON, all, yes, dryRun bool
+	c := &cobra.Command{
+		Use:     "tree [folder]",
+		Short:   i18n.T("cmd.disk_tree"),
+		Long:    i18n.T("cmd.disk_tree_long"),
+		Example: "  omega disk tree\n  omega disk tree ~/Library --depth 2\n  omega disk tree --all --json\n  omega disk tree ~/Downloads --yes",
+		Args:    cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			home, _ := os.UserHomeDir()
+			dir, err := diskFolder(args, home)
+			if err != nil {
+				return err
+			}
+			opts := cleaner.ScanOptions{}
+			if !all {
+				opts.Skip = heavySkips()
+			}
+			ctx, stop := signalContext()
+			defer stop()
+			p := newProgress(cmd.ErrOrStderr())
+			opts.Progress = scanProgress(p)
+			tree, st, err := cleaner.BuildDirTree(ctx, dir, opts, depth)
+			p.Clear()
+			if err != nil {
+				return err
+			}
+			rep := treeReport{Folder: dir, Depth: depth, Limit: limit, Tree: tree, Stats: st}
+			if asJSON {
+				return writeJSON(cmd.OutOrStdout(), rep)
+			}
+			w := cmd.OutOrStdout()
+			writeTree(w, rep)
+			tty := stdinIsTerminal() && w == io.Writer(os.Stdout)
+			if !tty || asJSON {
+				return nil
+			}
+			return treeTrash(w, tree, limit, yes, dryRun)
+		},
+	}
+	c.Flags().IntVar(&depth, "depth", 2, i18n.T("flag.disk_tree_depth"))
+	c.Flags().IntVar(&limit, "limit", 15, i18n.T("flag.disk_tree_limit"))
+	c.Flags().BoolVar(&all, "all", false, i18n.T("flag.disk_all"))
+	c.Flags().BoolVar(&asJSON, "json", false, i18n.T("flag.tools_json"))
+	c.Flags().BoolVarP(&yes, "yes", "y", false, i18n.T("flag.tools_yes"))
+	c.Flags().BoolVar(&dryRun, "dry-run", false, i18n.T("flag.disk_tree_dry"))
+	return c
+}
+
+// treeTrash lets the user pick top-level children of the scanned folder and
+// move them to Trash (quarantine journal), matching the treemap "cell → Trash" ask.
+func treeTrash(w io.Writer, tree *cleaner.DirNode, limit int, yes, dryRun bool) error {
+	if tree == nil || len(tree.Children) == 0 {
+		return nil
+	}
+	kids := tree.Children
+	if limit > 0 && len(kids) > limit {
+		kids = kids[:limit]
+	}
+	var opts []ui.Option
+	for i, c := range kids {
+		if !cleaner.AllowedTrashRoot(c.Path) {
+			continue
+		}
+		opts = append(opts, ui.Option{
+			ID:     strconv.Itoa(i),
+			Label:  c.Name,
+			Detail: tildePath(c.Path),
+			Badge:  ui.Bytes(c.Size),
+			Risk:   "dangerous",
+		})
+	}
+	if len(opts) == 0 {
+		return nil
+	}
+	fmt.Fprintln(w)
+	ids, err := ui.Pick(i18n.T("disk.tree_pick"), i18n.T("disk.tree_pick_hint"), opts, true, true, os.Stdin, w)
+	if errors.Is(err, ui.ErrCancelled) || (err == nil && len(ids) == 0) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var chosen []*cleaner.DirNode
+	for _, id := range ids {
+		i, err := strconv.Atoi(id)
+		if err != nil || i < 0 || i >= len(kids) {
+			continue
+		}
+		chosen = append(chosen, kids[i])
+	}
+	if len(chosen) == 0 {
+		return nil
+	}
+	if dryRun {
+		r := ui.NewReport(w)
+		for _, c := range chosen {
+			r.Check(ui.MarkSkip, tildePath(c.Path), 0, ui.Bytes(c.Size))
+		}
+		r.Hint(i18n.T("disk.tree_dry"))
+		return nil
+	}
+	if !yes && !askYesNo(i18n.N("disk.tree_confirm", len(chosen))) {
+		say(w, ui.MarkSkip, i18n.T("disk.tree_cancelled"))
+		return nil
+	}
+	paths := make([]string, len(chosen))
+	for i, c := range chosen {
+		paths[i] = c.Path
+	}
+	results, err := DiskTreeTrash(paths, false)
+	if err != nil {
+		r := ui.NewReport(w)
+		for _, res := range results {
+			mark := ui.MarkOK
+			if !res.OK {
+				mark = ui.MarkErr
+			}
+			r.Check(mark, tildePath(res.Path), 0, res.Detail)
+		}
+		return err
+	}
+	r := ui.NewReport(w)
+	for _, res := range results {
+		mark := ui.MarkOK
+		if !res.OK {
+			mark = ui.MarkErr
+		}
+		r.Check(mark, tildePath(res.Path), 0, res.Detail)
+	}
+	return nil
+}
+
+type treeReport struct {
+	Folder string            `json:"folder"`
+	Depth  int               `json:"depth"`
+	Limit  int               `json:"limit"`
+	Tree   *cleaner.DirNode  `json:"tree"`
+	Stats  cleaner.ScanStats `json:"stats"`
+}
+
+func writeTree(w io.Writer, rep treeReport) {
+	r := ui.NewReport(w)
+	r.Title("omega disk tree", i18n.T("disk.tree_detail", tildePath(rep.Folder), ui.Bytes(rep.Tree.Size)))
+	r.Blank()
+	writeScanNotes(r, rep.Stats)
+	if rep.Tree.Size == 0 {
+		r.Check(ui.MarkOK, i18n.T("disk.tree_empty"), 0, "")
+		return
+	}
+	writeTreeNode(r, rep.Tree, rep.Tree.Size, "", rep.Limit, rep.Depth)
+	r.Blank()
+	r.Hint(i18n.T("disk.tree_hint"))
+}
+
+func writeTreeNode(r *ui.Report, n *cleaner.DirNode, rootSize int64, indent string, limit, depthLeft int) {
+	kids := n.Children
+	if limit > 0 && len(kids) > limit {
+		kids = kids[:limit]
+	}
+	barWidth := 24
+	for _, c := range kids {
+		pct := 0.0
+		if rootSize > 0 {
+			pct = float64(c.Size) / float64(rootSize) * 100
+		}
+		bar := treeBar(c.Size, rootSize, barWidth)
+		label := indent + c.Name
+		r.Line(fmt.Sprintf("%s %7s %5.1f%%  %s", bar, ui.Bytes(c.Size), pct, label))
+		if depthLeft > 1 && len(c.Children) > 0 {
+			writeTreeNode(r, c, rootSize, indent+"  ", limit, depthLeft-1)
+		}
+	}
+	if limit > 0 && len(n.Children) > limit {
+		r.Line(r.Muted(indent + i18n.T("disk.tree_more", len(n.Children)-limit)))
+	}
+}
+
+func treeBar(part, total int64, width int) string {
+	if width < 4 || total <= 0 {
+		return ""
+	}
+	filled := int(float64(part) / float64(total) * float64(width))
+	if filled > width {
+		filled = width
+	}
+	if part > 0 && filled == 0 {
+		filled = 1
+	}
+	return "[" + strings.Repeat("█", filled) + strings.Repeat("░", width-filled) + "]"
 }
 
 func writeLarge(w io.Writer, rep largeReport) {

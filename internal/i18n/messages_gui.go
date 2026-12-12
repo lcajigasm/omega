@@ -235,6 +235,18 @@ var guiMessages = map[string][]string{
 	"gui.confirm_again":      {"Click again to confirm", "Pulsa otra vez para confirmar", "Cliquez encore pour confirmer", "Zum Bestätigen erneut klicken", "Clique outra vez para confirmar"},
 	"gui.system.notes_clear": {"Forget the notes", "Olvidar las notas", "Oublier les notes", "Notizen vergessen", "Esquecer as notas"},
 
+	"gui.disk.title":    {"Disk treemap", "Treemap de disco", "Treemap disque", "Festplatten-Treemap", "Treemap de disco"},
+	"gui.disk.intro":    {"Sizes of the largest folders. Move picks to the Trash — same allowlist as omega disk tree.", "Tamaños de las carpetas más grandes. Mover a la Papelera — misma lista que omega disk tree.", "Tailles des plus gros dossiers. Corbeille — même liste qu'omega disk tree.", "Größen der größten Ordner. In den Papierkorb — gleiche Allowlist wie omega disk tree.", "Tamanhos das maiores pastas. Mover para o Lixo — mesma allowlist que omega disk tree."},
+	"gui.disk.folder":   {"Folder (empty: home)", "Carpeta (vacío: inicio)", "Dossier (vide : accueil)", "Ordner (leer: Home)", "Pasta (vazio: home)"},
+	"gui.disk.scan":     {"Scan", "Analizar", "Analyser", "Scannen", "Analisar"},
+	"gui.disk.scanning": {"Scanning…", "Analizando…", "Analyse…", "Scanne…", "A analisar…"},
+	"gui.disk.empty":    {"Nothing measurable in that folder.", "Nada medible en esa carpeta.", "Rien de mesurable dans ce dossier.", "In diesem Ordner nichts Messbares.", "Nada mensurável nessa pasta."},
+	"gui.disk.more":     {"… and %d more folders", "… y %d carpetas más", "… et %d dossiers de plus", "… und %d weitere Ordner", "… e mais %d pastas"},
+	"gui.disk.pick":     {"Move to Trash", "Mover a la Papelera", "Mettre à la corbeille", "In den Papierkorb", "Mover para o Lixo"},
+	"gui.disk.confirm":  {"Move %d folder(s) to the Trash?", "¿Mover %d carpeta(s) a la Papelera?", "Mettre %d dossier(s) à la corbeille ?", "%d Ordner in den Papierkorb legen?", "Mover %d pasta(s) para o Lixo?"},
+	"gui.disk.blocked":  {"blocked by allowlist", "bloqueado por la lista", "bloqué par la liste", "durch Allowlist blockiert", "bloqueado pela allowlist"},
+	"gui.disk.all":      {"also scan ~/Library and cloud folders", "incluir ~/Library y carpetas en la nube", "inclure ~/Library et dossiers cloud", "auch ~/Library und Cloud-Ordner", "incluir ~/Library e pastas na nuvem"},
+
 	"gui.set.model":          {"Model", "Modelo", "Modèle", "Modell", "Modelo"},
 	"gui.set.model_intro":    {"Automatic uses a fast model for routine work and a stronger one when something fails.", "Automático usa un modelo rápido para lo rutinario y uno más potente cuando algo falla.", "Automatique utilise un modèle rapide pour la routine et un plus puissant en cas d'échec.", "Automatisch nutzt ein schnelles Modell für Routine und ein stärkeres, wenn etwas fehlschlägt.", "Automático usa um modelo rápido para a rotina e um mais potente quando algo falha."},
 	"gui.set.model_load":     {"Loading the models…", "Cargando los modelos…", "Chargement des modèles…", "Lade die Modelle…", "A carregar os modelos…"},

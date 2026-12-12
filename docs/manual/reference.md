@@ -24,7 +24,9 @@
 | `dev-artifacts` | check | build folders (`node_modules`, `target`, `.venv`, `Pods`…) in projects untouched for 60 days, largest first | read-only |
 | `shell-startup` | check | time three interactive zsh starts | read-only |
 | `docker-df` | check | `docker system df` + Docker Desktop disk image | read-only |
-| `docker-start` | check | start Docker Desktop and wait for it | dangerous |
+| `docker-start` | check | start Docker Desktop/OrbStack and wait for it | dangerous |
+| `orbstack-assess` | check | read-only Docker Desktop → OrbStack migration report | read-only |
+| `orbstack-switch` | check | `omega docker migrate -y` (install, copy data, switch, stop Desktop) | dangerous |
 | `brew` | update | `brew update && brew upgrade` | normal |
 | `brew-greedy` | update | `brew upgrade --cask --greedy` | dangerous |
 | `mas` | update | `mas upgrade` | normal |
@@ -272,7 +274,7 @@ The run without AI speaks your language, its summary included. The JSON report k
 | `omega completion zsh\|bash\|fish\|powershell\|install` | completion script, with a description for every command, and automatic installer (`install` reads `$SHELL`; on Windows it writes the PowerShell script and prints the line for your profile). Values complete too: `--provider`, `--effort`, `--format`, `--model` (from the stored catalogue, never the network), `schedule install --task/--interval`, the ids of `pending`, `steps run`, `steps show` and `custom`, and the numbers of `logs view` |
 | `omega quick` | the short safe round: with `--no-ai` or no API key it empties the Trash and two caches (asking first), shows the battery and the free disk space and counts pending updates |
 | `omega net flush\|ping\|ports\|kill\|audit` | network, DNS cache flush, registry ping, port conflict hunter and hosts audit |
-| `omega git status\|clean\|gc` | git repository hygiene across dev folders: merged branches, unpushed work, .git optimization |
+| `omega git status\|clean\|gc\|worktrees\|graveyard` | git hygiene across dev folders: pending work, merged branches, agent worktrees (owner + safe-to-drop), idle repos, `git gc` |
 | `omega skills [list\|audit]` | the skills of your AI coding agents, who sees each one and what is wrong with them; `--json` for the inventory |
 | `omega skills install <folder\|git-url\|owner/repo>` | install the skills of a folder or a repository for every agent (`--skill`, `--to`, `--copy`, `--force`) |
 | `omega skills sync\|update\|remove` | share skills with every installed agent, update them from their source, remove them |

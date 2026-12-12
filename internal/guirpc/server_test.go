@@ -2,12 +2,18 @@ package guirpc
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"io"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/lcajigasm/omega/internal/agent"
 	"github.com/lcajigasm/omega/internal/cli"
+	"github.com/lcajigasm/omega/internal/gui"
 	"github.com/lcajigasm/omega/internal/guiapp"
+	"github.com/lcajigasm/omega/internal/safety"
 )
 
 func TestInfoRoundTrip(t *testing.T) {
@@ -38,6 +44,27 @@ func TestInfoRoundTrip(t *testing.T) {
 	}
 }
 
+func TestMonitorRoundTrip(t *testing.T) {
+	cli.Init("test")
+	app := guiapp.New(true)
+	in := strings.NewReader(`{"kind":"req","id":9,"method":"Monitor","params":[]}` + "\n")
+	var out bytes.Buffer
+	if err := (&Server{App: app, In: in, Out: &out}).Run(); err != nil {
+		t.Fatal(err)
+	}
+	var env Envelope
+	if err := json.Unmarshal(out.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	if env.Error != "" {
+		t.Fatalf("monitor error: %s", env.Error)
+	}
+	var m cli.Monitor
+	if err := json.Unmarshal(env.Result, &m); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUnknownMethod(t *testing.T) {
 	cli.Init("test")
 	app := guiapp.New(true)
@@ -51,6 +78,192 @@ func TestUnknownMethod(t *testing.T) {
 		t.Fatal(err)
 	}
 	if env.Error == "" {
+		t.Fatal("expected error")
+	}
+}
+
+func TestRunParseError(t *testing.T) {
+	cli.Init("test")
+	app := guiapp.New(true)
+	in := strings.NewReader("not json\n")
+	var out bytes.Buffer
+	err := (&Server{App: app, In: in, Out: &out}).Run()
+	if err == nil || !strings.Contains(err.Error(), "parse request") {
+		t.Fatalf("want parse error, got %v", err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("unexpected output: %q", out.String())
+	}
+}
+
+func TestEncodeResFailsRun(t *testing.T) {
+	cli.Init("test")
+	app := guiapp.New(true)
+	in := strings.NewReader(`{"kind":"req","id":3,"method":"Info","params":[]}` + "\n")
+	s := &Server{App: app, In: in, Out: &failWriter{}}
+	err := s.Run()
+	if err == nil || !strings.Contains(err.Error(), "encode response") {
+		t.Fatalf("want encode response error, got %v", err)
+	}
+}
+
+type failWriter struct{}
+
+func (failWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+func TestDispatchStartBadParams(t *testing.T) {
+	cli.Init("test")
+	app := guiapp.New(true)
+	_, err := dispatch(app, "Start", json.RawMessage(`[1,2,3]`))
+	if err == nil {
+		t.Fatal("want Start param error")
+	}
+}
+
+func TestDispatchStopNoSession(t *testing.T) {
+	cli.Init("test")
+	app := guiapp.New(true)
+	if _, err := dispatch(app, "Stop", json.RawMessage("[]")); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+}
+
+func TestDispatchConfirmPasswordNoSession(t *testing.T) {
+	cli.Init("test")
+	app := guiapp.New(true)
+	for _, method := range []string{"Confirm", "Password"} {
+		t.Run(method, func(t *testing.T) {
+			params := json.RawMessage(`[1,"approve"]`)
+			if method == "Password" {
+				params = json.RawMessage(`[1,"secret"]`)
+			}
+			_, err := dispatch(app, method, params)
+			if err == nil {
+				t.Fatal("expected no-session error")
+			}
+		})
+	}
+}
+
+func TestDispatchConfirmPasswordStopWithBridge(t *testing.T) {
+	cli.Init("test")
+	app := guiapp.New(true)
+	f := &fakeAgent{events: make(chan agent.Event, 8)}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var events bytes.Buffer
+	emit := func(m gui.Message) {
+		b, _ := json.Marshal(m)
+		events.Write(b)
+		events.WriteByte('\n')
+	}
+	b := gui.New(ctx, f, emit)
+	app.AttachSession(b, cancel)
+	go b.Run()
+
+	confirm := agent.Event{Kind: agent.EvConfirm, Tool: "run_command", Command: "rm x", Risk: safety.Dangerous, Reply: make(chan agent.Decision, 1)}
+	f.events <- confirm
+	waitMessage(t, &events, "confirm")
+
+	if _, err := dispatch(app, "Confirm", json.RawMessage(`[1,"deny"]`)); err != nil {
+		t.Fatalf("Confirm: %v", err)
+	}
+	select {
+	case d := <-confirm.Reply:
+		if d != agent.Deny {
+			t.Fatalf("got decision %v", d)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no confirm reply")
+	}
+
+	secret := make(chan string, 1)
+	f.events <- agent.Event{Kind: agent.EvPassword, Text: "Password:", Secret: secret}
+	waitMessage(t, &events, "password")
+
+	if _, err := dispatch(app, "Password", json.RawMessage(`[2,"hunter2"]`)); err != nil {
+		t.Fatalf("Password: %v", err)
+	}
+	if got := <-secret; got != "hunter2" {
+		t.Fatalf("password %q", got)
+	}
+
+	if _, err := dispatch(app, "Stop", json.RawMessage("[]")); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("Stop did not cancel bridge context")
+	}
+}
+
+type fakeAgent struct {
+	events chan agent.Event
+}
+
+func (f *fakeAgent) Events() <-chan agent.Event { return f.events }
+func (f *fakeAgent) Input() chan<- string       { return nil }
+func (f *fakeAgent) Mode() agent.Mode           { return agent.ModeAsk }
+func (f *fakeAgent) SetMode(agent.Mode)         {}
+
+func waitMessage(t *testing.T, buf *bytes.Buffer, kind string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, line := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
+			if line == "" {
+				continue
+			}
+			var m gui.Message
+			if err := json.Unmarshal([]byte(line), &m); err != nil {
+				continue
+			}
+			if m.Kind == kind {
+				return
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("no %q message in\n%s", kind, buf.String())
+}
+
+func TestProtocolEncodeErrors(t *testing.T) {
+	if _, err := EncodeReq(1, "Info", make(chan int)); err == nil {
+		t.Fatal("EncodeReq should fail on unsupported type")
+	}
+	if _, err := EncodeRes(1, make(chan int), ""); err == nil {
+		t.Fatal("EncodeRes should fail on unsupported type")
+	}
+	if _, err := EncodeEvent("omega", make(chan int)); err == nil {
+		t.Fatal("EncodeEvent should fail on unsupported type")
+	}
+}
+
+func TestDispatchParamsNotArray(t *testing.T) {
+	cli.Init("test")
+	app := guiapp.New(true)
+	_, err := dispatch(app, "Info", json.RawMessage(`{"x":1}`))
+	if err == nil || !strings.Contains(err.Error(), "params") {
+		t.Fatalf("want params error, got %v", err)
+	}
+}
+
+func TestDispatchConfirmWrongID(t *testing.T) {
+	cli.Init("test")
+	app := guiapp.New(true)
+	f := &fakeAgent{events: make(chan agent.Event, 4)}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	b := gui.New(ctx, f, func(gui.Message) {})
+	app.AttachSession(b, cancel)
+	go b.Run()
+
+	f.events <- agent.Event{Kind: agent.EvConfirm, Command: "x", Reply: make(chan agent.Decision, 1)}
+	time.Sleep(100 * time.Millisecond)
+
+	_, err := dispatch(app, "Confirm", json.RawMessage(`[99,"approve"]`))
+	if err == nil {
 		t.Fatal("expected error")
 	}
 }

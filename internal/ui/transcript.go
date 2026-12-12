@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/glamour"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/lcajigasm/omega/internal/display"
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/steps"
 )
@@ -210,7 +211,7 @@ func (m *model) paintEntry(e *entry) string {
 	pad := "     "
 	switch {
 	case e.denied != "":
-		b.WriteString("\n" + gutter + warnStyle.Render(i18n.T("ui.denied")) + mutedStyle.Render(" "+gl.Sep+" "+truncate(firstSentence(e.denied), max(10, w-20))))
+		b.WriteString("\n" + gutter + warnStyle.Render(i18n.T("ui.denied")) + mutedStyle.Render(" "+gl.Sep+" "+truncate(firstSentence(display.SafeText(e.denied)), max(10, w-20))))
 	case e.running:
 		line := gutter + mutedStyle.Render(i18n.T("ui.running", humanDuration(time.Since(e.started))))
 		if quiet := time.Since(e.lastOut); !e.lastOut.IsZero() && quiet >= silentAfter {
@@ -218,7 +219,7 @@ func (m *model) paintEntry(e *entry) string {
 		}
 		b.WriteString("\n" + line)
 		for _, l := range tail(e.output, tailLines) {
-			b.WriteString("\n" + pad + faintStyle.Render(truncate(l, w-6)))
+			b.WriteString("\n" + pad + faintStyle.Render(truncate(display.SafeText(l), w-6)))
 		}
 	default:
 		status := okStyle.Render(gl.Check)
@@ -255,10 +256,10 @@ func (m *model) paintEntry(e *entry) string {
 			show = tail(e.output, tailLines)
 		}
 		for _, l := range show {
-			b.WriteString("\n" + pad + mutedStyle.Render(truncate(l, w-6)))
+			b.WriteString("\n" + pad + mutedStyle.Render(truncate(display.SafeText(l), w-6)))
 		}
 		if e.errText != "" {
-			for _, l := range strings.Split(m.wrapPlain(e.errText), "\n") {
+			for _, l := range strings.Split(m.wrapPlain(display.SafeText(e.errText)), "\n") {
 				b.WriteString("\n" + pad + errStyle.Render(l))
 			}
 		}

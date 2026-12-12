@@ -113,6 +113,17 @@ go install github.com/lcajigasm/omega/cmd/omega@latest
 > so always install with the full name, `lcajigasm/tap/omega`. More in
 > [Install and set up](docs/manual/install.md).
 
+<details>
+<summary><b>winget, Scoop, AUR, nixpkgs</b></summary>
+
+<br>
+
+This repo ships **manifest stubs** (not published automatically): see
+[`packaging/`](packaging/) for winget and Scoop templates, the Homebrew name collision note,
+and pointers for AUR / nixpkgs maintainers.
+
+</details>
+
 ## Why
 
 topgrade and Mole are excellent until something breaks. Then the work is yours.
@@ -291,7 +302,8 @@ example `http://localhost:8080/v1`. What to expect from a local model is in
 
 The same agent in a window, for when a terminal is not where you want to be:
 the same tasks, safety policy, configuration and keys as the command. On
-**macOS** that window is a native SwiftUI app; on **Windows and Linux** it is
+**macOS** that window is a native SwiftUI app with a **menu bar extra** (free
+disk, last run, shortcuts to analyze/quick); on **Windows and Linux** it is
 the classic Wails/webview `omega-gui` binary.
 
 <table>

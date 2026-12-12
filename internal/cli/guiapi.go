@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/lcajigasm/omega/internal/agent"
+	"github.com/lcajigasm/omega/internal/appapi"
 	"github.com/lcajigasm/omega/internal/config"
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/llm"
@@ -20,105 +21,14 @@ import (
 // steps, transcripts, checks and notes the commands print, as values a
 // frontend can draw.
 
-// SetConfig changes one setting, as `omega config set` does. A new language
-// takes effect at once.
-func SetConfig(k, v string) error {
-	cfg, err := config.Load()
-	if err != nil {
-		return err
-	}
-	switch k {
-	case "provider":
-		if err := validProvider(v); err != nil {
-			return err
-		}
-		cfg.Provider = v
-		cfg.Model = cfg.Providers[v].Model
-	case "model":
-		if strings.EqualFold(strings.TrimSpace(v), "auto") {
-			v = ""
-		}
-		cfg.Model = v
-		pc := cfg.Providers[cfg.Provider]
-		pc.Model = v
-		cfg.Providers[cfg.Provider] = pc
-	case "effort":
-		v = strings.ToLower(strings.TrimSpace(v))
-		if v != "" && !slices.Contains(efforts, v) {
-			return usageErr(nil, i18n.T("err.bad_effort", v, strings.Join(efforts, ", ")))
-		}
-		cfg.Effort = v
-	case "approval":
-		if v != config.ApproveDangerous && v != config.ApproveAll && v != config.ApproveNever {
-			return usageErr(nil, i18n.T("config.bad_approval"))
-		}
-		cfg.Approval = v
-	case "language":
-		if v != "auto" && i18n.Normalize(v) == "" {
-			return usageErr(nil, i18n.T("config.bad_language", v))
-		}
-		cfg.Language = v
-	case "command_timeout":
-		d, err := time.ParseDuration(v)
-		if err != nil || d <= 0 {
-			if err == nil {
-				err = fmt.Errorf("must be greater than zero")
-			}
-			return usageErr(nil, i18n.T("config.bad_duration", err))
-		}
-		cfg.Timeout = v
-	case "model_catalog":
-		v = strings.ToLower(strings.TrimSpace(v))
-		if v != "" && v != config.CatalogLive && v != config.CatalogOff {
-			return usageErr(nil, i18n.T("config.bad_catalog", v))
-		}
-		cfg.Catalog = v
-	case "skip_steps":
-		cfg.SkipSteps = nil
-		for _, s := range strings.Split(v, ",") {
-			if s = strings.TrimSpace(s); s != "" {
-				cfg.SkipSteps = append(cfg.SkipSteps, s)
-			}
-		}
-	default:
-		return usageErr(nil, i18n.T("config.unknown_key", k))
-	}
-	if err := cfg.Validate(); err != nil {
-		return err
-	}
-	if err := cfg.Save(); err != nil {
-		return err
-	}
-	if k == "language" {
-		i18n.Init(cfg.Language)
-	}
-	return nil
-}
+// Settings is re-exported from appapi for callers that still use cli.
+type Settings = appapi.Settings
 
-// Settings are the values of the settings screen.
-type Settings struct {
-	Language string `json:"language"` // "auto" or a language code
-	Approval string `json:"approval"`
-	Effort   string `json:"effort"` // "" leaves it to the provider
-	Timeout  string `json:"timeout"`
-	Catalog  bool   `json:"catalog"` // the public model catalogue may be downloaded
-	Model    string `json:"model"`   // "auto" or a fixed model
-	Path     string `json:"path"`    // where the configuration file is
-}
+// SetConfig changes one setting, as `omega config set` does.
+func SetConfig(k, v string) error { return appapi.SetConfig(k, v) }
 
 // GetSettings reads the settings.
-func GetSettings() (Settings, error) {
-	cfg, err := config.Load()
-	if err != nil {
-		return Settings{}, err
-	}
-	model := cfg.ModelFor(cfg.Provider)
-	if model == "" {
-		model = "auto"
-	}
-	return Settings{Language: cfg.Language, Approval: cfg.Approval, Effort: strings.ToLower(cfg.Effort), Timeout: cfg.Timeout,
-		Catalog: cfg.Catalog != config.CatalogOff, Model: model, Path: config.Path()}, nil
-}
+func GetSettings() (Settings, error) { return appapi.GetSettings() }
 
 // ModelChoice is one model the configured provider can be set to.
 type ModelChoice struct {
@@ -293,6 +203,41 @@ func LastRun() string {
 		return ago(logs[0].ModTime)
 	}
 	return ""
+}
+
+// Monitor is a lightweight status snapshot for menu bar / tray UIs.
+type Monitor struct {
+	FreeBytes   uint64  `json:"free_bytes,omitempty"`
+	TotalBytes  uint64  `json:"total_bytes,omitempty"`
+	FreePct     float64 `json:"free_pct,omitempty"`
+	LastRun     string  `json:"last_run,omitempty"`
+	PlanPending bool    `json:"plan_pending,omitempty"`
+	PlanActions int     `json:"plan_actions,omitempty"`
+	// Alert is disk pressure: "" ok, "low" below 15% free, "critical" below 5%.
+	Alert string `json:"alert,omitempty"`
+}
+
+// MonitorStatus reads disk space, last session, and any kept ultra/magic plan.
+func MonitorStatus() Monitor {
+	m := Monitor{LastRun: LastRun()}
+	if free, total, ok := systemDisk(); ok && total > 0 {
+		m.FreeBytes, m.TotalBytes = free, total
+		m.FreePct = float64(free) / float64(total) * 100
+		switch {
+		case m.FreePct < 5:
+			m.Alert = "critical"
+		case m.FreePct < 15:
+			m.Alert = "low"
+		}
+	}
+	if plan, err := agent.LoadPlan(); err == nil {
+		n, _ := plan.Count()
+		if n > 0 {
+			m.PlanPending = true
+			m.PlanActions = n
+		}
+	}
+	return m
 }
 
 // Check is what `omega doctor` found, without the list of steps.

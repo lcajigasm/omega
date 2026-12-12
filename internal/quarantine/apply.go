@@ -20,6 +20,7 @@ func ApplyPlan(journal *Journal, p *plan.Plan) (applied int, err error) {
 	if err := p.Precondition(); err != nil {
 		return 0, err
 	}
+	journal.auditAppend("plan_apply", p.Digest, "plan", fmt.Sprintf("%d mutations", len(p.Mutations)))
 	var first error
 	for _, m := range p.Mutations {
 		switch m.Action {

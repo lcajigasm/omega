@@ -1,0 +1,68 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/lcajigasm/omega/internal/appupdate"
+	"github.com/lcajigasm/omega/internal/i18n"
+	"github.com/lcajigasm/omega/internal/ui"
+)
+
+func updateAppsCmd() *cobra.Command {
+	var asJSON bool
+	c := &cobra.Command{
+		Use:     "apps",
+		Short:   i18n.T("cmd.update_apps"),
+		Long:    i18n.T("cmd.update_apps_long"),
+		Example: "  omega update apps\n  omega update apps --json",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(cmd.Context(), 2*time.Minute)
+			defer cancel()
+			rep := appupdate.Scan(ctx, appupdate.Options{DryRun: true})
+			if asJSON {
+				return writeJSON(cmd.OutOrStdout(), rep)
+			}
+			printAppUpdateReport(cmd.OutOrStdout(), rep)
+			return nil
+		},
+	}
+	c.Flags().BoolVar(&asJSON, "json", false, i18n.T("flag.tools_json"))
+	return c
+}
+
+func printAppUpdateReport(w io.Writer, rep appupdate.Report) {
+	r := ui.NewReport(w)
+	r.Title("omega update apps", i18n.T("appupdate.title"))
+	if rep.Limitation != "" {
+		r.Blank()
+		r.Hint(rep.Limitation)
+		return
+	}
+	r.Blank()
+	r.Line(i18n.T("appupdate.dry_run"))
+	if len(rep.Outdated) > 0 {
+		r.Line(i18n.T("appupdate.outdated"))
+		for _, e := range rep.Outdated {
+			detail := fmt.Sprintf("%s → %s · %s · %s", e.Installed, e.Latest, e.Source, e.Handoff)
+			r.Check(ui.MarkWarn, e.Name, 0, detail)
+		}
+		r.Blank()
+	}
+	if len(rep.Unverified) > 0 {
+		r.Line(i18n.T("appupdate.unverified"))
+		for _, e := range rep.Unverified {
+			r.Check(ui.MarkOff, e.Name, 0, e.Note)
+		}
+		r.Blank()
+	}
+	if len(rep.Outdated) == 0 && len(rep.Unverified) == 0 {
+		r.Check(ui.MarkOK, i18n.T("appupdate.none"), 0, i18n.T("appupdate.none_detail", rep.Scanned, rep.Feeds))
+	}
+	r.Hint(i18n.T("appupdate.hint"))
+}

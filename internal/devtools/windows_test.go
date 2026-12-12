@@ -42,8 +42,10 @@ func TestWindowsInstallPrefersScoopThenWinget(t *testing.T) {
 		}
 	}
 	for _, x := range Tools() {
-		if x.Init != "" || x.Mark != "" {
-			t.Errorf("%s wants a shell line on Windows", x.ID)
+		if x.Init != "" && !strings.HasPrefix(x.Init, "#") &&
+			!strings.Contains(x.Init, "powershell") && !strings.Contains(x.Init, "Invoke-Expression") &&
+			!strings.Contains(x.Init, "Out-String") {
+			t.Errorf("%s Init is not a PowerShell hook: %q", x.ID, x.Init)
 		}
 		for _, posix := range []string{"brew ", "sudo ", "&&", "curl "} {
 			if strings.Contains(x.Install, posix) {

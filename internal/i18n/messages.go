@@ -243,11 +243,11 @@ Exemplos:
 		"Modellliste konnte nicht abgerufen werden: %v", "Não foi possível obter a lista de modelos: %v",
 	},
 	"setup.done": {
-		"\nAll set: %s · %s\nConfig at %s\nTry: omega analyze\n",
-		"\nListo: %s · %s\nConfiguración en %s\nPrueba con: omega analyze\n",
-		"\nC'est prêt : %s · %s\nConfiguration dans %s\nEssayez : omega analyze\n",
-		"\nFertig: %s · %s\nKonfiguration in %s\nProbiere: omega analyze\n",
-		"\nPronto: %s · %s\nConfiguração em %s\nExperimente: omega analyze\n",
+		"\nAll set: %s · %s\nConfig at %s\nTry: omega care (home-friendly) or omega analyze\n",
+		"\nListo: %s · %s\nConfiguración en %s\nPrueba con: omega care (en casa) o omega analyze\n",
+		"\nC'est prêt : %s · %s\nConfiguration dans %s\nEssayez : omega care (maison) ou omega analyze\n",
+		"\nFertig: %s · %s\nKonfiguration in %s\nProbiere: omega care (für zu Hause) oder omega analyze\n",
+		"\nPronto: %s · %s\nConfiguração em %s\nExperimente: omega care (em casa) ou omega analyze\n",
 	},
 	"setup.models_count": {
 		"\n%d models available. Type part of a name to filter, a number to pick, or Enter for %q.\n",
@@ -732,7 +732,7 @@ Exemplos:
 	"setup.local_found": {"running on this Mac", "en marcha en este Mac", "actif sur ce Mac", "läuft auf diesem Mac", "a correr neste Mac"},
 
 	// ---- docker ----
-	"cmd.docker":           {"Free Docker space, cleaning only what you pick", "Liberar espacio de Docker, limpiando lo que elijas", "Libérer l'espace Docker, en nettoyant ce que vous choisissez", "Docker-Platz freigeben, nur was du auswählst", "Libertar espaço do Docker, limpando o que escolheres"},
+	"cmd.docker":           {"Free Docker space or migrate to OrbStack", "Liberar espacio de Docker o migrar a OrbStack", "Libérer l'espace Docker ou migrer vers OrbStack", "Docker-Platz freigeben oder zu OrbStack migrieren", "Libertar espaço do Docker ou migrar para o OrbStack"},
 	"docker.not_installed": {"Docker is not installed.", "Docker no está instalado.", "Docker n'est pas installé.", "Docker ist nicht installiert.", "O Docker não está instalado."},
 	"docker.not_running": {
 		"Docker is not running. Start Docker Desktop now? y/N", "Docker no está en marcha. ¿Arranco Docker Desktop? s/N", "Docker n'est pas lancé. Démarrer Docker Desktop ? o/N",
@@ -768,7 +768,8 @@ Exemplos:
 	"step.system-logs":        {"System logs review", "Revisión de logs del sistema", "Analyse des journaux système", "Systemprotokolle prüfen", "Revisão dos registos do sistema"},
 	"step.docker-df":          {"Docker disk usage", "Espacio usado por Docker", "Espace utilisé par Docker", "Docker-Speicherbelegung", "Espaço usado pelo Docker"},
 	"step.docker-start":       {"Start Docker runtime", "Arrancar el motor de Docker", "Démarrer le moteur Docker", "Docker-Engine starten", "Iniciar o motor Docker"},
-	"step.orbstack-switch":    {"Install & configure OrbStack (replace Docker Desktop)", "Instalar y configurar OrbStack (sustituir Docker Desktop)", "Installer et configurer OrbStack (remplacer Docker Desktop)", "OrbStack installieren & einrichten (Docker Desktop ersetzen)", "Instalar e configurar o OrbStack (substituir Docker Desktop)"},
+	"step.orbstack-switch":    {"Migrate Docker Desktop → OrbStack", "Migrar Docker Desktop → OrbStack", "Migrer Docker Desktop → OrbStack", "Docker Desktop → OrbStack migrieren", "Migrar Docker Desktop → OrbStack"},
+	"step.orbstack-assess":    {"Assess Docker Desktop → OrbStack migration", "Evaluar migración Docker Desktop → OrbStack", "Évaluer la migration Docker Desktop → OrbStack", "Migration Docker Desktop → OrbStack bewerten", "Avaliar migração Docker Desktop → OrbStack"},
 	"step.docker-containers":  {"Docker: stopped containers", "Docker: contenedores parados", "Docker : conteneurs arrêtés", "Docker: gestoppte Container", "Docker: contentores parados"},
 	"step.docker-images":      {"Docker: dangling images", "Docker: imágenes huérfanas", "Docker : images orphelines", "Docker: verwaiste Images", "Docker: imagens órfãs"},
 	"step.docker-images-all":  {"Docker: all unused images", "Docker: todas las imágenes sin usar", "Docker : toutes les images inutilisées", "Docker: alle ungenutzten Images", "Docker: todas as imagens não usadas"},
@@ -912,6 +913,20 @@ Exemplos:
 		"%s : l'étape %q a été laissée de côté : la politique de sécurité d'omega n'exécute jamais sa commande",
 		"%s: Schritt %q wurde ausgelassen: omegas Sicherheitsrichtlinie führt seinen Befehl nie aus",
 		"%s: o passo %q fica de fora: a política de segurança do omega nunca executa o seu comando",
+	},
+	"custom.bad_hook": {
+		"%s: hook %q was left out: use on_error, pre_<task> or post_<task> (tasks: full, quick, update, clean, analyze, health, magic, ultra, custom, …; see docs/examples/steps.d-hooks.example.toml)",
+		"%s: el hook %q se deja fuera: usa on_error, pre_<task> o post_<task> (tasks: full, quick, update, clean, …; ver docs/examples/steps.d-hooks.example.toml)",
+		"%s : le hook %q a été laissé de côté : utilisez on_error, pre_<task> ou post_<task> (voir docs/examples/steps.d-hooks.example.toml)",
+		"%s: Hook %q wurde ausgelassen: on_error, pre_<task> oder post_<task> (siehe docs/examples/steps.d-hooks.example.toml)",
+		"%s: o hook %q fica de fora: use on_error, pre_<task> ou post_<task> (ver docs/examples/steps.d-hooks.example.toml)",
+	},
+	"custom.hook_empty": {
+		"%s: hook %q was left out: command is empty",
+		"%s: el hook %q se deja fuera: el comando está vacío",
+		"%s : le hook %q a été laissé de côté : command vide",
+		"%s: Hook %q wurde ausgelassen: Befehl leer",
+		"%s: o hook %q fica de fora: comando vazio",
 	},
 	"custom.hook_blocked": {
 		"%s: hook %s is not run: omega's safety policy never runs its command",

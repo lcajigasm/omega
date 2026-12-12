@@ -8,42 +8,11 @@ import (
 	"github.com/aymanbagabas/go-osc52/v2"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/lcajigasm/omega/internal/display"
 	"github.com/lcajigasm/omega/internal/i18n"
 )
 
-// sanitize strips control characters, bidirectional control codes, ANSI
-// escape sequences, and non-printable Unicode from text before writing it
-// to the clipboard or sending OSC52 sequences.
-func sanitize(text string) string {
-	var out []rune
-	inEscape := false
-	for _, r := range text {
-		switch {
-		case r == '\x1b':
-			inEscape = true
-		case inEscape:
-			if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') {
-				inEscape = false
-			}
-		case r < '\x20' && r != '\t' && r != '\n' && r != '\r':
-			out = append(out, '?')
-		case r == '\x7f':
-			out = append(out, '?')
-		case r >= 0x200E && r <= 0x200F: // LRM, RLM
-			out = append(out, '?')
-		case r >= 0x202A && r <= 0x202E: // Bidi controls
-			out = append(out, '?')
-		case r >= 0xFFF0 && r <= 0xFFFF: // Non-characters
-			out = append(out, '?')
-		default:
-			out = append(out, r)
-		}
-	}
-	if len(out) == 0 {
-		return text
-	}
-	return string(out)
-}
+func sanitize(text string) string { return display.SafeText(text) }
 
 var copyClipboard = writeClipboard
 

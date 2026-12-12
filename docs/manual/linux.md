@@ -34,11 +34,12 @@ does not.
   CocoaPods, OrbStack, .NET, Google Cloud CLI, Codex) or when the distribution
   does not package one and Homebrew is not installed. Distribution packages can
   be older than the current release.
-- **Shells other than zsh and bash** (fish, nushell): `omega dev activate` prints
-  the lines instead of editing the startup file.
-- **Immutable systems** (Fedora Silverblue, openSUSE MicroOS, SteamOS): the
-  package steps assume a normal, writable system and are not adapted to
-  `rpm-ostree` or `transactional-update`.
+- **Unusual shells** without a known startup file (tcsh, elvish…): `omega dev
+  activate` prints the lines instead of editing a file. **fish**, **PowerShell**
+  and **nushell** are edited in their usual config files when `$SHELL` points
+  at them.
+- **Immutable systems** (Fedora Silverblue / Fedora Atomic / Universal Blue,
+  openSUSE MicroOS, SteamOS, NixOS): see below.
 - **Firmware updates** (`fwupdmgr`) and release upgrades (`do-release-upgrade`,
   `dnf system-upgrade`) are left to you.
 
@@ -46,3 +47,21 @@ Without a desktop session (a server over SSH, a container) there is usually no
 keyring, so keys go to the `0600` file. Install `libsecret-tools` (Debian,
 Ubuntu), `libsecret` (Fedora, Arch) and log in to a desktop session to use the
 keyring; the next `omega auth set` moves the key there.
+
+### Immutable and image-based Linux
+
+These distributions keep the operating system on a read-only or
+generation-managed root. omega’s usual **apt / dnf / pacman** steps are hidden
+when those tools are missing or not how the OS is meant to be updated.
+
+| System | What omega can use | What omega does not replace |
+|---|---|---|
+| **Fedora Atomic, Universal Blue, rpm-ostree** | Steps **`bootc`** (when `bootc` is installed) and **`rpm-ostree`** for image upgrades; Flatpak, Homebrew, dev-tool steps as on any Linux | Layering packages with `rpm-ostree install`, rebasing, or **`bootc switch`** to another image; transactional host config outside those steps |
+| **SteamOS** | Same **`rpm-ostree`** / Flatpak / dev tools where the CLI exists; desktop cleaning and checks | Valve’s Steam client updates, immutable root policy, anything that needs a writable `/usr` |
+| **openSUSE MicroOS** | Flatpak, dev tools, disk/log checks; no dedicated `transactional-update` step today | **`transactional-update`** / **`zypper`** on the read-only root (use your distro’s docs) |
+| **NixOS** | **`nix`** (nix-env profile) and **`home-manager switch`** when installed; dev tools and caches | **`nixos-rebuild`**, flake deploys, or channel changes on the system configuration — those need your NixOS workflow |
+
+On immutable hosts, treat omega’s **bootc** / **rpm-ostree** steps like any other
+dangerous upgrade: they fetch the next image or deployment; you still reboot
+when the tool says to. Prefer your distribution’s own upgrade path when omega
+has no step for it.

@@ -26,10 +26,14 @@ works there and what does not.
   features and say so.
 - **Installing Windows updates.** omega lists what is pending and leaves the
   installation, and any restart, to Windows Update.
-- **Elevation.** There is no `sudo`. The steps that need administrator rights
-  (`choco`, `component-store`) work when the terminal was opened as
-  administrator and fail with "access denied" otherwise; omega does not elevate
-  itself. `--sudo` does nothing on Windows.
+- **Elevation.** There is no Unix `sudo`. Steps that need administrator rights
+  (`choco`, `component-store`, `windows-update`) work when the terminal runs
+  elevated. Pass **`--sudo`** to relaunch omega with UAC as administrator (the
+  parent exits after launching the elevated copy). Without elevation those steps
+  fail with "access denied". omega does not bypass UAC silently. For the
+  desktop app, right-click **omega-gui.exe** → **Run as administrator**, or
+  `Start-Process .\omega-gui.exe -Verb RunAs`. `omega doctor` reports whether
+  this process is elevated.
 - **`omega dev activate`.** omega does not edit PowerShell profiles; a tool is
   ready once it is on `PATH`.
 - **Tools made for Unix shells** (asdf, nvm, pyenv, rbenv, SDKMAN, tmux,

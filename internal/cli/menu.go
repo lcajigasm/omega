@@ -62,9 +62,6 @@ func cmdLabel(args ...string) string { return strings.TrimSpace("omega " + strin
 // withRunOptions adds the run variants to an entry that starts the agent.
 func withRunOptions(it ui.MenuItem) ui.MenuItem {
 	for _, o := range runOptions {
-		if o.flag == "--sudo" && goos == "windows" {
-			continue // Windows has no sudo
-		}
 		args := append(append([]string(nil), it.Args...), o.flag)
 		it.Options = append(it.Options, ui.MenuItem{Label: cmdLabel(args...), Detail: firstLine(i18n.T(o.detail)), Args: args})
 	}
@@ -228,7 +225,7 @@ func menuTree(root *cobra.Command) []ui.MenuItem {
 	}
 	// Then its deeper, attended siblings (ultra and magic). Without the run
 	// options: --yes and --auto are what ultra and magic refuse.
-	for _, name := range []string{"ultra", "magic"} {
+	for _, name := range []string{"ultra", "magic", "care"} {
 		for _, c := range root.Commands() {
 			if c.Name() == name {
 				items = append(items, menuFromCommand(c, maintain))
@@ -242,6 +239,7 @@ func menuTree(root *cobra.Command) []ui.MenuItem {
 		}
 		items = append(items, withRunOptions(ui.MenuItem{Group: maintain, Label: cmdLabel(args...), Detail: firstLine(i18n.T(t.detail)), Args: args}))
 	}
+	items = append(items, ui.MenuItem{Group: maintain, Label: cmdLabel("update", "apps"), Detail: firstLine(i18n.T("cmd.update_apps")), Args: []string{"update", "apps"}})
 	byName := map[string]*cobra.Command{}
 	for _, c := range root.Commands() {
 		// The tasks have their rows above, with their run options.

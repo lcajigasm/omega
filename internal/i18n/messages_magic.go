@@ -3,11 +3,11 @@ package i18n
 // Strings for omega magic and its interactive permissions preflight.
 var magicMessages = map[string][]string{
 	"cmd.magic": {
-		"Check permissions, then run the full ultra suite",
-		"Comprobar permisos y ejecutar toda la suite ultra",
-		"Vérifier les permissions puis lancer toute la suite ultra",
-		"Rechte prüfen und die gesamte Ultra-Suite ausführen",
-		"Verificar permissões e correr toda a suite ultra",
+		"Full Smart Care: permissions, audit, one plan",
+		"Smart Care: permisos, auditoría, un plan",
+		"Smart Care : permissions, audit, un plan",
+		"Smart Care: Rechte, Audit, ein Plan",
+		"Smart Care: permissões, auditoria, um plano",
 	},
 	"cmd.magic_long": {
 		"Verify that omega has every permission needed for a full pass (Full Disk Access, Automation, App Management on macOS, plus administrator and provider readiness), guide you through granting any that are missing, and then run the complete two-stage ultra suite: a deep read-only audit followed by one reviewable action plan.",

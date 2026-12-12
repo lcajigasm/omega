@@ -57,6 +57,16 @@ func TestLoadReportsWhatItLeavesOut(t *testing.T) {
 	}
 }
 
+func TestBadHookReported(t *testing.T) {
+	stepsDir(t, map[string]string{
+		"bad.toml": "[hooks]\npre_everything = \"echo hi\"\n",
+	})
+	_, problems := Load()
+	if len(problems) != 1 || !strings.Contains(problems[0], "pre_everything") {
+		t.Fatalf("problems=%v", problems)
+	}
+}
+
 func TestNoStepsDirIsNotAProblem(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	if loaded, problems := Load(); len(loaded) != 0 || len(problems) != 0 {

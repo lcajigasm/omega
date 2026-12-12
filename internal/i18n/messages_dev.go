@@ -440,11 +440,11 @@ pastas de compilação esquecidas e ferramentas em falta. Pergunta com cartões 
 		"Estas ferramentas instalam-se com o Homebrew, que não está neste Mac. Instala-o primeiro: https://brew.sh",
 	},
 	"dev.activate_other": {
-		"omega edits the startup file of zsh and bash only. Add these lines to your shell's startup file (adapting zsh to your shell):",
-		"omega solo edita el archivo de inicio de zsh y bash. Añade estas líneas al de tu shell (cambiando zsh por tu shell):",
-		"omega ne modifie que le fichier de démarrage de zsh et de bash. Ajoutez ces lignes à celui de votre shell (en adaptant zsh à votre shell) :",
-		"omega bearbeitet nur die Startdatei von zsh und bash. Trage diese Zeilen in die deiner Shell ein (zsh an deine Shell anpassen):",
-		"O omega só edita o ficheiro de arranque do zsh e do bash. Acrescenta estas linhas ao da tua shell (trocando zsh pela tua shell):",
+		"omega cannot edit this shell's startup file. Add these lines yourself:",
+		"omega no puede editar el archivo de inicio de esta shell. Añade estas líneas tú:",
+		"omega ne peut pas modifier le fichier de démarrage de ce shell. Ajoutez ces lignes vous-même :",
+		"omega kann die Startdatei dieser Shell nicht bearbeiten. Trage diese Zeilen selbst ein:",
+		"O omega não pode editar o ficheiro de arranque desta shell. Acrescenta estas linhas tu:",
 	},
 	"dev.activated": {
 		"Added to %s (copy of the previous file: %s). Open a new terminal to use them.",

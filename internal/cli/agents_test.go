@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lcajigasm/omega/internal/agentdisk"
 	"github.com/lcajigasm/omega/internal/aiagents"
 )
 
@@ -40,7 +41,7 @@ func fakeAgents(t *testing.T) *aiagents.Report {
 func TestClaudeList(t *testing.T) {
 	r := fakeAgents(t)
 	var out bytes.Buffer
-	writeAgents(&out, r)
+	writeAgents(&out, r, agentdisk.Report{})
 	for _, want := range []string{"3 processes from 2 closed sessions", "SHARED DAEMONS 1", "pid 9202 · git fsmonitor--daemon run",
 		"Claude Code · shop · aaaa1111 · Fix checkout", ":5173", "Codex · api · bbbb3333", "kept by omega agents kill unless named",
 		"Claude Code · omega · cccc5555 · pid 9300", "this one", "web · dddd6666 · pid 9400  idle 3 h", "381 MB", "omega agents kill ends"} {
@@ -60,7 +61,7 @@ func TestClaudeListNothingToKill(t *testing.T) {
 			{PID: 7000 + i, Command: "git fsmonitor--daemon run", Path: "git", Memory: uint64(2+i%4) << 20, Shared: true}}})
 	}
 	var out bytes.Buffer
-	writeAgents(&out, r)
+	writeAgents(&out, r, agentdisk.Report{})
 	got := out.String()
 	if strings.Contains(got, "omega agents kill ends") || !strings.Contains(got, "Nothing left behind") {
 		t.Errorf("an invitation to kill with nothing to kill:\n%s", got)

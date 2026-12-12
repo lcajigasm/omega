@@ -1086,6 +1086,100 @@ async function endAgents(button) {
   await showAgents().catch(toastError);
 }
 
+// ---------- disk treemap (in-window Trash) ----------
+
+let diskReport = null;
+let diskBusy = false;
+
+function fmtBytes(n) {
+  if (!n) return "0 B";
+  const u = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  let v = n;
+  while (v >= 1024 && i < u.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return (i ? v.toFixed(1) : String(v)) + " " + u[i];
+}
+
+function diskBar(part, total) {
+  const w = 12;
+  if (!total) return "";
+  const n = Math.max(0, Math.min(w, Math.round((part / total) * w)));
+  return "█".repeat(n);
+}
+
+function drawDiskTree() {
+  const rep = diskReport;
+  $("disk-summary").hidden = !rep;
+  $("disk-rows").hidden = !rep?.entries?.length;
+  $("disk-actions").hidden = !rep?.entries?.length;
+  $("disk-more").hidden = !rep?.more;
+  if (!rep) return;
+  const root = rep.tree?.size || 1;
+  $("disk-summary").textContent = rep.folder;
+  $("disk-rows").replaceChildren(...(rep.entries || []).map((e) => {
+    const row = el("label", "disk-row" + (e.trashable ? "" : " blocked"));
+    const box = el("input");
+    box.type = "checkbox";
+    box.value = e.path;
+    box.disabled = !e.trashable || diskBusy;
+    row.append(box, el("span", "bar", diskBar(e.size, root)), el("span", "size", fmtBytes(e.size)), el("span", "name", e.name));
+    if (!e.trashable) row.append(el("span", "badge", t("gui.disk.blocked")));
+    return row;
+  }));
+  $("disk-more").textContent = rep.more ? t("gui.disk.more").replace("%d", rep.more) : "";
+  $("disk-trash").disabled = diskBusy;
+  $("disk-scan-btn").disabled = diskBusy;
+}
+
+async function scanDiskTree(ev) {
+  ev?.preventDefault();
+  if (diskBusy) return;
+  diskBusy = true;
+  $("disk-result").hidden = true;
+  const btn = $("disk-scan-btn");
+  btn.disabled = true;
+  btn.textContent = t("gui.disk.scanning");
+  try {
+    diskReport = await call("DiskTree", $("disk-folder").value.trim(), 2, 15, $("disk-all").checked);
+    if (!diskReport.entries?.length) toast(t("gui.disk.empty"));
+    drawDiskTree();
+  } catch (err) {
+    toastError(err);
+  } finally {
+    diskBusy = false;
+    btn.disabled = false;
+    btn.textContent = t("gui.disk.scan");
+    drawDiskTree();
+  }
+}
+
+async function trashDiskPicks() {
+  if (diskBusy || !diskReport) return;
+  const paths = [...$("disk-rows").querySelectorAll("input[type=checkbox]:checked")].map((n) => n.value);
+  if (!paths.length) return;
+  const msg = t("gui.disk.confirm").replace("%d", paths.length);
+  if (!confirm(msg)) return;
+  diskBusy = true;
+  drawDiskTree();
+  try {
+    const res = await call("DiskTreeTrash", paths, $("disk-dry").checked);
+    const lines = (res || []).map((r) => (r.ok ? "✓ " : "✗ ") + r.path + " — " + r.detail);
+    const out = $("disk-result");
+    out.textContent = lines.join("\n");
+    out.hidden = !lines.length;
+    if (!$("disk-dry").checked) await scanDiskTree();
+    else toast(t("gui.dry_run"));
+  } catch (err) {
+    toastError(err);
+  } finally {
+    diskBusy = false;
+    drawDiskTree();
+  }
+}
+
 // ---------- status ----------
 
 async function showSystem() {
@@ -1118,6 +1212,7 @@ async function showSystem() {
   $("notes").textContent = notes || t("notes.empty");
   $("notes").classList.toggle("muted", !notes);
   $("notes-clear").hidden = !notes;
+  drawDiskTree();
 }
 
 async function runCheck() {
@@ -1641,6 +1736,8 @@ function wire() {
     wails.Clipboard.SetText($("tool-out").textContent).then(() => toast(t("gui.copied") + " ✓"), toastError);
   });
   $("check-run").addEventListener("click", () => runCheck().catch(toastError));
+  $("disk-scan").addEventListener("submit", (e) => scanDiskTree(e).catch(toastError));
+  $("disk-trash").addEventListener("click", () => trashDiskPicks().catch(toastError));
   routineEvents();
   $("agents-refresh").addEventListener("click", () => showAgents().catch(toastError));
   $("cfg-refresh").addEventListener("click", () => showConfigure().catch(toastError));

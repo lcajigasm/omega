@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/lcajigasm/omega/internal/agentdisk"
 	"github.com/lcajigasm/omega/internal/aiagents"
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/ui"
@@ -27,16 +27,20 @@ var agentScan = aiagents.Scan
 func agentsCmd() *cobra.Command {
 	var asJSON bool
 	list := func(cmd *cobra.Command, _ []string) error {
+		ctx, stop := signalContext()
+		defer stop()
 		r, err := agentScan()
 		if err != nil {
 			return err
 		}
+		disk := agentdisk.Scan(ctx)
 		if asJSON {
-			enc := json.NewEncoder(cmd.OutOrStdout())
-			enc.SetIndent("", "  ")
-			return enc.Encode(r)
+			return writeIndented(cmd.OutOrStdout(), struct {
+				*aiagents.Report
+				DiskUsage agentdisk.Report `json:"disk_usage"`
+			}{Report: r, DiskUsage: disk})
 		}
-		writeAgents(cmd.OutOrStdout(), r)
+		writeAgents(cmd.OutOrStdout(), r, disk)
 		return nil
 	}
 	c := &cobra.Command{
@@ -387,7 +391,7 @@ func memRange(lo, hi uint64) string {
 	return a + "–" + b
 }
 
-func writeAgents(w io.Writer, r *aiagents.Report) {
+func writeAgents(w io.Writer, r *aiagents.Report, disk agentdisk.Report) {
 	rep := ui.NewReport(w)
 	n, kept := r.LeftoverCount(), r.SharedCount()
 	rep.Title("omega agents", "")
@@ -459,6 +463,23 @@ func writeAgents(w io.Writer, r *aiagents.Report) {
 		}
 		for _, p := range s.Procs {
 			procLine(rep, p)
+		}
+	}
+	if len(disk.Agents) > 0 {
+		rep.Blank()
+		rep.Section(i18n.T("agents.disk_section"), len(disk.Agents))
+		var rows [][]string
+		for _, a := range disk.Agents {
+			rows = append(rows, []string{a.Name, a.WorktreesText, a.TranscriptsText, a.BrowsersText, a.ModelsText, a.TotalText})
+		}
+		rep.Table([]ui.Column{
+			{Title: strings.ToUpper(i18n.T("limits.agent_col"))},
+			{Title: "WT", Right: true}, {Title: "TR", Right: true},
+			{Title: "BR", Right: true}, {Title: "MD", Right: true},
+			{Title: strings.ToUpper(i18n.T("disk.col_size")), Right: true},
+		}, rows, nil)
+		if disk.SharedBrowsers > 0 {
+			rep.Line(rep.Muted(i18n.T("limits.shared_browsers", disk.SharedBrowsersTxt)))
 		}
 	}
 	if n > 0 {

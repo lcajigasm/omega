@@ -14,11 +14,14 @@ import (
 	"golang.org/x/term"
 
 	"github.com/lcajigasm/omega/internal/agent"
+	"github.com/lcajigasm/omega/internal/appupdate"
 	"github.com/lcajigasm/omega/internal/config"
+	"github.com/lcajigasm/omega/internal/display"
 	"github.com/lcajigasm/omega/internal/hardware"
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/runner"
 	"github.com/lcajigasm/omega/internal/safety"
+	"github.com/lcajigasm/omega/internal/secrets"
 	"github.com/lcajigasm/omega/internal/steps"
 	"github.com/lcajigasm/omega/internal/ui"
 )
@@ -53,16 +56,17 @@ type DeterministicReport struct {
 	Task      string    `json:"task"`
 	Timestamp time.Time `json:"timestamp"`
 	// TotalDuration is in nanoseconds; TotalDurationMS in milliseconds.
-	TotalDuration   time.Duration   `json:"total_duration"`
-	TotalDurationMS int64           `json:"total_duration_ms"`
-	DryRun          bool            `json:"dry_run"`
-	StepsRun        []StepRunRecord `json:"steps_run"`
-	WouldRun        []PlannedStep   `json:"would_run,omitempty"` // under --dry-run
-	Skipped         []PlannedStep   `json:"skipped,omitempty"`   // nobody was there to confirm them
-	FreedMB         int64           `json:"freed_mb,omitempty"`
-	OutdatedCount   int             `json:"outdated_count,omitempty"`
-	WarningCount    int             `json:"warning_count,omitempty"`
-	Summary         string          `json:"summary"`
+	TotalDuration   time.Duration     `json:"total_duration"`
+	TotalDurationMS int64             `json:"total_duration_ms"`
+	DryRun          bool              `json:"dry_run"`
+	StepsRun        []StepRunRecord   `json:"steps_run"`
+	WouldRun        []PlannedStep     `json:"would_run,omitempty"` // under --dry-run
+	Skipped         []PlannedStep     `json:"skipped,omitempty"`   // nobody was there to confirm them
+	FreedMB         int64             `json:"freed_mb,omitempty"`
+	OutdatedCount   int               `json:"outdated_count,omitempty"`
+	AppUpdates      []appupdate.Entry `json:"app_updates,omitempty"`
+	WarningCount    int               `json:"warning_count,omitempty"`
+	Summary         string            `json:"summary"`
 }
 
 // batteryInfo is a seam the tests replace.
@@ -131,10 +135,14 @@ func hasDeterministic(task string) bool {
 const taskCustom = "custom"
 
 // writeJSON prints a value as the one JSON document of a --json answer.
+// Secrets (API keys, private key blocks) are scrubbed before writing.
 func writeJSON(w io.Writer, v any) error {
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	return enc.Encode(v)
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(append([]byte(display.SafeText(secrets.Scrub(string(b)))), '\n'))
+	return err
 }
 
 // runDeterministic runs a task without the model, between its hooks. A
@@ -153,6 +161,9 @@ func runDeterministic(task string, f runFlags) error {
 
 // detTask is the run itself, without the hooks.
 func detTask(task string, f runFlags) error {
+	if err := preflightWindowsAdmin(f.sudo); err != nil {
+		return err
+	}
 	// A configuration that cannot be read is not replaced by the defaults:
 	// they would run the steps skip_steps turned off.
 	cfg, err := config.Load()
@@ -570,7 +581,27 @@ func (d *detRun) analyze(ctx context.Context) {
 		}
 		d.checkOutput(s, res)
 	}
+	d.scanAppUpdates(ctx)
 	d.report.Summary = i18n.T("det.sum_analyze", checks, d.report.OutdatedCount)
+}
+
+func (d *detRun) scanAppUpdates(ctx context.Context) {
+	rep := appupdate.Scan(ctx, appupdate.Options{DryRun: true, MaxChecks: 12})
+	if rep.Limitation != "" {
+		return
+	}
+	d.report.AppUpdates = append(d.report.AppUpdates, rep.Outdated...)
+	d.report.OutdatedCount += len(rep.Outdated)
+	if len(rep.Outdated) == 0 {
+		return
+	}
+	d.rep().Blank()
+	d.rep().Line(i18n.T("appupdate.outdated"))
+	for _, e := range rep.Outdated {
+		detail := fmt.Sprintf("%s → %s · %s", e.Installed, e.Latest, e.Handoff)
+		d.rep().Check(ui.MarkWarn, e.Name, 0, detail)
+	}
+	d.rep().Hint(i18n.T("appupdate.hint"))
 }
 
 func (d *detRun) health(ctx context.Context) {

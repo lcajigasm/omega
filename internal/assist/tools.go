@@ -589,6 +589,6 @@ func ollama(e *env) Tool {
 	t.Where = models
 	t.DataSize = size(models)
 	t.Checks = append(t.Checks, Check{ID: "ollama.models", Title: "Downloaded models", Kind: KindInfo, Disk: true, OK: true, Size: t.DataSize, Current: Human(t.DataSize),
-		Why: "Each model is gigabytes. `ollama list` shows them and `ollama rm <model>` removes one; omega does not choose for you."})
+		Why: "Each model is gigabytes. `ollama list` shows them and `ollama rm <model>` removes one; `omega disk models` reports duplicate blobs and can hardlink or APFS-clone them (--dry-run by default)."})
 	return t
 }

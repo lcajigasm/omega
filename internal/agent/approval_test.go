@@ -89,13 +89,24 @@ func TestMacChangesAPersonMustMake(t *testing.T) {
 	for _, id := range []string{"app-remove:com.x.app", "disable:com.google.keystone.agent", "perm-reset-all:com.x.app"} {
 		a := New(&scriptedProvider{}, Options{Unattended: true, Config: config.Default()})
 		t.Cleanup(a.closeLog)
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
 		go func() {
-			for range a.events {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case _, ok := <-a.events:
+					if !ok {
+						return
+					}
+				}
 			}
 		}()
 		_, err := toolMacChange(context.Background(), a, map[string]any{"change": id, "reason": "r"})
 		if err == nil || !strings.Contains(err.Error(), "Unattended run") {
 			t.Errorf("%s: %v", id, err)
 		}
+		cancel()
 	}
 }

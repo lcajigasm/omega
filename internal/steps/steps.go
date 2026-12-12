@@ -66,7 +66,7 @@ const (
 var unixOnly = map[string]bool{
 	"brew-outdated": true, "brew-doctor": true, "brew": true, "brew-cleanup": true, "brew-autoremove": true,
 	"dev-artifacts": true, "shell-startup": true, "tmux-plugins": true, "omz": true, "asdf": true,
-	"gradle-cache": true,
+	"gradle-cache": true, "nix": true, "home-manager": true, "macports": true, "tlmgr": true,
 }
 
 // Commands of the Windows steps, in PowerShell. They run in Windows
@@ -86,6 +86,20 @@ const (
 		"ForEach-Object { $_.Properties[0].Value } | Group-Object | Sort-Object Count -Descending | Select-Object -First 10 Count, Name | Format-Table -AutoSize | Out-String -Width 120"
 	winUpdates = "$s = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher(); " +
 		"$r = $s.Search('IsInstalled=0 and IsHidden=0'); '{0} update(s) pending' -f $r.Updates.Count; $r.Updates | ForEach-Object { '  ' + $_.Title }"
+	// Install pending Windows Updates without forcing a reboot: RebootRequired
+	// is reported so the user (or omega ultra) can decide, like topgrade's
+	// updates_auto_reboot=ask.
+	winUpdatesInstall = "$s = New-Object -ComObject Microsoft.Update.Session; $searcher = $s.CreateUpdateSearcher(); " +
+		"$r = $searcher.Search('IsInstalled=0 and IsHidden=0'); " +
+		"if ($r.Updates.Count -eq 0) { 'No updates pending'; exit 0 }; " +
+		"$toInstall = New-Object -ComObject Microsoft.Update.UpdateColl; foreach ($u in $r.Updates) { if ($u.EulaAccepted -eq $false) { $u.AcceptEula() }; [void]$toInstall.Add($u) }; " +
+		"'Downloading {0} update(s)…' -f $toInstall.Count; $dl = $s.CreateUpdateDownloader(); $dl.Updates = $toInstall; $dl.Download() | Out-Null; " +
+		"$ready = New-Object -ComObject Microsoft.Update.UpdateColl; foreach ($u in $toInstall) { if ($u.IsDownloaded) { [void]$ready.Add($u) } }; " +
+		"if ($ready.Count -eq 0) { 'Download failed'; exit 1 }; " +
+		"'Installing {0} update(s)…' -f $ready.Count; $inst = $s.CreateUpdateInstaller(); $inst.Updates = $ready; $res = $inst.Install(); " +
+		"'ResultCode={0} RebootRequired={1}' -f $res.ResultCode, $res.RebootRequired; " +
+		"if ($res.RebootRequired) { 'A restart is required to finish installing Windows updates (not forced by omega).' }; " +
+		"if ($res.ResultCode -gt 2) { exit 1 }"
 	winHealth = "'== Last start'; (Get-CimInstance Win32_OperatingSystem).LastBootUpTime; " +
 		"'== Restart pending'; " +
 		"(Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending') -or " +
@@ -259,6 +273,11 @@ var catalog = []Step{
 	{OS: linux, ID: "zypper-outdated", Name: "Outdated zypper packages", Category: Check, Command: "zypper --non-interactive list-updates", Risk: safety.Safe, Requires: "zypper"},
 	{OS: linux, ID: "flatpak-outdated", Name: "Outdated Flatpak apps", Category: Check, Command: "flatpak remote-ls --updates", Risk: safety.Safe, Requires: "flatpak"},
 	{OS: linux, ID: "snap-outdated", Name: "Outdated snaps", Category: Check, Command: "snap refresh --list", Risk: safety.Safe, Requires: "snap"},
+	{OS: linux, ID: "emerge-outdated", Name: "Outdated Portage packages", Category: Check, Command: "emerge -puDN @world", Risk: safety.Safe, Requires: "emerge",
+		Description: "Pretend merge of @world; sync the Portage tree before trusting the list"},
+	{OS: linux, ID: "xbps-outdated", Name: "Outdated XBPS packages", Category: Check, Command: "xbps-install -un", Risk: safety.Safe, Requires: "xbps-install"},
+	{OS: linux, ID: "pamac-outdated", Name: "Outdated pamac packages", Category: Check, Command: "pamac checkupdates -a", Risk: safety.Safe, Requires: "pamac",
+		Description: "Official repos and AUR when pamac is configured for them"},
 	{OS: linux, ID: "journal-size", Name: "Journal size", Category: Check, Command: "journalctl --disk-usage", Risk: safety.Safe, Requires: "journalctl",
 		Description: "Space the systemd journal takes"},
 	{OS: linux, ID: "system-logs", Name: "System logs review", Category: Check, Risk: safety.Safe, Requires: "journalctl",
@@ -299,10 +318,13 @@ var catalog = []Step{
 		Description: "What fwupd would update on this hardware, from the metadata as last refreshed",
 		Command:     "fwupdmgr get-updates --no-reboot-check 2>&1; test $? -ne 1"},
 	{OS: mac, ID: "health", Name: "Hardware health", Category: Check, Risk: safety.Safe,
-		Description: "Uptime and load, the disk's SMART status, battery condition, memory pressure, swap and Time Machine",
+		Description: "Uptime and load, SMART, battery cycles/condition, memory pressure, swap, thermals (ioreg when available), Time Machine",
 		Command: `echo '== Uptime and load'; uptime; ` +
 			`echo '== Disk (SMART)'; diskutil info / | grep -E 'SMART Status|Solid State' | sed 's/^ *//'; ` +
-			`echo '== Battery'; system_profiler SPPowerDataType 2>/dev/null | grep -E 'Cycle Count|Condition|Maximum Capacity|State of Charge' | sed 's/^ *//'; ` +
+			`echo '== Battery'; system_profiler SPPowerDataType 2>/dev/null | grep -E 'Cycle Count|Condition|Maximum Capacity|State of Charge|Fully Charged|Charging' | sed 's/^ *//'; ` +
+			`ioreg -rn AppleSmartBattery 2>/dev/null | grep -E '"CycleCount"|"DesignCapacity"|"MaxCapacity"|"Temperature"' | sed 's/^ *//' | head -20; ` +
+			`echo '== Thermals (best-effort; fans only if a sensor exists)'; ` +
+			`ioreg -rn AppleSMCIO 2>/dev/null | grep -iE 'temp|fan' | head -10 || echo '(no reliable fan telemetry exposed; omega will not invent RPM)'; ` +
 			`echo '== Memory'; memory_pressure -Q 2>/dev/null | tail -1; sysctl -n vm.swapusage; ` +
 			`echo '== Time Machine'; tmutil destinationinfo 2>&1 | grep -E 'Name|Kind|No destinations' | sed 's/^ *//'; ` +
 			`echo "local snapshots: $(tmutil listlocalsnapshots / 2>/dev/null | grep -c com.apple)"`},
@@ -387,6 +409,42 @@ var catalog = []Step{
 	{OS: linux, ID: "firmware", Name: "Firmware (fwupd)", Category: Update, Risk: safety.Dangerous, Requires: "fwupdmgr",
 		Command:     "fwupdmgr refresh --force && fwupdmgr update -y --no-reboot-check",
 		Description: "Firmware for the devices fwupd supports; some updates are applied on the next restart"},
+	{ID: "nix", Name: "Nix profile packages", Category: Update, Risk: safety.Dangerous, Requires: "nix-env",
+		Command:     "nix-channel --update && nix-env -u",
+		Description: "Updates channels and every package in the user profile (imperative nix-env style)"},
+	{ID: "home-manager", Name: "home-manager switch", Category: Update, Risk: safety.Dangerous, Requires: "home-manager",
+		Command:     "home-manager switch",
+		Description: "Rebuilds the home-manager generation from the current flake/configuration"},
+	{OS: linux, ID: "apk", Name: "apk packages (Alpine)", Category: Update, Risk: safety.Dangerous, Requires: "apk",
+		Command:     "sudo apk update && sudo apk upgrade",
+		Description: "Needs sudo. Alpine / postmarketOS package upgrade"},
+	{OS: linux, ID: "yay", Name: "yay (AUR helper)", Category: Update, Risk: safety.Dangerous, Requires: "yay",
+		Command:     "yay -Syu --noconfirm",
+		Description: "Arch user repository helper; review PKGBUILDs you have not seen before"},
+	{OS: linux, ID: "paru", Name: "paru (AUR helper)", Category: Update, Risk: safety.Dangerous, Requires: "paru",
+		Command:     "paru -Syu --noconfirm",
+		Description: "Arch user repository helper; review PKGBUILDs you have not seen before"},
+	{OS: linux, ID: "pamac", Name: "pamac (Manjaro)", Category: Update, Risk: safety.Dangerous, Requires: "pamac",
+		Command:     "sudo pamac upgrade -a --no-confirm",
+		Description: "Needs sudo. Official repos and AUR; review PKGBUILDs you have not seen before"},
+	{OS: linux, ID: "emerge", Name: "Portage (Gentoo)", Category: Update, Risk: safety.Dangerous, Requires: "emerge",
+		Command:     "sudo emerge --update --deep --newuse @world",
+		Description: "Needs sudo. Full @world update; read news items when Portage prints them"},
+	{OS: linux, ID: "xbps", Name: "XBPS (Void)", Category: Update, Risk: safety.Dangerous, Requires: "xbps-install",
+		Command:     "sudo xbps-install -Su",
+		Description: "Needs sudo. Syncs the Void repository index and upgrades installed packages"},
+	{OS: linux, ID: "bootc", Name: "bootc upgrade (image-based)", Category: Update, Risk: safety.Dangerous, Requires: "bootc",
+		Command:     "sudo bootc upgrade",
+		Description: "Needs sudo. Fetches the next image for Fedora Atomic / bootc systems; reboot to apply"},
+	{OS: linux, ID: "rpm-ostree", Name: "rpm-ostree upgrade", Category: Update, Risk: safety.Dangerous, Requires: "rpm-ostree",
+		Command:     "sudo rpm-ostree upgrade",
+		Description: "Needs sudo. Immutable Fedora/Silverblue style; reboot to apply"},
+	{ID: "macports", Name: "MacPorts packages", Category: Update, Risk: safety.Dangerous, Requires: "port",
+		Command:     "sudo port selfupdate && sudo port upgrade outdated",
+		Description: "Needs sudo. MacPorts selfupdate and upgrade of outdated ports"},
+	{ID: "tlmgr", Name: "TeX Live packages (tlmgr)", Category: Update, Risk: safety.Normal, Requires: "tlmgr",
+		Command:     "tlmgr update --self --all",
+		Description: "Updates tlmgr itself and every installed TeX Live package"},
 	{OS: mac, ID: "macos", Name: "macOS (softwareupdate)", Category: Update, Command: withSpace("macOS", "sudo softwareupdate --install --all"), Risk: safety.Dangerous,
 		Description: "Needs sudo and 10 GB free; may require a restart"},
 
@@ -439,16 +497,12 @@ var catalog = []Step{
 			"if [ \"$(docker context show 2>/dev/null)\" = 'orbstack' ] || { [ -d /Applications/OrbStack.app ] && [ ! -d /Applications/Docker.app ]; }; then open -ga OrbStack; else open -ga Docker; fi && " +
 			"for i in $(seq 45); do docker info >/dev/null 2>&1 && exit 0; sleep 2; done; exit 1; }",
 		Description: "Starts OrbStack or Docker Desktop (whichever is configured) before Docker operations when the daemon is not running"},
-	{OS: mac, ID: "orbstack-switch", Name: "Install and configure OrbStack (replace Docker Desktop)", Category: Check, Risk: safety.Dangerous, Requires: "brew", AlwaysConfirm: true,
-		Command: "(command -v orb >/dev/null 2>&1 || [ -d /Applications/OrbStack.app ] || brew install --cask orbstack) && " +
-			"open -ga OrbStack && " +
-			"ready=0; for i in $(seq 30); do if docker context inspect orbstack >/dev/null 2>&1 && docker --context orbstack info >/dev/null 2>&1; then ready=1; break; fi; sleep 2; done; " +
-			"[ \"$ready\" = '1' ] || { echo 'OrbStack installed and opened, but its Docker engine did not respond within 60s — finish the OrbStack setup window and run: docker context use orbstack' >&2; exit 1; }; " +
-			"docker context use orbstack && " +
-			"(osascript -e 'quit app id \"com.docker.docker\"' 2>/dev/null || true) && " +
-			"(launchctl bootout \"gui/$(id -u)/com.docker.helper\" 2>/dev/null; launchctl disable \"gui/$(id -u)/com.docker.helper\" 2>/dev/null; true) && " +
-			"echo 'OrbStack is running and set as the active Docker context. Docker Desktop was quit and its background helper disabled (Docker.app is kept until you verify your containers/volumes).'",
-		Description: "Installs OrbStack if missing, starts it, switches the Docker CLI context to orbstack, and stops Docker Desktop and its login helper without deleting Docker Desktop data"},
+	{OS: mac, ID: "orbstack-switch", Name: "Migrate Docker Desktop → OrbStack (install, copy data, switch, stop Desktop)", Category: Check, Risk: safety.Dangerous, Requires: "brew", AlwaysConfirm: true,
+		Command:     "omega docker migrate -y",
+		Description: "End-to-end OrbStack migration: assesses implications for other projects, installs/starts OrbStack, runs orb docker migrate, switches docker context, fixes credsStore, stops Docker Desktop. Use omega docker migrate --assess first; add --uninstall-docker after you verify"},
+	{OS: mac, ID: "orbstack-assess", Name: "Assess Docker Desktop → OrbStack migration", Category: Check, Risk: safety.Safe, Requires: "docker",
+		Command:     "omega docker migrate --assess",
+		Description: "Read-only report: Docker Desktop vs OrbStack, inventory, disk, DOCKER_HOST/credsStore, and implications for compose/IDE/Kubernetes before migrating"},
 	{ID: "docker-containers", Name: "Docker: stopped containers", Category: Clean, Risk: safety.Dangerous, Requires: "docker", Install: "brew install --cask docker", AlwaysConfirm: true,
 		Command: "docker container prune -f"},
 	{ID: "docker-images", Name: "Docker: dangling images", Category: Clean, Risk: safety.Dangerous, Requires: "docker", Install: "brew install --cask docker",
@@ -534,7 +588,18 @@ var catalog = []Step{
 	{OS: windows, ID: "scoop-outdated", Name: "Outdated Scoop apps", Category: Check, Command: "scoop status", Risk: safety.Safe, Requires: "scoop"},
 	{OS: windows, ID: "choco-outdated", Name: "Outdated Chocolatey packages", Category: Check, Command: "choco outdated", Risk: safety.Safe, Requires: "choco"},
 	{OS: windows, ID: "windows-update-check", Name: "Windows updates", Category: Check, Command: winUpdates, Risk: safety.Safe,
-		Description: "Asks Windows Update what is pending; can take a minute. Installing them is left to Windows"},
+		Description: "Asks Windows Update what is pending; can take a minute"},
+	{OS: windows, ID: "windows-update", Name: "Install Windows updates", Category: Update, Command: winUpdatesInstall, Risk: safety.Dangerous, AlwaysConfirm: true,
+		Description: "Downloads and installs pending Windows Update packages. Never forces a reboot; reports RebootRequired so you can restart when ready. Needs elevation for some updates"},
+	{OS: windows, ID: "defender-status", Name: "Microsoft Defender status", Category: Check, Risk: safety.Safe,
+		Command:     "Get-MpComputerStatus | Select-Object AMServiceEnabled, AntispywareEnabled, RealTimeProtectionEnabled, IoavProtectionEnabled, AntivirusSignatureLastUpdated | Format-List | Out-String -Width 120",
+		Description: "Whether Defender services and signatures are on — omega does not claim to be an AV"},
+	{OS: mac, ID: "xprotect-status", Name: "XProtect / MRT status", Category: Check, Risk: safety.Safe,
+		Command:     `echo '== XProtect'; /usr/libexec/XProtect.app/Contents/MacOS/XProtect 2>/dev/null; ls -la /Library/Apple/System/Library/CoreServices/XProtect.bundle/Contents/Resources/XProtect.meta.plist 2>/dev/null; defaults read /Library/Apple/System/Library/CoreServices/XProtect.bundle/Contents/Resources/XProtect.meta.plist Version 2>/dev/null; echo '== MRT'; ls -la /Library/Apple/System/Library/CoreServices/MRT.app 2>/dev/null; echo '(omega reports Apple protection status; it is not itself an antivirus)'`,
+		Description: "Apple XProtect/MRT presence and version — omega is not an antivirus"},
+	{OS: linux, ID: "clamav-status", Name: "ClamAV status (if installed)", Category: Check, Risk: safety.Safe, Requires: "clamscan",
+		Command:     `command -v clamscan; clamscan --version; echo '(optional ClamAV; omega is not itself an antivirus)'`,
+		Description: "Reports ClamAV if present; omega never claims full AV coverage"},
 	{OS: windows, ID: "system-logs", Name: "System logs review", Category: Check, Command: winLogs, Risk: safety.Safe,
 		Description: "Errors by source, services that should be running and are not, and application crashes"},
 	{OS: windows, ID: "health", Name: "Hardware health", Category: Check, Command: winHealth, Risk: safety.Safe,

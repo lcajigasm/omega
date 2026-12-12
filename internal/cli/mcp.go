@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/lcajigasm/omega/internal/assist"
+	"github.com/lcajigasm/omega/internal/display"
 	"github.com/lcajigasm/omega/internal/i18n"
 )
 
@@ -102,37 +103,6 @@ func argString(args map[string]any, key string) string {
 // no shell, nothing omega would read as an option.
 var safeWord = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._,:/~ -]*$`)
 
-// sanitizeText removes or neutralizes control characters (U+0000–U+001F
-// except tab/newline/CR, U+007F–U+009F), ANSI escape sequences, OSC
-// sequences, Unicode bidirectional control characters, and non-characters.
-// The output is safe for terminal rendering, JSON embedding, and shell args.
-func sanitizeText(s string) string {
-	var b strings.Builder
-	b.Grow(len(s))
-	inEscape := false
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch {
-		case c == '\x1b':
-			inEscape = true
-		case inEscape:
-			// Inside an escape sequence; check if we're at the end.
-			// CSI: ESC [ ... letter; DCS: ESC P ... letter; OSC: ESC ] ... letter; etc.
-			// Simple heuristic: end of sequence at any letter.
-			if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') {
-				inEscape = false
-			}
-		case c < 0x20 && c != '\t' && c != '\n' && c != '\r':
-			b.WriteByte('?')
-		case c == 0x7f:
-			b.WriteByte('?')
-		default:
-			b.WriteByte(c)
-		}
-	}
-	return b.String()
-}
-
 func word(args map[string]any, key string, required bool) (string, error) {
 	v := argString(args, key)
 	if v == "" {
@@ -151,7 +121,7 @@ func mcpTools() []mcpTool {
 	return []mcpTool{
 		{
 			Name: "omega_disk_limits", Title: "Disk limits",
-			Description: "What each AI app and developer tool (Claude Code, Claude Desktop, ChatGPT/Codex, Grok, Docker, Cursor, Homebrew, Xcode...) takes on disk, how it is limited now, the recommended limit and what can be freed. JSON. Use the check ids with omega_set_limit and omega_apply_check.",
+			Description: "What each AI app and developer tool (Claude Code, Claude Desktop, ChatGPT/Codex, Grok, Docker, Cursor, Homebrew, Xcode...) takes on disk, how it is limited now, the recommended limit and what can be freed. Includes agent_usage with worktrees, transcripts, browsers and models per coding agent. JSON. Use the check ids with omega_set_limit and omega_apply_check.",
 			InputSchema: schema(map[string]any{}), Annotations: readOnly("Disk limits"),
 			call: func(ctx context.Context, _ map[string]any) (string, error) {
 				return runOmega(ctx, "disk", "limits", "--json")
@@ -436,8 +406,8 @@ func serveMCP(ctx context.Context, in io.Reader, out io.Writer) error {
 		case "tools/list":
 			// Sanitize tool metadata to prevent escape injection.
 			for i := range tools {
-				tools[i].Name = sanitizeText(tools[i].Name)
-				tools[i].Title = sanitizeText(tools[i].Title)
+				tools[i].Name = display.SafeText(tools[i].Name)
+				tools[i].Title = display.SafeText(tools[i].Title)
 			}
 			resp.Result = map[string]any{"tools": tools}
 		case "tools/call":
@@ -463,7 +433,7 @@ func serveMCP(ctx context.Context, in io.Reader, out io.Writer) error {
 				text = err.Error()
 			}
 			// Sanitize agent-visible output to prevent escape injection.
-			text = sanitizeText(text)
+			text = display.SafeText(text)
 			resp.Result = map[string]any{"content": []map[string]any{{"type": "text", "text": text}}, "isError": isErr}
 		default:
 			resp.Error = &rpcError{-32601, "method not found: " + req.Method}

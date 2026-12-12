@@ -20,6 +20,7 @@ import (
 	"github.com/lcajigasm/omega/internal/secrets"
 	"github.com/lcajigasm/omega/internal/steps"
 	"github.com/lcajigasm/omega/internal/ui"
+	"github.com/lcajigasm/omega/internal/winadmin"
 )
 
 func doctorCmd() *cobra.Command {
@@ -186,6 +187,7 @@ func doctorCheck(w io.Writer, withSteps bool) (doctorFacts, error) {
 	var facts doctorFacts
 	problems := 0
 	doctorVersion(w)
+	doctorWindowsElevated(w)
 	doctorMacAccess(w)
 	cfg, err := config.Load()
 	if err != nil {
@@ -417,6 +419,18 @@ func doctorSteps(cfg *config.Config) string {
 		}
 	}
 	return "  ✓ " + i18n.T("doctor.steps", installed, missing) + "\n" + out.String()
+}
+
+func doctorWindowsElevated(w io.Writer) {
+	if goos != "windows" {
+		return
+	}
+	if winadmin.Elevated() {
+		doctorLine(w, ui.MarkOK, i18n.T("doctor.elevated_ok"))
+		return
+	}
+	doctorLine(w, ui.MarkWarn, i18n.T("doctor.elevated_warn"))
+	doctorLine(w, ui.MarkInfo, i18n.T("winadmin.gui_runas"))
 }
 
 // doctorLine writes one check with its mark: "✓ key: ok (macOS Keychain)".

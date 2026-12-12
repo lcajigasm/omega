@@ -3,6 +3,7 @@ package agent
 import (
 	"errors"
 
+	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/llm"
 )
 
@@ -13,27 +14,23 @@ import (
 // are a person's decisions, so the run has no tool for them and refuses
 // the steps and commands that would make them.
 
-// notUpkeepTools are the tools an unattended run does not get, with what
-// each would change.
+// notUpkeepTools maps tools an unattended run does not get to i18n keys.
 var notUpkeepTools = map[string]string{
-	"write_file":     "a configuration file",
-	"mac_change":     "what runs on the Mac (login and background items, the menu bar, the Dock, shortcuts, apps, permissions)",
-	"mac_policy":     "the rules in mac.toml",
-	"mac_undo":       "a change the user made with omega mac",
-	"dev_install":    "the installed language versions",
-	"dev_activate":   "the active language versions",
-	"omega_settings": "omega's own settings",
+	"write_file":     "agent.upkeep.what.write_file",
+	"mac_change":     "agent.upkeep.what.mac_change",
+	"mac_policy":     "agent.upkeep.what.mac_policy",
+	"mac_undo":       "agent.upkeep.what.mac_undo",
+	"dev_install":    "agent.upkeep.what.dev_install",
+	"dev_activate":   "agent.upkeep.what.dev_activate",
+	"omega_settings": "agent.upkeep.what.omega_settings",
 }
 
-// notUpkeepSteps are the catalogue steps an unattended run does not run,
-// with why.
+// notUpkeepSteps maps catalogue steps an unattended run does not run to i18n keys.
 var notUpkeepSteps = map[string]string{
-	"trash": "emptying the Trash deletes the user's files for good",
-	"mole-optimize": "Mole's optimize repairs login items, background services, preferences and the saved windows of apps, " +
-		"which is how the user set up the Mac",
-	"brew-greedy": "it upgrades the apps that update themselves, quitting them while they are open",
-	"topgrade": "topgrade upgrades every app with its own steps, which quit open apps and remove login items without " +
-		"omega's checks; the catalogue steps do the same upkeep with them",
+	"trash":         "agent.upkeep.step.trash",
+	"mole-optimize": "agent.upkeep.step.mole-optimize",
+	"brew-greedy":   "agent.upkeep.step.brew-greedy",
+	"topgrade":      "agent.upkeep.step.topgrade",
 }
 
 // upkeepTools leaves out of specs the tools an unattended run does not get.
@@ -48,10 +45,9 @@ func upkeepTools(specs []llm.ToolSpec) []llm.ToolSpec {
 }
 
 // notUpkeep refuses, in an unattended run, a tool or a step that is not
-// upkeep; nil when it may go ahead.
+// upkeep; nil when it may go ahead. what is already translated.
 func (a *Agent) notUpkeep(tool, command, what string) error {
-	why := "Unattended run: " + what + ". That is how the user set up this machine, not upkeep, so it was left as it is. " +
-		"Do not retry it or an equivalent command; put it in your summary as a suggestion the user can apply themselves."
+	why := i18n.T("agent.deny.unattended_tool", what)
 	a.emit(Event{Kind: EvDenied, Tool: tool, Command: command, Reason: why})
 	return explained(errors.New(why))
 }

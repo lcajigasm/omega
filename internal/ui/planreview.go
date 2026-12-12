@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/lcajigasm/omega/internal/agent"
+	"github.com/lcajigasm/omega/internal/display"
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/steps"
 )
@@ -634,7 +635,7 @@ func (m *reviewModel) actionLine(i, w int, focus bool) string {
 		box = titleStyle.Render(gl.BoxOn)
 	}
 	lead := "  "
-	title := a.Title
+	title := display.SafeText(a.Title)
 	if focus {
 		lead = titleStyle.Render(gl.Bar) + " "
 		title = cmdStyle.Render(title)
@@ -662,7 +663,7 @@ func (m *reviewModel) detailLines(w int) []string {
 	a := m.acts[i]
 	tw := max(10, w-1)
 	var out []string
-	for _, l := range wrapText(a.Title, tw) {
+	for _, l := range wrapText(display.SafeText(a.Title), tw) {
 		out = append(out, cmdStyle.Render(l))
 	}
 	tags := []string{}

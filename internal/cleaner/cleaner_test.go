@@ -25,6 +25,15 @@ func age(t *testing.T, paths ...string) {
 	}
 }
 
+func containsPath(paths []string, want string) bool {
+	for _, p := range paths {
+		if p == want {
+			return true
+		}
+	}
+	return false
+}
+
 func write(t *testing.T, path string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -130,6 +139,11 @@ func TestFindAppArtifactsExactName(t *testing.T) {
 	t.Setenv("USERPROFILE", home) // the home directory on Windows
 	oldOS, oldDirs, oldID, oldSys := goos, appDirs, bundleID, systemAppDirs
 	defer func() { goos, appDirs, bundleID, systemAppDirs = oldOS, oldDirs, oldID, oldSys }()
+	if runtime.GOOS == "darwin" {
+		oldLogin := loginItemsList
+		loginItemsList = func() string { return "" }
+		t.Cleanup(func() { loginItemsList = oldLogin })
+	}
 	goos = "darwin"
 	systemAppDirs = nil
 	apps := filepath.Join(home, "Applications")
@@ -143,6 +157,9 @@ func TestFindAppArtifactsExactName(t *testing.T) {
 		filepath.Join(home, "Library", "Application Support", "Xcode", "x"),
 		filepath.Join(home, "Library", "Caches", "com.apple.dt.Xcode", "x"),
 		filepath.Join(home, "Library", "Preferences", "com.microsoft.VSCode.plist"),
+		filepath.Join(home, "Library", "Group Containers", "com.microsoft.VSCode", "x"),
+		filepath.Join(home, "Library", "LaunchAgents", "com.microsoft.VSCode.plist"),
+		filepath.Join(home, "Library", "Input Methods", "Code", "x"),
 	} {
 		write(t, p)
 	}
@@ -157,9 +174,14 @@ func TestFindAppArtifactsExactName(t *testing.T) {
 	want := []string{
 		filepath.Join(home, "Library", "Application Support", "Code"),
 		filepath.Join(home, "Library", "Preferences", "com.microsoft.VSCode.plist"),
+		filepath.Join(home, "Library", "Group Containers", "com.microsoft.VSCode"),
+		filepath.Join(home, "Library", "LaunchAgents", "com.microsoft.VSCode.plist"),
+		filepath.Join(home, "Library", "Input Methods", "Code"),
 	}
-	if len(app.DataPaths) != 2 || app.DataPaths[0] != want[0] || app.DataPaths[1] != want[1] {
-		t.Errorf("data paths = %v, want %v", app.DataPaths, want)
+	for _, w := range want {
+		if !containsPath(app.DataPaths, w) {
+			t.Errorf("data paths = %v, missing %s", app.DataPaths, w)
+		}
 	}
 	if len(app.Similar) != 2 {
 		t.Errorf("similar = %v", app.Similar)

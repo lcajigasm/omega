@@ -1,0 +1,31 @@
+{
+    "version": "0.0.0",
+    "description": "AI-driven maintenance for macOS, Linux and Windows (updates, clean, diagnose, fix)",
+    "homepage": "https://github.com/lcajigasm/omega",
+    "license": "MIT",
+    "notes": "Run omega setup after install. Homebrew-core has a different 'omega' (Xapian); this is lcajigasm/omega.",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/lcajigasm/omega/releases/download/v0.0.0/omega_0.0.0_windows_amd64.zip",
+            "hash": "REPLACE_ON_RELEASE"
+        },
+        "arm64": {
+            "url": "https://github.com/lcajigasm/omega/releases/download/v0.0.0/omega_0.0.0_windows_arm64.zip",
+            "hash": "REPLACE_ON_RELEASE"
+        }
+    },
+    "bin": "omega.exe",
+    "checkver": {
+        "github": "https://github.com/lcajigasm/omega"
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/lcajigasm/omega/releases/download/v$version/omega_$version_windows_amd64.zip"
+            },
+            "arm64": {
+                "url": "https://github.com/lcajigasm/omega/releases/download/v$version/omega_$version_windows_arm64.zip"
+            }
+        }
+    }
+}

@@ -220,13 +220,87 @@ func FromInstaller(command string) bool {
 	return false
 }
 
-// forShell rewrites a zsh activation line for bash. Other shells keep the
-// zsh line, which omega shows but does not write.
-func forShell(line, shell string) string {
-	if shell != "bash" {
-		return line
+// normalizeShell maps $SHELL basenames to the names activation tables use.
+func normalizeShell(shell string) string {
+	switch shell {
+	case "pwsh", "powershell":
+		return "powershell"
+	case "nushell":
+		return "nu"
+	default:
+		return shell
 	}
-	if line == "source <(fzf --zsh)" {
+}
+
+// altShellInit is the activation line per tool id when zsh is not the shell.
+var altShellInit = map[string]map[string]struct{ Init, Mark string }{
+	"mise": {
+		"fish":       {`mise activate fish | source`, "mise activate"},
+		"powershell": {`(&mise activate powershell) | Out-String | Invoke-Expression`, "mise activate"},
+		"nu":         {`mise activate nu`, "mise activate"},
+	},
+	"fnm": {
+		"fish":       {`fnm env --use-on-cd | source`, "fnm env"},
+		"powershell": {`fnm env --use-on-cd | Out-String | Invoke-Expression`, "fnm env"},
+		"nu":         {`fnm env --use-on-cd`, "fnm env"},
+	},
+	"pyenv": {
+		"fish":       {`pyenv init - fish | source`, "pyenv init"},
+		"powershell": {`# pyenv has no official PowerShell hook; use mise or uv for Python versions`, "pyenv init"},
+	},
+	"rbenv": {
+		"fish":       {`rbenv init - fish | source`, "rbenv init"},
+		"powershell": {`# rbenv has no official PowerShell hook`, "rbenv init"},
+	},
+	"starship": {
+		"fish":       {`starship init fish | source`, "starship init"},
+		"powershell": {`Invoke-Expression (&starship init powershell)`, "starship init"},
+		"nu":         {`starship init nu`, "starship init"},
+	},
+	"fzf": {
+		"fish":       {`fzf --fish | source`, "fzf --fish"},
+		"powershell": {`# See https://github.com/junegunn/fzf#powershell — e.g. Import-Module $(fzf --ps1)`, "fzf"},
+		"nu":         {`source (fzf --nu)`, "fzf"},
+	},
+	"zoxide": {
+		"fish":       {`zoxide init fish | source`, "zoxide init"},
+		"powershell": {`Invoke-Expression (&zoxide init powershell)`, "zoxide init"},
+		"nu":         {`zoxide init nushell`, "zoxide init"},
+	},
+	"direnv": {
+		"fish":       {`direnv hook fish | source`, "direnv hook"},
+		"powershell": {`direnv hook powershell | Out-String | Invoke-Expression`, "direnv hook"},
+		"nu":         {`direnv hook nushell`, "direnv hook"},
+	},
+	"atuin": {
+		"fish":       {`atuin init fish | source`, "atuin init"},
+		"powershell": {`Invoke-Expression (&atuin init powershell)`, "atuin init"},
+		"nu":         {`atuin init nu`, "atuin init"},
+	},
+}
+
+// shellInit rewrites a catalogue activation line for the user's shell.
+func shellInit(id, zshLine, mark, shell string) (string, string) {
+	if zshLine == "" {
+		return "", mark
+	}
+	shell = normalizeShell(shell)
+	if shell == "zsh" {
+		return zshLine, mark
+	}
+	if shell == "bash" {
+		return forBash(zshLine), strings.ReplaceAll(mark, "zsh", "bash")
+	}
+	if m, ok := altShellInit[id]; ok {
+		if alt, ok := m[shell]; ok && alt.Init != "" {
+			return alt.Init, alt.Mark
+		}
+	}
+	return zshLine, mark
+}
+
+func forBash(line string) string {
+	if line == `source <(fzf --zsh)` {
 		return `eval "$(fzf --bash)"`
 	}
 	return strings.ReplaceAll(line, "zsh", "bash")
@@ -237,16 +311,15 @@ func forShell(line, shell string) string {
 // how it is detected.
 func resolve(t Tool, p Platform) Tool {
 	if p.OS == "windows" {
-		// PowerShell profiles are not edited: a tool is in order once it is
-		// on PATH. The Mac checks mean nothing here either.
-		t.Init, t.Mark, t.Check = "", "", ""
 		t.Install = windowsInstall(t, p)
 		if w := windowsTools[t.ID]; w.Bin != "" {
 			t.Bin = w.Bin
 		}
+		t.Check = ""
+		t.Init, t.Mark = shellInit(t.ID, t.Init, t.Mark, "powershell")
 		return t
 	}
-	t.Init, t.Mark = forShell(t.Init, p.Shell), forShell(t.Mark, p.Shell)
+	t.Init, t.Mark = shellInit(t.ID, t.Init, t.Mark, p.Shell)
 	if p.OS != "linux" {
 		return t
 	}
@@ -280,15 +353,29 @@ func Tools() []Tool {
 // RCFile is the startup file omega adds activation lines to, as the user
 // would write it: ~/.zshrc, or ~/.bashrc when the shell is bash.
 func RCFile() string {
-	if Current().Shell == "bash" {
+	switch normalizeShell(Current().Shell) {
+	case "bash":
 		return "~/.bashrc"
+	case "fish":
+		return "~/.config/fish/config.fish"
+	case "powershell":
+		if runtime.GOOS == "windows" {
+			return "~/Documents/PowerShell/Microsoft.PowerShell_profile.ps1"
+		}
+		return "~/.config/powershell/Microsoft.PowerShell_profile.ps1"
+	case "nu":
+		return "~/.config/nushell/env.nu"
+	default:
+		return "~/.zshrc"
 	}
-	return "~/.zshrc"
 }
 
-// CanActivate reports whether omega edits the startup file of the user's
-// shell: zsh and bash. For any other shell it shows the lines instead.
+// CanActivate reports whether omega edits the startup file of the user's shell.
 func CanActivate() bool {
-	s := Current().Shell
-	return s == "zsh" || s == "bash"
+	switch normalizeShell(Current().Shell) {
+	case "zsh", "bash", "fish", "powershell", "nu":
+		return true
+	default:
+		return false
+	}
 }

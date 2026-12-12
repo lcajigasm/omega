@@ -395,6 +395,56 @@ func queryTool(p string) (risk Risk, ok bool) {
 			}
 		}
 		return Safe, true
+	case "emerge":
+		if optionOverrides(args) {
+			return Dangerous, true
+		}
+		pretend := false
+		for _, a := range args {
+			if a == "--pretend" {
+				pretend = true
+			}
+			if shortFlags.MatchString(a) && strings.ContainsAny(strings.TrimPrefix(a, "-"), "p") {
+				pretend = true
+			}
+			if strings.HasPrefix(a, "--") && !has("--pretend --verbose --update --deep --newuse --noreplace --complete-graph --keep-going", strings.Split(a, "=")[0]) {
+				return Dangerous, true
+			}
+		}
+		return safe(pretend)
+	case "xbps-install":
+		dry := false
+		for _, a := range args {
+			if a == "--dry-run" || a == "-n" {
+				dry = true
+			}
+			if shortFlags.MatchString(a) && strings.ContainsAny(strings.TrimPrefix(a, "-"), "n") {
+				dry = true
+			}
+			if strings.HasPrefix(a, "--") && !has("--dry-run", a) {
+				return Dangerous, true
+			}
+		}
+		return safe(dry)
+	case "pamac":
+		if optionOverrides(args) {
+			return Dangerous, true
+		}
+		if sub != "checkupdates" && sub != "list" {
+			return Dangerous, true
+		}
+		for _, a := range args[1:] {
+			if a == "-a" || a == "-q" || shortFlags.MatchString(a) && strings.Trim(a, "-") == "a" {
+				continue
+			}
+			if strings.HasPrefix(a, "--") && !has("--aur --no-aur --no-dev --no-icon --builddir --status --quiet", strings.Split(a, "=")[0]) {
+				return Dangerous, true
+			}
+			if shortFlags.MatchString(a) {
+				return Dangerous, true
+			}
+		}
+		return Safe, true
 	case "paccache":
 		dry := false
 		for _, a := range args {

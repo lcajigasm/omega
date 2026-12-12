@@ -24,6 +24,26 @@ import (
 
 var goos = runtime.GOOS
 
+// hookTasks are valid <task> segments for pre_<task> and post_<task> hooks.
+var hookTasks = map[string]bool{
+	"full": true, "quick": true, "update": true, "clean": true, "analyze": true,
+	"health": true, "tune": true, "custom": true, "fix": true, "mac": true, "dev": true,
+	"docker": true, "undo": true, "install": true, "doctor": true, "history": true,
+	"magic": true, "ultra": true,
+}
+
+func hookNameOK(name string) bool {
+	if name == "on_error" {
+		return true
+	}
+	for _, prefix := range []string{"pre_", "post_"} {
+		if strings.HasPrefix(name, prefix) {
+			return hookTasks[strings.TrimPrefix(name, prefix)]
+		}
+	}
+	return false
+}
+
 // CustomStepDef matches the TOML schema for user-defined steps.
 type CustomStepDef struct {
 	ID          string `toml:"id"`
@@ -65,6 +85,14 @@ func Load() (loaded []steps.Step, problems []string) {
 			continue
 		}
 		for name, cmd := range csf.Hooks {
+			if !hookNameOK(name) {
+				problems = append(problems, i18n.T("custom.bad_hook", file, name))
+				continue
+			}
+			if strings.TrimSpace(cmd) == "" {
+				problems = append(problems, i18n.T("custom.hook_empty", file, name))
+				continue
+			}
 			if safety.Classify(cmd) == safety.Blocked {
 				problems = append(problems, i18n.T("custom.hook_blocked", file, name))
 			}

@@ -121,6 +121,27 @@ The agent has the same Docker steps. **Docker cleanups always need your
 confirmation**, even with `--yes` or after "yes to all", and the agent is told
 never to prune volumes unless you picked that explicitly.
 
+### Migrating to OrbStack (macOS)
+
+`omega docker migrate --assess` reports what Docker Desktop holds, how much
+disk a copy needs, whether `DOCKER_HOST` or `credsStore` would break the
+switch, and what changes for compose projects, IDE Docker plugins and
+Kubernetes. It changes nothing.
+
+`omega docker migrate` then runs the full path: install/start OrbStack if
+needed, `orb docker migrate` (add `--all` for unused pullable images),
+`docker context use orbstack`, fix `credsStore` when it still says `desktop`,
+and quit Docker Desktop. Docker.app stays until you verify. After that:
+
+```bash
+omega docker migrate --uninstall-docker -y
+# or
+omega uninstall Docker
+```
+
+The catalog steps `orbstack-assess` and `orbstack-switch` call the same
+commands, so the agent cannot stop at a text-only suggestion.
+
 ## Skills of your AI agents
 
 A skill is a folder with a `SKILL.md` that tells a coding agent how to do one

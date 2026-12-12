@@ -188,8 +188,8 @@ func TestDevActivateWritesBashrc(t *testing.T) {
 	}
 	onPlatform(t, "linux", devtools.Platform{OS: "linux", Shell: "fish"})
 	res, _, asked = drive(t, Options{}, Approve, call("1", "dev_activate", map[string]any{"tools": []string{"fzf"}}))
-	if asked != 0 || !strings.Contains(res[0].Content, "neither zsh nor bash") {
-		t.Fatalf("fish is not edited: asked %d: %s", asked, res[0].Content)
+	if asked != 1 || !strings.Contains(res[0].Content, "Added to ~/.config/fish/config.fish") {
+		t.Fatalf("fish is edited: asked %d: %s", asked, res[0].Content)
 	}
 }
 

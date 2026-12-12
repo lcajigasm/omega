@@ -28,8 +28,19 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lcajigasm/omega/internal/gitops"
 	"github.com/lcajigasm/omega/internal/runner"
 )
+
+// ScanWorktrees runs the worktree scanner across project roots. It never changes anything.
+func ScanWorktrees(ctx context.Context, roots []string, now time.Time) Report {
+	if len(roots) == 0 {
+		roots = gitops.DefaultRoots()
+	}
+	return Scan(ctx, Options{
+		Roots: roots, Repos: gitops.FindRepos(roots), Now: now, WorktreesOnly: true,
+	})
+}
 
 // Category groups the findings as the user thinks of them.
 type Category string
@@ -142,6 +153,8 @@ type Options struct {
 	TempFiles bool
 	// Now is the time ages are measured from.
 	Now time.Time
+	// WorktreesOnly skips agent scratch, Docker and temp scans (omega git worktrees).
+	WorktreesOnly bool
 }
 
 // Seams the tests replace.
@@ -209,14 +222,16 @@ func Scan(ctx context.Context, opts Options) Report {
 
 	var topWG sync.WaitGroup
 
-	// Scratch files under project roots (no dependency on busyDirs).
-	topWG.Add(1)
-	go func() {
-		defer topWG.Done()
-		if ctx.Err() == nil {
-			addFindings(scanScratch(opts.Roots, opts.Repos, opts.Now))
-		}
-	}()
+	if !opts.WorktreesOnly {
+		// Scratch files under project roots (no dependency on busyDirs).
+		topWG.Add(1)
+		go func() {
+			defer topWG.Done()
+			if ctx.Err() == nil {
+				addFindings(scanScratch(opts.Roots, opts.Repos, opts.Now))
+			}
+		}()
+	}
 
 	// Docker objects (independent of git repos).
 	if opts.Docker && has("docker") && ctx.Err() == nil {
@@ -304,6 +319,34 @@ var agentScratch = regexp.MustCompile(`(?i)^(` +
 func IsAgentScratch(name string) bool {
 	return agentScratch.MatchString(strings.TrimSuffix(filepath.Base(strings.TrimSuffix(name, "/")), "/"))
 }
+
+// WorktreeAgentID returns an aiagents catalogue id when path looks like that
+// agent's worktree, else "".
+func WorktreeAgentID(path string) string {
+	return ownerToID(owner(path, nil))
+}
+
+func ownerToID(name string) string {
+	switch name {
+	case "Claude Code":
+		return "claude"
+	case "Codex":
+		return "codex"
+	case "Cursor":
+		return "cursor"
+	case "Windsurf":
+		return "windsurf"
+	case "Antigravity":
+		return "antigravity"
+	case "Aider":
+		return "aider"
+	default:
+		return ""
+	}
+}
+
+// TreeBytes is the byte size of a directory tree (regular files only).
+func TreeBytes(path string) int64 { return dirSize(path) }
 
 // owner guesses which agent made a worktree from where it lives and what
 // it left.

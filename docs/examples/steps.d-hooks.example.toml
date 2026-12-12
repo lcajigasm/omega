@@ -1,0 +1,24 @@
+# Copy into ~/.config/omega/steps.d/ (one or more *.toml files).
+# topgrade custom commands become [[steps]]; topgrade pre/post map to [hooks].
+
+[[steps]]
+id = "my-backup"
+name = "Backup before updates"
+category = "check"
+risk = "read-only"
+command = "echo dry-run backup"
+
+[[steps]]
+id = "sync-dotfiles"
+category = "update"
+risk = "normal"
+command = "echo sync"
+
+[hooks]
+# Runs before omega update / full / magic / ultra (same task names as CLI).
+pre_update = "echo starting updates"
+post_update = "echo updates finished"
+pre_clean = "echo before clean"
+post_clean = "echo after clean"
+# Runs when the task failed, before post_<task>.
+on_error = "echo task failed"

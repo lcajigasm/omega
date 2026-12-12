@@ -46,8 +46,14 @@ func uninstallCmd() *cobra.Command {
 			for _, p := range app.DataPaths {
 				r.Check(ui.MarkInfo, i18n.T("uninstall.leftover"), lw, tildePath(p))
 			}
+			for _, m := range app.Manual {
+				r.Check(ui.MarkWarn, i18n.T("uninstall.manual"), lw, m)
+			}
 			r.Blank()
 			r.Line(i18n.T("uninstall.total", ui.Bytes(int64(app.TotalSizeMB*(1<<20)))))
+			if len(app.Manual) > 0 {
+				r.Hint(i18n.T("uninstall.manual_hint"))
+			}
 
 			question := i18n.T("uninstall.ask_trash")
 			if runtime.GOOS == "windows" {

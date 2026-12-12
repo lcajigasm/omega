@@ -173,7 +173,7 @@ func dockerCmd() *cobra.Command {
 		Use:     "docker",
 		Short:   i18n.T("cmd.docker"),
 		Long:    i18n.T("cmd.docker_long"),
-		Example: "  omega docker\n  omega docker --list\n  omega docker --json",
+		Example: "  omega docker\n  omega docker --list\n  omega docker --json\n  omega docker migrate --assess\n  omega docker migrate",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			w := cmd.OutOrStdout()
@@ -283,5 +283,6 @@ func dockerCmd() *cobra.Command {
 	c.Flags().BoolVar(&list, "list", false, i18n.T("flag.docker_list"))
 	c.Flags().BoolVar(&asJSON, "json", false, i18n.T("flag.tools_json"))
 	c.Flags().BoolVarP(&yes, "yes", "y", false, i18n.T("flag.docker_yes"))
+	c.AddCommand(dockerMigrateCmd())
 	return c
 }

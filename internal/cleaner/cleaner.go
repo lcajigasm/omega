@@ -50,6 +50,9 @@ type AppArtifacts struct {
 	AppName   string   `json:"app_name"`
 	AppBundle string   `json:"app_bundle,omitempty"`
 	DataPaths []string `json:"data_paths"`
+	// Manual are leftovers omega can detect but will not trash automatically
+	// (Dock tiles, Login Items). Shown so the user can clean them by hand.
+	Manual []string `json:"manual,omitempty"`
 	// Similar are installed applications whose name contains the one asked
 	// for. They are not selected.
 	Similar     []string `json:"similar,omitempty"`
@@ -751,9 +754,21 @@ func FindAppArtifacts(appName string) (*AppArtifacts, error) {
 			}
 			app.TotalSizeMB += float64(dirSizeMB(app.AppBundle))
 		}
-		for _, d := range []string{"Application Support", "Caches", "Preferences", "Saved Application State", "Logs", "Containers", "HTTPStorages", "WebKit"} {
+		// Mole-level leftovers: cover the Library dirs apps commonly litter.
+		// Ambiguous shared dirs are still filtered by ownedBy / relatives.
+		for _, d := range []string{
+			"Application Support", "Caches", "Preferences", "Saved Application State",
+			"Logs", "Containers", "Group Containers", "HTTPStorages", "WebKit",
+			"LaunchAgents", "Input Methods", "Cookies", "Application Scripts",
+			"Email Assistants", "PDF Services", "Internet Plug-Ins", "QuickLook",
+			"Services", "Spell", "SyncedPreferences",
+		} {
 			searchDirs = append(searchDirs, filepath.Join(home, "Library", d))
 		}
+		searchDirs = append(searchDirs,
+			filepath.Join("/Library", "LaunchAgents"),
+			filepath.Join("/Library", "LaunchDaemons"),
+		)
 	case "windows":
 		searchDirs = []string{
 			filepath.Join(home, "AppData/Roaming"),
@@ -809,6 +824,10 @@ func FindAppArtifacts(appName string) (*AppArtifacts, error) {
 				app.TotalSizeMB += float64(dirSizeMB(p))
 			}
 		}
+	}
+
+	if goos == "darwin" && app.AppBundle != "" {
+		app.Manual = append(app.Manual, dockAndLoginHints(app.AppName, app.AppBundle)...)
 	}
 
 	return app, nil

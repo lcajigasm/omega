@@ -95,6 +95,9 @@ jobs:
         run: make lint
       - name: test
         run: go test ./...
+      - name: race (safety agent sudo)
+        if: runner.os == 'Linux'
+        run: go test -race ./internal/safety/ ./internal/agent/ ./internal/sudo/
       - name: build
         shell: bash
         run: |
@@ -336,3 +339,9 @@ jobs:
           # app keeps io.github.lcajigasm.omega via package_macos.sh.
           /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' bin/Omega.app/Contents/Info.plist | grep -qx io.github.lcajigasm.omega.dev
           codesign --verify --deep --strict bin/Omega.app
+      - name: native swift tests
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          cd macos
+          swift test

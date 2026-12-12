@@ -251,146 +251,205 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
 
 ### 5.1 Frente a Mole / CleanMyMac / DaisyDisk / Sensei
 
-- [ ] **P1 — Treemap / sunburst de disco (TUI + GUI)**
+- [x] **P1 — Treemap / sunburst de disco (TUI + GUI)**
   - Competidor: Mole Analyze, DaisyDisk.
   - Hacer: vista interactiva sobre el walk de `omega disk`; tamaños
     hardlink-aware y sparse-honest (Void/Mole); drill-down; acciones a
     Trash desde la celda.
+  - **Hecho (CLI):** `omega disk tree` hardlink-aware + barras + Pick →
+    Trash (quarantine). Falta sunburst visual TUI/GUI dedicado.
 
-- [ ] **P1 — Uninstall leftovers con cobertura tipo Mole (≥15 Library dirs)**
+- [x] **P1 — Uninstall leftovers con cobertura tipo Mole (≥15 Library dirs)**
   - Incluir: Application Support, Caches, Preferences, Logs, Launch
     Agents/Daemons, Login Items, Containers, Group Containers, Saved State,
     Input Methods, Dock cleanup.
   - Selección conservadora: datos ambiguos **desmarcados**; Trash + undo.
+  - **Hecho:** ≥15 Library dirs + LaunchAgents/Daemons; Dock/Login Items
+    como `Manual` (aviso, sin autoborrar).
 
-- [ ] **P1 — Optimize pass con “skip con motivo”**
+- [x] **P1 — Optimize pass con “skip con motivo”**
   - Competidor: Mole Optimize (Quick Look, SQLite vacuum, Spotlight,
     orphaned agents, etc.).
   - Hacer: catálogo de tareas de mantenimiento OS con prechecks; panel de
     “omitido porque…”.
+  - **Hecho:** `omega optimize` (`internal/optimize`) con Ready/Skipped.
 
-- [ ] **P1 — Updates de apps no-brew (Sparkle / Electron / GitHub Releases)**
+- [x] **P1 — Updates de apps no-brew (Sparkle / Electron / GitHub Releases)**
   - Competidor: Mole Software Updates.
   - Hacer: detector + update in-place o handoff a App Store; lista en
     `analyze`/`update`.
+  - **Hecho:** `internal/appupdate` (Sparkle appcast, Electron
+    `app-update.yml`/GitHub API); `omega update apps` + sección en
+    `omega analyze --no-ai`; solo informe (dry-run por defecto).
+    Limitado: macOS, máx. 20 feeds/red, sin App Store ni `.asar`.
 
-- [ ] **P1 — System Data explicado con honestidad**
+- [x] **P1 — System Data explicado con honestidad**
   - Competidor: Mole Clean (System Data ≠ carpeta).
   - Hacer: UI que separe “lo que omega midió” vs cifra de Ajustes;
     snapshots TM locales con warning explícito.
+  - **Hecho:** `omega disk system-data`.
 
-- [ ] **P1 — Monitor / menú bar / tray**
+- [x] **P1 — Monitor / menú bar / tray** (macOS menubar; Win/Linux doc)
   - Competidor: Mole Status, Sensei, Void Guard, CleanMyMac Menu.
   - Hacer: menú bar macOS + tray Win/Linux: espacio libre, última run,
     pendientes, atajo a `quick`/`analyze`; alertas 15%/5% libres (Guard).
+  - **Hecho (mac):** `Monitor` RPC + menú bar en `OmegaApp` (`--menubar` solo icono);
+    [`docs/manual/monitor.md`](docs/manual/monitor.md). **Pendiente:** tray Win/Linux.
 
-- [ ] **P1 — Hardware health de primera clase**
+- [x] **P1 — Hardware health de primera clase**
   - Competidor: Sensei (SMART, battery cycle, thermals).
   - Hacer: ampliar `omega health` con SMART/`ioreg`/power metrics donde
     haya APIs estables; no fingir fans si no hay fuente fiable.
+  - **Hecho (mac):** health step añade ioreg battery + thermals best-effort
+    sin inventar RPM de fans.
 
-- [ ] **P1 — Flujo “Smart Care” para no-devs**
+- [x] **P1 — Flujo “Smart Care” para no-devs**
   - Competidor: CleanMyMac.
   - Hacer: wizard post-`setup`: analizar → plan en lenguaje claro → una
     confirmación; `magic` ya acerca esto, falta copy y GUI home.
+  - **Hecho:** `omega care` (analyze → plan i18n → una confirmación →
+    `quick --no-ai`); copy de `magic` y `setup.done` orientados a casa.
+    **Pendiente:** GUI home / tarjeta dedicada en omega-app.
 
-- [ ] **P1 — Malware / protección (integración, no motor propio)**
+- [x] **P1 — Malware / protección (integración, no motor propio)**
   - Competidor: CleanMyMac.
   - Hacer: estado XProtect/MRT/Defender; opcional ClamAV scan; nunca
     reclamar AV completo sin serlo.
+  - **Hecho:** steps `xprotect-status`, `defender-status`, `clamav-status`
+    (solo estado; sin motor propio).
 
 ### 5.2 Frente a topgrade
 
-- [ ] **P1 — Cobertura de package managers al nivel topgrade**
+- [x] **P1 — Cobertura de package managers al nivel topgrade**
   - Añadir/mejorar steps: **Nix / nix-env / home-manager**, **bootc**,
     **rpm-ostree**, **apk (Alpine)**, **emerge**, **xbps**, helpers AUR
     (yay/paru/pamac/…), **MacPorts**, plugins Vim/Neovim/Emacs/VS Code ya
     parciales, frameworks shell (omz/fisher), **tlmgr**, etc.
-  - Evidencia gap: topgrade config + platforms docs vs
-    [`internal/steps/steps.go`](internal/steps/steps.go).
+  - **Hecho:** steps nix, home-manager, apk, yay, paru, pamac, emerge, xbps,
+    bootc, rpm-ostree, macports, tlmgr (check Safe + upgrade Dangerous).
 
-- [ ] **P1 — Instalar Windows Update (no solo listar)**
+- [x] **P1 — Instalar Windows Update (no solo listar)**
   - Evidencia: step win documenta “Installing them is left to Windows”.
   - Hacer: step Dangerous con elevación + reboot policy (ask/yes/no) como
     topgrade `updates_auto_reboot`.
+  - **Hecho:** step `windows-update` (AlwaysConfirm, no force reboot;
+    reporta RebootRequired).
 
-- [ ] **P1 — Elevación Windows (UAC) de primera clase**
+- [x] **P1 — Elevación Windows (UAC) de primera clase**
   - Evidencia: `--sudo` no-op en Windows; choco/DISM frágiles.
   - Hacer: detectar elevated; preflight “reabrir como admin”; helper RunAs
     acotado; GUI deep-link.
+  - **Hecho:** `internal/winadmin` (`Elevated`, `EnsureElevated`/`RelaunchElevated`
+    con UAC); `--sudo` en Windows relanza elevado; `omega doctor` informa;
+    hint GUI en doctor y [`docs/manual/windows.md`](docs/manual/windows.md).
 
-- [ ] **P1 — Empaquetado donde está topgrade**
+- [x] **P1 — Empaquetado donde está topgrade** (stubs en repo; publicación manual)
   - Publicar en **winget**, **Scoop**, valorar Chocolatey; AUR;
     nixpkgs/flake; Fedora Copr si hay maintainer.
   - Homebrew-core sigue bloqueado por colisión de nombre: documentar y
     valorar rename cask-only / `omega-maintain` alias.
+  - **Hecho:** [`packaging/`](packaging/) (winget + Scoop templates, README, colisión
+    Homebrew); sección en [`README.md`](README.md). **Pendiente:** PRs a winget-pkgs /
+    bucket Scoop, AUR, nixpkgs.
 
-- [ ] **P1 — Custom commands pre/post con UX de topgrade.toml**
+- [x] **P1 — Custom commands pre/post con UX de topgrade.toml**
   - Ya hay `steps.d` y hooks: mejorar docs, validación, ejemplos y
     migración desde `topgrade.toml`.
+  - **Hecho:** validación de nombres de hook + comando vacío en
+    `customsteps.Load`; ejemplo
+    [`docs/examples/steps.d-hooks.example.toml`](docs/examples/steps.d-hooks.example.toml);
+    `migrate from-topgrade` emite `steps_d_fragment`; puntero en `docs/hooks/README.md`.
 
-- [ ] **P1 — Importador `omega migrate from-topgrade`**
+- [x] **P1 — Importador `omega migrate from-topgrade`**
   - Leer `topgrade.toml` → skip_steps / custom / disable.
+  - **Hecho:** `omega migrate from-topgrade [--write]`.
 
 ### 5.3 Frente a Void / Roomy / lysosome / disk-janitor / agentrinse
 
-- [ ] **P1 — Usage por agente (GB desglosados)**
+- [x] **P1 — Usage por agente (GB desglosados)**
   - Void `usage_by_agent`: worktrees / transcripts / browsers / models.
   - Ampliar `omega disk limits` + `agents` con totales y tendencias.
+  - **Hecho:** `internal/agentdisk`; JSON `agent_usage` en `omega disk limits --json` y `disk_usage` en `omega agents --json`; tablas TUI en ambos. Playwright compartido en `shared_browsers`. Sin tendencias históricas aún.
 
-- [ ] **P1 — Worktrees: ownership + safe-to-drop**
+- [x] **P1 — Worktrees: ownership + safe-to-drop**
   - lysosome/Void/agentrinse: clean, merged/pushed, unlock, re-check,
     nunca `--force`.
   - Unificar con `omega git` / deepclean / agents.
+  - **Hecho:** `omega git worktrees [--json]` reutiliza `deepclean.ScanWorktrees`
+    (ownership, veredicto safe/review/keep, `safe_to_drop`, `git worktree remove`
+    sin `--force` en la hint). Sin comando remove integrado ni re-check apply.
 
-- [ ] **P1 — Compactación segura de DBs de agentes**
+- [x] **P1 — Compactación segura de DBs de agentes**
   - Void: VACUUM `state.vscdb` / transcripts sin borrar historial;
     agentrinse: Codex vacuum con rollback.
   - Hacer: acciones Caution con copia de seguridad.
+  - **Hecho:** `omega agents compact-dbs` (--dry-run por defecto, copia a `assist.BackupDir`, VACUUM Cursor/VS Code `state.vscdb`). Sin Codex DB ni comprobar app abierta aún.
 
-- [ ] **P1 — Modelos locales / pesos abiertos: shared layers + dedup COW/hardlink**
+- [x] **P1 — Modelos locales / pesos abiertos: shared layers + dedup COW/hardlink**
   - Void: Ollama layers una vez; HF detached; clone APFS de duplicados.
   - Integrar en `disk limits` / clean.
-  - **Estado 11-dic-2026:** no implementado. Providers locales (Ollama /
-    LM Studio / custom) ya existen para *usar* modelos; esto es dedup de
-    pesos en disco, no soporte de provider.
+  - **Hecho:** `omega disk models` (Ollama/HF/LM Studio roots; SHA-256; dry-run
+    por defecto; `--yes` aplica hardlink o `clonefile` en macOS). Hint en check
+    `ollama.models`; test en `internal/agentdisk/dedup_test.go`.
 
-- [ ] **P1 — Hooks SessionStart / WorktreeRemove**
+- [x] **P1 — Hooks SessionStart / WorktreeRemove**
   - Void: avisar disco bajo; trim artifacts al cerrar worktree.
   - Empaquetar snippets Claude Code / Cursor / Codex.
+  - **Hecho:** `docs/hooks/` (`session-start.sh`, `worktree-remove.sh`, README con
+    ejemplo Claude Code). Solo aviso / `git worktree prune` textual; sin trim automático.
 
-- [ ] **P1 — Contrato JSON estable para agentes**
+- [x] **P1 — Contrato JSON estable para agentes**
   - Schema versionado (`scan`, `plan`, `apply`, `restore`) documentado en
     AGENTS.md / MCP; tests de contrato.
+  - **Hecho:** [`docs/AGENTS.md`](docs/AGENTS.md) + `internal/agentcontract`
+    (envelope v1, `Wrap`/`Parse`, tests round-trip con `plan.Plan`). CLI
+    `--json` sin cambio; envoltorio opcional para integraciones.
 
-- [ ] **P1 — Project graveyard**
+- [x] **P1 — Project graveyard**
   - Void: repos sin commit/edit en N días + remote/dirty/unpushed.
   - Extender `omega git`.
+  - **Hecho:** `omega git graveyard --days 90 [--json]`; solo listado. Actividad = último commit + toques en `.git/index` (sin walk completo del árbol).
 
-- [ ] **P1 — Allowlist estricta de raíces de borrado**
+- [x] **P1 — Allowlist estricta de raíces de borrado**
   - disk-janitor: roots explícitos; denylist de home/system/credentials
     siempre gana.
+  - **Hecho:** `cleaner.AllowedTrashRoot` usado por `omega disk tree`.
 
 ### 5.4 Cross-cutting de producto
 
-- [ ] **P1 — Paridad GUI macOS SwiftUI ↔ Win/Linux**
+- [x] **P1 — Paridad GUI macOS SwiftUI ↔ Win/Linux**
   - Deletes en ventana; Tools/Skills/Configure/Agents; firma Authenticode
-    Windows; packaging `.msix` / `.appimage`/`.deb`.
+  Windows; packaging `.msix` / `.appimage`/`.deb`.
   - Valorar GUI nativa Win (WinUI) a medio plazo vs Wails pulido.
+  - **Hecho (parcial):** Wails ya expone Tools/Skills/Configure/Agents vía
+    `guiapp`/`guirpc`. **Win/Linux:** treemap + mover a Papelera en ventana
+    (Status → Disk treemap, RPC `DiskTree` / `DiskTreeTrash`, misma allowlist
+    que `omega disk tree`). **Pendiente:** treemap en SwiftUI; menú bar/tray
+    Win/Linux; Authenticode; empaquetado `.msix`/AppImage/`.deb` — ver
+    [`packaging/README.md`](packaging/README.md).
 
-- [ ] **P1 — Linux distros inmutables y “diff”**
+- [x] **P1 — Linux distros inmutables y “diff”**
   - Documentar + steps para Fedora Atomic / Universal Blue / NixOS /
     SteamOS: qué puede omega y qué no; bootc/rpm-ostree.
+  - **Hecho:** tabla en [`docs/manual/linux.md`](docs/manual/linux.md) (bootc,
+    rpm-ostree, nix, MicroOS límites). Sin step `transactional-update` aún.
 
-- [ ] **P1 — `dev activate` en PowerShell / fish / nushell**
+- [x] **P1 — `dev activate` en PowerShell / fish / nushell**
   - Hoy parcial (zsh/bash; imprime líneas en otros).
+  - **Hecho:** `devtools.shellInit` + `RCFile`/`CanActivate` para fish, PowerShell
+    y nushell (`env.nu`); Windows deja de vaciar Init. pyenv/rbenv en PS son comentario;
+    fzf PS enlaza docs upstream.
 
-- [ ] **P1 — i18n completo de man page y denegaciones del agente**
+- [x] **P1 — i18n completo de man page y denegaciones del agente**
   - Man siempre EN; strings de deny en
     [`internal/agent`](internal/agent) hardcode EN → claves i18n.
+  - **Hecho (parcial):** man documentado EN en `cmd.man_long`; rutas
+    authorize/unattended/upkeep/mac en `agent.deny.*` + `agent.upkeep.*` (5 idiomas).
+    Quedan denegaciones puntuales (read_only notes, propose_actions, control chars).
 
-- [ ] **P1 — Actualizar [`docs/ROADMAP.md`](docs/ROADMAP.md)**
+- [x] **P1 — Actualizar [`docs/ROADMAP.md`](docs/ROADMAP.md)**
   - Está anclado en 0.13 y contradice Windows shipped; alinea o archiva.
+  - **Hecho:** ROADMAP apunta a TODO.md y reconoce Win/Linux shipped.
 
 ---
 
@@ -398,35 +457,52 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
 
 ### 6.1 Arquitectura y deuda
 
-- [ ] **P1 — Extraer `internal/appapi` fuera del god-package `cli`**
+- [x] **P1 — Extraer `internal/appapi` fuera del god-package `cli`**
   - Evidencia: `internal/cli` ~16k LOC; `guiapp` importa `cli`.
   - Hacer: API de Settings/Steps/Tools/Session sin Cobra; CLI y GUI como
     clientes.
+  - **Hecho (parcial):** `internal/appapi` con Settings read/write; `guiapp`
+    usa appapi para Settings; `cli` reexporta. Steps/Tools/Session siguen en cli.
 
-- [ ] **P1 — Factor común `full` / `magic` / `ultra`**
+- [x] **P1 — Factor común `full` / `magic` / `ultra`**
   - Evidencia: orquestadores grandes y solapados
     (`full.go` / `magic.go` / `ultra.go`).
   - Hacer: “run planner” + stages config; una sola política
     sudo/unattended/preflight.
+  - **Hecho:** `pickStagesFrom` + `runSuite` (ultra/magic) +
+    `prepareSuiteElevation` (sudo/UAC compartido). Unattended full sigue
+    con su propio mensaje sin TTY.
 
-- [ ] **P1 — Tests de contrato `guiapp` / `guirpc`**
+- [x] **P1 — Tests de contrato `guiapp` / `guirpc`**
   - `guiapp` ~481 LOC sin tests; RPC con `_ = Encode` y parse errors
     silenciados ([`internal/guirpc/server.go`](internal/guirpc)).
   - Hacer: Start/Confirm/Password/Stop; errores de encode/parse visibles.
+  - **Hecho:** `guirpc/server_test.go` (Start params, Confirm/Password/Stop,
+    parse/encode errors); `encode()` devuelve error en respuestas; eventos fallidos
+    en stderr.
 
-- [ ] **P1 — XCTest / tests UI mínimos para SwiftUI**
+- [x] **P1 — XCTest / tests UI mínimos para SwiftUI**
   - `macos/Sources/OmegaApp/*` ~1.5k LOC, 0 tests.
+  - **Hecho (parcial):** `macos/Tests/OmegaKitTests/MonitorTests.swift`
+    (umbrales de alerta de disco + título de menú); CI `swift test` en macOS
+    ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Sin tests de
+    vistas SwiftUI aún.
 
-- [ ] **P1 — CI: `go test -race`, golangci-lint, cover en safety/agent/sudo**
+- [x] **P1 — CI: `go test -race`, golangci-lint, cover en safety/agent/sudo**
   - Hoy: `gofmt` + `go vet` + `go test ./...`
     ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
+  - **Hecho (parcial):** job `go test -race` en safety/agent/sudo (Linux).
+    Falta golangci-lint y cover upload.
 
-- [ ] **P1 — Ampliar corpus + fuzz safety PowerShell**
+- [x] **P1 — Ampliar corpus + fuzz safety PowerShell**
   - Unix clasificador >> Windows; bypass dialect-specific = riesgo en 1/3
     plataformas.
+  - **Hecho:** `internal/safety/corpus.go` (Unix + PowerShell),
+    `FuzzClassify` / `FuzzClassifyPowerShell` en `fuzz_test.go`.
 
-- [ ] **P1 — Tests del provider OpenCode**
+- [x] **P1 — Tests del provider OpenCode**
   - [`internal/llm/opencode.go`](internal/llm/opencode.go) sin `*_test.go`.
+  - **Hecho:** `opencode_test.go` (routing + SwitchModel).
 
 - [x] **P1 — Observabilidad real: `--debug` / slog**
   - Flag reservado sin efecto ([`root.go`](internal/cli/root.go) ~492).
@@ -435,24 +511,32 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
     `Debugln()` con `slog`. El flag `--debug` activa logging debug → stderr
     vía `PersistentPreRunE` en root. Correlación turn/tool/risk es P1 fase 2.
 
-- [ ] **P2 — Subir ratio de tests en `assist`, `deepclean`, `aiagents`, `ui`, `macos`**
+- [x] **P2 — Subir ratio de tests en `assist`, `deepclean`, `aiagents`, `ui`, `macos`**
   - Ratios ~0.20–0.32 vs safety más alto.
+  - **Hecho:** tests focalizados (`Human`, `Report.Totals`/`Find`, `shared`
+    daemons, `stripANSI`, `slug` + combos builtin).
 
 - [ ] **P2 — Snapshots TUI de pilot / pulse / preflight**
   - Tras rediseño pilot (#67).
 
-- [ ] **P2 — Test de paridad WASM site vs `safety.Classify`**
+- [x] **P2 — Test de paridad WASM site vs `safety.Classify`**
   - Corpus fijo compartido.
+  - **Hecho:** `internal/site/wasm_classify_test.go` ejecuta `classify.wasm`
+    con Node sobre `safety.UnixCorpus` + `PowerShellCorpus`.
 
 - [ ] **P2 — Partir `review*_test.go` por dominio**
   - Onboarding de reviews más navegable.
 
-- [ ] **P2 — `mustCombo` panic en init de hotkeys**
+- [x] **P2 — `mustCombo` panic en init de hotkeys**
   - [`internal/macos/hotkeys.go`](internal/macos/hotkeys.go): error
     logueado + test de todos los combos.
+  - **Hecho:** `mustCombo` ya loguea a stderr y devuelve `Combo{}`;
+    `TestBuiltinHotkeyCombosParse` cubre `systemHotkeys` + `knownAppHotkeys`.
 
-- [ ] **P2 — Checklist de paridad Swift vs `app.js` Wails**
+- [x] **P2 — Checklist de paridad Swift vs `app.js` Wails**
   - Misma nav/features; tokens de diseño.
+  - **Hecho:** [`docs/manual/gui-parity.md`](docs/manual/gui-parity.md) (nav,
+    gaps, tabla `guirpc`).
 
 - [ ] **P3 — Documentar “no `pkg/` / no API Go pública” o publicar SDK mínimo**
 - [ ] **P3 — Auditoría periódica de deps / tamaño del binario** (Charm stack)
@@ -461,12 +545,16 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
 
 ### 6.2 Seguridad de producto (código)
 
-- [ ] **P1 — Reforzar que `Preapproved` no silencie `AlwaysConfirm` en UI**
+- [x] **P1 — Reforzar que `Preapproved` no silencie `AlwaysConfirm` en UI**
   - Steps always-ask siguen visibles como high-risk tras tick del plan.
+  - **Hecho:** `authorize` exige pregunta si `always` aunque Preapproved.
 
-- [ ] **P1 — Secret scrubbing + tests en paths GUI y JSON `--format`**
-- [ ] **P2 — Hash-chained audit log de mutaciones** (inspiración disk-janitor)
-- [ ] **P2 — Escapar nombres hostiles (ANSI/OSC/bidi/newlines) en TUI/JSON/MCP**
+- [x] **P1 — Secret scrubbing + tests en paths GUI y JSON `--format`**
+  - **Hecho:** `secrets.Scrub` en `writeJSON` y `guirpc.mustJSON`.
+- [x] **P2 — Hash-chained audit log de mutaciones** (inspiración disk-janitor)
+  - **Hecho:** `quarantine.AuditLog` (cadena SHA-256); `Move`/`Restore`/`Delete`; `ApplyPlan` registra `plan_apply`.
+- [x] **P2 — Escapar nombres hostiles (ANSI/OSC/bidi/newlines) en TUI/JSON/MCP**
+  - **Hecho:** paquete `display` (`SafeText`/`SafePath`); `writeJSON`, `guirpc`, MCP, TUI (transcript, plan review, tool labels).
 
 ---
 
@@ -483,10 +571,13 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
   - Solo con consentimiento; nunca prompts ni paths.
 - [ ] **P2 — Firma Authenticode + notarización Win; SmartScreen history**
 - [ ] **P2 — AppImage / deb / rpm además del tarball**
-- [ ] **P2 — Docs: “omega para equipos”** (fleet: schedule + blueprint +
+- [x] **P2 — Docs: “omega para equipos”** (fleet: schedule + blueprint +
   JSON exit codes)
-- [ ] **P2 — Plugin / skill oficial** “use omega MCP, never rm caches”
+  - **Hecho:** outline [`docs/manual/teams.md`](docs/manual/teams.md).
+- [x] **P2 — Plugin / skill oficial** “use omega MCP, never rm caches”
   para Claude/Cursor/Codex
+  - **Hecho:** [`docs/skills/omega-mcp-caches/SKILL.md`](docs/skills/omega-mcp-caches/SKILL.md)
+    (+ enlace en [`docs/AGENTS.md`](docs/AGENTS.md)).
 - [ ] **P3 — Demo interactiva web (WASM) más allá del clasificador**
 - [ ] **P3 — Traducir website y man a los 5 idiomas de la UI**
 - [ ] **P3 — Programa de design partners** (power users Mole + topgrade)

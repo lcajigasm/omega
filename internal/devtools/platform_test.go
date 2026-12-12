@@ -189,8 +189,30 @@ func TestBashActivation(t *testing.T) {
 	}
 
 	on(t, Platform{OS: "linux", Shell: "fish"})
-	if CanActivate() {
-		t.Fatal("omega edits zsh and bash only")
+	if RCFile() != "~/.config/fish/config.fish" || !CanActivate() {
+		t.Fatalf("fish: %s %v", RCFile(), CanActivate())
+	}
+	fzfFish, _ := Find("fzf")
+	if fzfFish.Init != `fzf --fish | source` {
+		t.Fatalf("fish fzf: %q", fzfFish.Init)
+	}
+
+	on(t, Platform{OS: "linux", Shell: "nushell"})
+	if RCFile() != "~/.config/nushell/env.nu" || !CanActivate() {
+		t.Fatalf("nushell: %s %v", RCFile(), CanActivate())
+	}
+	miseNu, _ := Find("mise")
+	if miseNu.Init != `mise activate nu` {
+		t.Fatalf("nu mise: %q", miseNu.Init)
+	}
+
+	on(t, Platform{OS: "linux", Shell: "pwsh"})
+	if RCFile() != "~/.config/powershell/Microsoft.PowerShell_profile.ps1" || !CanActivate() {
+		t.Fatalf("pwsh: %s %v", RCFile(), CanActivate())
+	}
+	misePS, _ := Find("mise")
+	if !strings.Contains(misePS.Init, "mise activate powershell") {
+		t.Fatalf("powershell mise: %q", misePS.Init)
 	}
 }
 

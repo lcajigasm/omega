@@ -779,18 +779,19 @@ func (a *Agent) authorize(ctx context.Context, tool, command, reason string, ris
 		return false, why
 	}
 	if risk == safety.Blocked {
-		return deny("Blocked by omega's safety policy; this command can never run.")
+		return deny(i18n.T("agent.deny.blocked"))
 	}
 	mode := a.Mode()
 	if mode == ModeReadOnly && risk > safety.Safe && a.opts.Audit != nil {
-		return deny("omega ultra audit: nothing changes during the audit, so this was not run. Add it to the plan with " +
-			"plan_actions (this same call as a step) and go on with the audit.")
+		return deny(i18n.T("agent.deny.ultra_audit"))
 	}
 	if mode == ModeReadOnly && risk > safety.Safe {
-		return deny("Read-only mode: this action would change the system and was rejected. " +
-			"Offer it to the user with propose_actions instead.")
+		return deny(i18n.T("agent.deny.read_only"))
 	}
-	if a.opts.Preapproved {
+	// A plan tick covers routine Dangerous work. AlwaysConfirm actions
+	// (volume prune, mole-purge, login edits…) still need a live answer:
+	// Preapproved must not silence that second gate in the UI.
+	if a.opts.Preapproved && !always {
 		a.logApproval(tool, command, "approved by the user, who ticked it in the omega ultra plan")
 		return true, ""
 	}
@@ -798,20 +799,16 @@ func (a *Agent) authorize(ctx context.Context, tool, command, reason string, ris
 		// A command of the model's own: the catalogue steps are omega's,
 		// checked one by one; this one is read for what it would change.
 		if what := safety.NotUpkeep(command); what != "" {
-			return deny("Unattended run: this command changes " + what + ", which is how the user set up this machine, not upkeep, " +
-				"so it was not run. Do not retry it or an equivalent; put it in your summary as a suggestion for the user. " +
-				"Updates and cleanups go through run_step, whose steps leave out what needs a person.")
+			return deny(i18n.T("agent.deny.unattended_cmd", what))
 		}
 	}
 	if a.opts.Unattended && risk > safety.Safe {
 		if what := safety.PersonalSetup(command); what != "" {
-			return deny("Unattended run: " + what + " is how the user arranged this machine, not maintenance, so it was left as it is. " +
-				"Do not retry it or an equivalent; mention it in your summary as a suggestion for the user.")
+			return deny(i18n.T("agent.deny.unattended_personal", what))
 		}
 	}
 	if always && a.opts.Unattended {
-		return deny("Unattended run: this action always needs a person (it deletes data the user may want to keep, or changes " +
-			"what the machine runs at login), so it was skipped. Do not retry it; list it in your summary as something to do by hand.")
+		return deny(i18n.T("agent.deny.unattended_always"))
 	}
 	if !always {
 		if risk == safety.Safe {
@@ -830,7 +827,7 @@ func (a *Agent) authorize(ctx context.Context, tool, command, reason string, ris
 	a.emit(Event{Kind: EvConfirm, Tool: tool, Command: command, Reason: reason, Risk: risk, Always: always, Reply: reply})
 	select {
 	case <-ctx.Done():
-		return false, "cancelled"
+		return false, i18n.T("agent.deny.cancelled")
 	case d := <-reply:
 		switch d {
 		case ApproveAll:
@@ -848,7 +845,7 @@ func (a *Agent) authorize(ctx context.Context, tool, command, reason string, ris
 			return true, ""
 		}
 	}
-	return deny("The user denied this action. Do not retry it or an equivalent; carry on with the rest.")
+	return deny(i18n.T("agent.deny.user_denied"))
 }
 
 // logApproval writes who let a change through: the transcript then shows
@@ -895,9 +892,9 @@ func (a *Agent) execute(ctx context.Context, call llm.ToolCall) llm.ToolResult {
 		res.Content, res.IsError = "unknown tool: "+call.Name, true
 		return res
 	}
-	if what, off := notUpkeepTools[call.Name]; off && a.opts.Unattended {
+	if whyKey, off := notUpkeepTools[call.Name]; off && a.opts.Unattended {
 		// Not offered in this mode; a model that calls it anyway is told so.
-		res.Content, res.IsError = a.notUpkeep(call.Name, "", "the "+call.Name+" tool changes "+what).Error(), true
+		res.Content, res.IsError = a.notUpkeep(call.Name, "", i18n.T(whyKey)).Error(), true
 		return res
 	}
 	if goos != "darwin" && macOnlyTool(call.Name) {

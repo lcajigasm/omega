@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"sync"
 
+	"github.com/lcajigasm/omega/internal/display"
 	"github.com/lcajigasm/omega/internal/gui"
 	"github.com/lcajigasm/omega/internal/guiapp"
+	"github.com/lcajigasm/omega/internal/secrets"
 )
 
 // Server reads requests from in, writes responses and events to out.
@@ -25,9 +28,9 @@ type Server struct {
 func (s *Server) Run() error {
 	s.enc = json.NewEncoder(s.Out)
 	s.App.SetEmit(func(m gui.Message) {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		_ = s.enc.Encode(Envelope{Kind: "event", Name: "omega", Data: mustJSON(m)})
+		if err := s.encode(Envelope{Kind: "event", Name: "omega", Data: mustJSON(m)}); err != nil {
+			fmt.Fprintf(os.Stderr, "guirpc: encode event: %v\n", err)
+		}
 	})
 	s.App.SetQuit(func() {})
 
@@ -40,7 +43,7 @@ func (s *Server) Run() error {
 		}
 		var env Envelope
 		if err := json.Unmarshal(line, &env); err != nil {
-			continue
+			return fmt.Errorf("parse request: %w", err)
 		}
 		if env.Kind != "req" || env.Method == "" {
 			continue
@@ -51,11 +54,17 @@ func (s *Server) Run() error {
 			errMsg = err.Error()
 			result = nil
 		}
-		s.mu.Lock()
-		_ = s.enc.Encode(mustRes(env.ID, result, errMsg))
-		s.mu.Unlock()
+		if err := s.encode(mustRes(env.ID, result, errMsg)); err != nil {
+			return fmt.Errorf("encode response id=%d: %w", env.ID, err)
+		}
 	}
 	return sc.Err()
+}
+
+func (s *Server) encode(env Envelope) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.enc.Encode(env)
 }
 
 func mustJSON(v any) json.RawMessage {
@@ -63,7 +72,7 @@ func mustJSON(v any) json.RawMessage {
 	if err != nil {
 		return json.RawMessage("null")
 	}
-	return b
+	return json.RawMessage(display.SafeText(secrets.Scrub(string(b))))
 }
 
 func mustRes(id int, result any, errMsg string) Envelope {
@@ -154,6 +163,45 @@ func dispatch(a *guiapp.App, method string, params json.RawMessage) (any, error)
 		return nil, a.SkipStep(id, skip)
 	case "Check":
 		return a.Check(), nil
+	case "Monitor":
+		return a.Monitor(), nil
+	case "DiskTree":
+		var folder string
+		var depth, limit int
+		var all bool
+		if len(args) > 0 {
+			if err := arg(0, &folder); err != nil {
+				return nil, err
+			}
+		}
+		if len(args) > 1 {
+			if err := arg(1, &depth); err != nil {
+				return nil, err
+			}
+		}
+		if len(args) > 2 {
+			if err := arg(2, &limit); err != nil {
+				return nil, err
+			}
+		}
+		if len(args) > 3 {
+			if err := arg(3, &all); err != nil {
+				return nil, err
+			}
+		}
+		return a.DiskTree(folder, depth, limit, all)
+	case "DiskTreeTrash":
+		var paths []string
+		var dryRun bool
+		if err := arg(0, &paths); err != nil {
+			return nil, err
+		}
+		if len(args) > 1 {
+			if err := arg(1, &dryRun); err != nil {
+				return nil, err
+			}
+		}
+		return a.DiskTreeTrash(paths, dryRun)
 	case "Runs":
 		return a.Runs()
 	case "RunText":

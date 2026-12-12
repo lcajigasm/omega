@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/lcajigasm/omega/internal/agent"
+	"github.com/lcajigasm/omega/internal/appapi"
 	"github.com/lcajigasm/omega/internal/assist"
 	"github.com/lcajigasm/omega/internal/cli"
 	"github.com/lcajigasm/omega/internal/gui"
@@ -59,6 +60,13 @@ func (a *App) SetEmit(fn func(gui.Message)) {
 func (a *App) SetQuit(fn func()) {
 	a.mu.Lock()
 	a.quit = fn
+	a.mu.Unlock()
+}
+
+// AttachSession wires an active gui.Bridge without StartSession (guirpc tests).
+func (a *App) AttachSession(b *gui.Bridge, cancel context.CancelFunc) {
+	a.mu.Lock()
+	a.bridge, a.cancel = b, cancel
 	a.mu.Unlock()
 }
 
@@ -185,14 +193,14 @@ func (a *App) Info() Info {
 }
 
 // Settings returns the values of the settings screen.
-func (a *App) Settings() (cli.Settings, error) { return cli.GetSettings() }
+func (a *App) Settings() (appapi.Settings, error) { return appapi.GetSettings() }
 
 // SetSetting changes one setting: language, approval, effort,
 // command_timeout or model_catalog.
 func (a *App) SetSetting(key, value string) error {
 	switch key {
 	case "language", "approval", "effort", "command_timeout", "model_catalog":
-		return cli.SetConfig(key, value)
+		return appapi.SetConfig(key, value)
 	}
 	return errors.New("unknown setting: " + key)
 }
@@ -227,6 +235,19 @@ func (a *App) SkipStep(id string, skip bool) error { return cli.SkipStep(id, ski
 
 // Check runs the setup checks of `omega doctor`.
 func (a *App) Check() cli.Check { return cli.RunCheck() }
+
+// Monitor returns disk space, last run and pending plan hints for the menu bar.
+func (a *App) Monitor() cli.Monitor { return cli.MonitorStatus() }
+
+// DiskTree scans folder sizes for the in-window treemap.
+func (a *App) DiskTree(folder string, depth, limit int, all bool) (cli.DiskTreeReport, error) {
+	return cli.DiskTreeScan(folder, depth, limit, all)
+}
+
+// DiskTreeTrash moves selected folders to the system Trash.
+func (a *App) DiskTreeTrash(paths []string, dryRun bool) ([]cli.DiskTreeMoveResult, error) {
+	return cli.DiskTreeTrash(paths, dryRun)
+}
 
 // Runs lists the saved sessions, newest first.
 func (a *App) Runs() ([]cli.RunInfo, error) { return cli.RunList() }

@@ -95,12 +95,20 @@ func TestExecutorRunsExactlyThePlannedSteps(t *testing.T) {
 	go a.RunPlanned(context.Background(), acts, func(id, st, _ string) { status[id] = st })
 	asked := 0
 	for e := range a.Events() {
-		if e.Kind == EvConfirm || e.Kind == EvChoice {
+		// Preapproved covers routine Dangerous ticks; AlwaysConfirm still
+		// needs a live answer (e.g. echo fails && rm -rf ~/x).
+		if e.Kind == EvConfirm {
+			asked++
+			if e.Reply != nil {
+				e.Reply <- Approve
+			}
+		}
+		if e.Kind == EvChoice {
 			asked++
 		}
 	}
-	if asked != 0 {
-		t.Errorf("the executor asked %d times", asked)
+	if asked == 0 {
+		t.Error("expected at least one AlwaysConfirm ask under Preapproved")
 	}
 	if strings.Join(ran, "|") != "rm -rf ~/Library/Caches/x|echo fails && rm -rf ~/x" {
 		t.Errorf("ran %q", ran)

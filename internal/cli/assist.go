@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/lcajigasm/omega/internal/agentdisk"
 	"github.com/lcajigasm/omega/internal/assist"
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/ui"
@@ -285,15 +286,19 @@ func applyOne(w io.Writer, c *assist.Check, value string, yes bool) error {
 func diskLimitsCmd() *cobra.Command {
 	var asJSON bool
 	show := func(cmd *cobra.Command, _ []string) error {
+		ctx, stop := signalContext()
+		defer stop()
 		r := assistScan()
+		usage := agentdisk.Scan(ctx)
 		if asJSON {
 			return writeIndented(cmd.OutOrStdout(), struct {
-				Checks   []assist.Check `json:"checks"`
-				Size     int64          `json:"size"`
-				Freeable int64          `json:"freeable"`
-			}{r.Disk, r.DiskSize, r.Freeable})
+				Checks     []assist.Check   `json:"checks"`
+				Size       int64            `json:"size"`
+				Freeable   int64            `json:"freeable"`
+				AgentUsage agentdisk.Report `json:"agent_usage"`
+			}{r.Disk, r.DiskSize, r.Freeable, usage})
 		}
-		writeLimits(cmd.OutOrStdout(), r)
+		writeLimits(cmd.OutOrStdout(), r, usage)
 		return nil
 	}
 	c := &cobra.Command{
@@ -410,7 +415,7 @@ func diskLimitsCmd() *cobra.Command {
 	return c
 }
 
-func writeLimits(w io.Writer, r assist.Report) {
+func writeLimits(w io.Writer, r assist.Report, usage agentdisk.Report) {
 	rep := ui.NewReport(w)
 	rep.Title("omega disk limits", "")
 	rep.Blank()
@@ -447,6 +452,24 @@ func writeLimits(w io.Writer, r assist.Report) {
 		{Title: strings.ToUpper(i18n.T("limits.col_now"))}, {Title: strings.ToUpper(i18n.T("limits.col_rec")), Wrap: true}}, rows, marks)
 	rep.Blank()
 	rep.Line(rep.Muted(i18n.T("limits.summary", r.DiskText, r.FreeText)))
+	if len(usage.Agents) > 0 {
+		rep.Blank()
+		rep.Section(i18n.T("limits.agent_usage"), len(usage.Agents))
+		var rows [][]string
+		for _, a := range usage.Agents {
+			rows = append(rows, []string{a.Name, a.WorktreesText, a.TranscriptsText, a.BrowsersText, a.ModelsText, a.TotalText})
+		}
+		rep.Table([]ui.Column{
+			{Title: strings.ToUpper(i18n.T("limits.agent_col"))},
+			{Title: "WT", Right: true}, {Title: "TR", Right: true},
+			{Title: "BR", Right: true}, {Title: "MD", Right: true},
+			{Title: strings.ToUpper(i18n.T("disk.col_size")), Right: true},
+		}, rows, nil)
+		if usage.SharedBrowsers > 0 {
+			rep.Line(rep.Muted(i18n.T("limits.shared_browsers", usage.SharedBrowsersTxt)))
+		}
+		rep.Line(rep.Muted(i18n.T("limits.agent_total", usage.TotalText)))
+	}
 	rep.Blank()
 	rep.Hint(i18n.T("limits.hint"))
 }

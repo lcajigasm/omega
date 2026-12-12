@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: MIT
+# Template for https://github.com/microsoft/winget-pkgs — replace 0.0.0 and SHA256 on release.
+PackageIdentifier: lcajigasm.omega
+PackageVersion: 0.0.0
+PackageLocale: en-US
+Publisher: Luis Cajigas
+PublisherUrl: https://github.com/lcajigasm
+PublisherSupportUrl: https://github.com/lcajigasm/omega/issues
+PackageName: omega
+PackageUrl: https://github.com/lcajigasm/omega
+License: MIT
+LicenseUrl: https://github.com/lcajigasm/omega/blob/main/LICENSE
+ShortDescription: AI-driven maintenance for macOS, Linux and Windows
+Moniker: omega-maintain
+Tags:
+  - cli
+  - maintenance
+  - cleanup
+ReleaseNotesUrl: https://github.com/lcajigasm/omega/releases
+Installers:
+  - Architecture: x64
+    InstallerType: zip
+    NestedInstallerType: portable
+    NestedInstallerFiles:
+      - RelativeFilePath: omega.exe
+        PortableCommandAlias: omega
+    InstallerUrl: https://github.com/lcajigasm/omega/releases/download/v0.0.0/omega_0.0.0_windows_amd64.zip
+    InstallerSha256: REPLACE_ON_RELEASE
+  - Architecture: arm64
+    InstallerType: zip
+    NestedInstallerType: portable
+    NestedInstallerFiles:
+      - RelativeFilePath: omega.exe
+        PortableCommandAlias: omega
+    InstallerUrl: https://github.com/lcajigasm/omega/releases/download/v0.0.0/omega_0.0.0_windows_arm64.zip
+    InstallerSha256: REPLACE_ON_RELEASE
+ManifestType: singleton
+ManifestVersion: 1.6.0
