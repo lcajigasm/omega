@@ -500,7 +500,13 @@ jobs:
           export GH_TOKEN="$HOMEBREW_TAP_TOKEN"
           tap=lcajigasm/homebrew-tap
           since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          gh workflow run update.yml --repo "$tap" --ref main
+          # Bad/expired tokens must not fail the release: CLI/GUI archives and
+          # the formula on main are already published; the image job needs this
+          # step to succeed. verify-taps (below) or the tap schedule catches up.
+          if ! gh workflow run update.yml --repo "$tap" --ref main; then
+            echo "::warning::HOMEBREW_TAP_TOKEN could not start ${tap} update (check the secret). verify-taps waits for the schedule."
+            exit 0
+          fi
           run=""
           for _ in $(seq 30); do
             run="$(gh run list --repo "$tap" --workflow update.yml --event workflow_dispatch --limit 5 \
@@ -509,8 +515,8 @@ jobs:
             sleep 2
           done
           if [ -z "$run" ]; then
-            echo "::error::the update on ${tap} did not start"
-            exit 1
+            echo "::warning::the update on ${tap} did not start; verify-taps waits for the schedule."
+            exit 0
           fi
           echo "waiting for https://github.com/${tap}/actions/runs/${run}"
           # The tap updates other programs too: one of them failing turns
