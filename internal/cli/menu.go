@@ -51,6 +51,7 @@ var settingValues = []struct {
 	{"approval", []string{config.ApproveDangerous, config.ApproveAll, config.ApproveNever}},
 	{"effort", []string{"low", "medium", "high", "xhigh", "max"}},
 	{"model_catalog", []string{config.CatalogLive, config.CatalogOff}},
+	{"telemetry", []string{"off", "on"}},
 	{"provider", nil}, // filled with the providers
 	{"model", nil},
 	{"command_timeout", nil},

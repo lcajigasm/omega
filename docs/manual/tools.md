@@ -217,6 +217,7 @@ omega agents kill               # end everything closed sessions left behind
 omega agents kill 4242 5d1e     # one process, and what one session left
 omega agents end 7f3a           # end an open session and what it runs
 omega agents idle --after 3h    # end the Claude Code sessions waiting for 3 hours
+omega agents watch --every 5m   # report idle sessions and leftovers; it does not end them
 ```
 
 Most agents put a variable in the environment of every command they run.

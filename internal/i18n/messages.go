@@ -914,6 +914,20 @@ Exemplos:
 		"%s: Schritt %q wurde ausgelassen: omegas Sicherheitsrichtlinie führt seinen Befehl nie aus",
 		"%s: o passo %q fica de fora: a política de segurança do omega nunca executa o seu comando",
 	},
+	"custom.unsigned": {
+		"%s: step %s was left out: steps.key is set and this step has no signature",
+		"%s: el paso %s se deja fuera: steps.key está puesto y este paso no tiene firma",
+		"%s : l'étape %s a été laissée de côté : steps.key est défini et cette étape n'a pas de signature",
+		"%s: Schritt %s wurde ausgelassen: steps.key ist gesetzt und dieser Schritt hat keine Signatur",
+		"%s: o passo %s fica de fora: steps.key está definido e este passo não tem assinatura",
+	},
+	"custom.bad_sig": {
+		"%s: step %s was left out: its signature does not match steps.key",
+		"%s: el paso %s se deja fuera: su firma no coincide con steps.key",
+		"%s : l'étape %s a été laissée de côté : sa signature ne correspond pas à steps.key",
+		"%s: Schritt %s wurde ausgelassen: die Signatur passt nicht zu steps.key",
+		"%s: o passo %s fica de fora: a assinatura não coincide com steps.key",
+	},
 	"custom.bad_hook": {
 		"%s: hook %q was left out: use on_error, pre_<task> or post_<task> (tasks: full, quick, update, clean, analyze, health, magic, ultra, custom, …; see docs/examples/steps.d-hooks.example.toml)",
 		"%s: el hook %q se deja fuera: usa on_error, pre_<task> o post_<task> (tasks: full, quick, update, clean, …; ver docs/examples/steps.d-hooks.example.toml)",

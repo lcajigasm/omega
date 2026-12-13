@@ -602,7 +602,7 @@ func stepsCmd() *cobra.Command {
 	}
 	run.Flags().BoolVarP(&r.yes, "yes", "y", false, i18n.T("flag.steps_yes"))
 	run.Flags().BoolVarP(&r.dryRun, "dry-run", "n", false, i18n.T("flag.steps_dry"))
-	c.AddCommand(run, stepsShowCmd())
+	c.AddCommand(run, stepsShowCmd(), stepsVerifyCmd(), stepsSignCmd())
 	return c
 }
 

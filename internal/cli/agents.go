@@ -158,8 +158,73 @@ func agentsCmd() *cobra.Command {
 	idle.Flags().DurationVar(&after, "after", 2*time.Hour, i18n.T("flag.agents_after"))
 	idle.Flags().BoolVarP(&yes, "yes", "y", false, i18n.T("flag.tools_yes"))
 
-	c.AddCommand(listCmd, kill, end, idle)
+	var watchAfter, every time.Duration
+	watch := &cobra.Command{
+		Use:   "watch",
+		Short: i18n.T("cmd.agents_watch"),
+		Long:  i18n.T("cmd.agents_watch_long"),
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if watchAfter < aiagents.MinIdle {
+				return fmt.Errorf("%s", i18n.T("agents.min_idle", aiagents.MinIdle))
+			}
+			ctx, stop := signalContext()
+			defer stop()
+			for {
+				if err := agentsWatchOnce(cmd, watchAfter); err != nil {
+					return err
+				}
+				if every <= 0 {
+					return nil
+				}
+				timer := time.NewTimer(every)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					return nil
+				case <-timer.C:
+				}
+			}
+		},
+	}
+	watch.Flags().DurationVar(&watchAfter, "after", 2*time.Hour, i18n.T("flag.agents_after"))
+	watch.Flags().DurationVar(&every, "every", 0, i18n.T("flag.agents_every"))
+
+	c.AddCommand(listCmd, kill, end, idle, watch)
 	return c
+}
+
+// agentsWatchOnce prints idle sessions and leftovers. It does not end them.
+func agentsWatchOnce(cmd *cobra.Command, after time.Duration) error {
+	r, err := agentScan()
+	if err != nil {
+		return err
+	}
+	w := cmd.OutOrStdout()
+	n := 0
+	for _, s := range r.IdleSessions(after) {
+		fmt.Fprintln(w, i18n.T("agents.watch_idle", aiagents.NameOf(s.Agent), s.ID))
+		n++
+	}
+	for _, g := range r.Leftovers {
+		live := false
+		for _, p := range g.Procs {
+			if !p.Shared {
+				live = true
+				break
+			}
+		}
+		if !live {
+			continue
+		}
+		fmt.Fprintln(w, i18n.T("agents.watch_left", aiagents.NameOf(g.Agent), g.Session))
+		n++
+	}
+	if n == 0 {
+		fmt.Fprintln(w, i18n.T("agents.watch_clear"))
+	}
+	noteFeature("cli.agents_watch")
+	return nil
 }
 
 // procCount is "1 process" or "N processes", translated.

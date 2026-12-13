@@ -373,6 +373,7 @@
   "clf.label": "Tapez une commande et voyez ce qu'omega en ferait",
   "clf.try": "Ou essayez l'une de celles-ci",
   "clf.static": "Ces exemples ont été classés par le code même d'omega à la génération de la page. Tapez, et la page charge ce même classifieur pour répondre en direct.",
+  "clf.step": "Étape du catalogue",
   "clf.loading": "Chargement du classifieur…",
   "clf.live": "En direct : c'est le classifieur du binaire, compilé en WebAssembly et exécuté dans votre navigateur. Rien de ce que vous tapez n'est envoyé où que ce soit.",
   "clf.failed": "Le classifieur n'a pas pu être chargé. Les exemples ci-dessus montrent toujours ses réponses.",

@@ -373,6 +373,7 @@
   "clf.label": "Escreve um comando e vê o que o omega faria com ele",
   "clf.try": "Ou experimenta um destes",
   "clf.static": "Estes exemplos foram classificados pelo próprio código do omega quando a página foi gerada. Escreve, e a página carrega esse mesmo classificador para responder em direto.",
+  "clf.step": "Passo do catálogo",
   "clf.loading": "A carregar o classificador…",
   "clf.live": "Em direto: este é o classificador que vem no binário, compilado para WebAssembly e a correr no teu navegador. Nada do que escreves é enviado para lado nenhum.",
   "clf.failed": "Não foi possível carregar o classificador. Os exemplos acima continuam a mostrar as respostas dele.",

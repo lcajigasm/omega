@@ -45,6 +45,14 @@ works there and what does not.
   built-in apps or disable services, and never turns off Microsoft Defender,
   the firewall or UAC.
 
+**Signing.** Release builds of `omega.exe` and `omega-gui.exe` are
+Authenticode-signed when the repository secret `WINDOWS_CERT_PFX` holds a
+base64-encoded `.pfx` and `WINDOWS_CERT_PASSWORD` is its password
+(`osslsigncode`, RFC 3161 timestamp). Without those secrets the zip is
+unsigned. SmartScreen keeps its own reputation: a newly signed binary can
+still warn until enough people have run that exact signature. omega does not
+ship a certificate in the tree.
+
 The safety policy reads PowerShell too: read-only cmdlets (`Get-`, `Test-`,
 `Measure-`…) run straight away; a delete aimed at a whole drive, your profile
 or the Windows directories, a download piped into `iex`, `Format-Volume` and

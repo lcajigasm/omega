@@ -119,8 +119,10 @@ block them. `brew upgrade --cask omega-app` updates it.
 
 On Windows, take `omega-gui_<version>_windows_amd64.zip` (or `arm64`) from the
 [latest release](https://github.com/lcajigasm/omega/releases/latest), extract
-it and open `omega-gui.exe`. The build is not signed, so SmartScreen warns on
-the first run: choose **More info**, then **Run anyway**.
+it and open `omega-gui.exe`. When the release was signed, Windows may still
+show SmartScreen on the first runs of a new certificate: choose **More info**,
+then **Run anyway**. Reputation builds from those runs. A release published
+without `WINDOWS_CERT_PFX` is unsigned and SmartScreen warns the same way.
 
 On Linux, take `omega-gui_<version>_linux_amd64.tar.gz` (or `arm64`):
 

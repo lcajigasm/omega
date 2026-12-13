@@ -522,6 +522,11 @@ var cliMessages = map[string][]string{
 		"model_catalog doit être live ou off (reçu %q)", "model_catalog muss live oder off sein (erhalten %q)",
 		"model_catalog tem de ser live ou off (recebido %q)",
 	},
+	"config.bad_telemetry": {
+		"telemetry must be on or off (got %q)", "telemetry debe ser on u off (recibido %q)",
+		"telemetry doit être on ou off (reçu %q)", "telemetry muss on oder off sein (erhalten %q)",
+		"telemetry tem de ser on ou off (recebido %q)",
+	},
 	"auth.removed": {
 		"Removed the API key for %s.", "Clave de API de %s eliminada.",
 		"Clé API de %s supprimée.", "API-Key für %s entfernt.",

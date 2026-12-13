@@ -266,7 +266,7 @@
     "menuOpen": "Open menu", "menuClose": "Close menu",
     "lvl": {"read-only": "Read only", "normal": "Normal", "dangerous": "Dangerous", "always": "Always asks", "blocked": "Blocked"},
     "verdict": {"read-only": "Runs straight away: it only reads.", "normal": "Runs straight away: a routine update you can redo.", "dangerous": "Waits for your yes on a card.", "always": "Asks every time, even with --yes.", "blocked": "Never runs, not even with --yes."},
-    "clfLive": "Live: this is the classifier inside the binary, compiled to WebAssembly and running in your browser. Nothing you type is sent anywhere.", "clfLoading": "Loading the classifier…", "clfFailed": "The classifier could not be loaded. The examples above still show its answers.",
+    "clfLive": "Live: this is the classifier inside the binary, compiled to WebAssembly and running in your browser. Nothing you type is sent anywhere.", "clfLoading": "Loading the classifier…", "clfFailed": "The classifier could not be loaded. The examples above still show its answers.", "clfStep": "Catalogue step",
     "catCount": "%d of %d steps", "catNone": "No step matches.", "catMore": "Show the whole command",
     "cmdCount": "%d of %d commands", "cmdNone": "No command matches. Ask in words: omega -p \"…\"",
     "fig": "Fig."
@@ -562,6 +562,7 @@ sudo install -m 755 omega /usr/local/bin/omega</code>
           <output class="clf-out" id="clf-out" for="clf-in" data-risk="always">
             <span class="badge" data-risk="always">Always asks</span>
             <span class="clf-verdict">Asks every time, even with <code>--yes</code>.</span>
+            <span class="clf-step" id="clf-step" hidden></span>
           </output>
           <p class="clf-try">Or try one of these</p>
           <ul class="clf-examples">

@@ -1,0 +1,67 @@
+package telemetry
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func isolate(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+}
+
+func TestOffWritesNothing(t *testing.T) {
+	isolate(t)
+	if err := Record("", "crash", "dev"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Record(Off, "crash", "dev"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Record(On, "/Users/me/.ssh/id_ed25519", "dev"); err == nil {
+		t.Fatal("a path was accepted")
+	}
+	if err := Record(On, "prompt", "dev"); err == nil {
+		t.Fatal("an unknown name was accepted")
+	}
+	if _, err := os.Stat(Path()); !os.IsNotExist(err) {
+		t.Fatalf("file exists after rejected events: %v", err)
+	}
+}
+
+func TestOnStoresOnlyAllowlistedFields(t *testing.T) {
+	isolate(t)
+	if err := Record(On, "crash", "v9"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(string(data))), &raw); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"name": true, "os": true, "arch": true, "version": true, "time": true}
+	for k, v := range raw {
+		if !want[k] {
+			t.Errorf("unexpected field %s=%v", k, v)
+		}
+		delete(want, k)
+		s, _ := v.(string)
+		if strings.ContainsAny(s, "/\\") || strings.Contains(s, "~") {
+			t.Errorf("%s holds a path: %q", k, s)
+		}
+	}
+	for k := range want {
+		t.Errorf("missing %s", k)
+	}
+	if raw["name"] != "crash" || raw["version"] != "v9" {
+		t.Fatalf("event = %#v", raw)
+	}
+}
