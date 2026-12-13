@@ -2,10 +2,14 @@ package customsteps
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/lcajigasm/omega/internal/stepsign"
 )
 
 func TestCustomStepsDecode(t *testing.T) {
@@ -50,5 +54,34 @@ func TestRollbackSmoke(t *testing.T) {
 	}
 	if msg == "" {
 		t.Errorf("expected non-empty message from Rollback")
+	}
+}
+
+func TestStepsKeyRejectsAnUnsignedStep(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", root)
+	dir := filepath.Join(root, "omega", "steps.d")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := "[[steps]]\nid = \"echo-step\"\nname = \"Echo\"\ncategory = \"clean\"\ncommand = \"echo hi\"\nrisk = \"safe\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "echo.toml"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	key := []byte("test-key-not-a-secret")
+	if err := os.WriteFile(filepath.Join(root, "omega", "steps.key"), key, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, problems := Load(); len(problems) != 1 || !strings.Contains(problems[0], "echo-step") {
+		t.Fatalf("unsigned step: %#v", problems)
+	}
+	sig := stepsign.Sign(key, "echo-step", "echo hi")
+	signed := body + "signature = \"" + sig + "\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "echo.toml"), []byte(signed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded, problems := Load()
+	if len(problems) != 0 || len(loaded) != 1 || loaded[0].ID != "echo-step" {
+		t.Fatalf("signed step: loaded=%#v problems=%#v", loaded, problems)
 	}
 }

@@ -584,11 +584,22 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
   - **Hecho:** `make benchmark` / [`scripts/benchmark_dirty.sh`](scripts/benchmark_dirty.sh)
     + [`docs/manual/benchmark.md`](docs/manual/benchmark.md). Fallos recuperados =
     reserva (0 en el harness sintético).
-- [ ] **P2 — Onboarding de 60 segundos en GUI**
+- [x] **P2 — Onboarding de 60 segundos en GUI**
   - Provider → analyze → quick; sin jerga de steps.
-- [ ] **P2 — Telemetría opt-in anónima de crashes/features**
+  - **Hecho:** tarjeta «primer minuto» en Wails (`#home-tour`) y SwiftUI `HomeView`:
+    proveedor → mirar (`analyze`) → ordenar (`quick`). Se oculta al empezar o con «Ocultar».
+- [x] **P2 — Telemetría opt-in anónima de crashes/features**
   - Solo con consentimiento; nunca prompts ni paths.
-- [ ] **P2 — Firma Authenticode + notarización Win; SmartScreen history**
+  - **Hecho:** `telemetry` en config (`off` por defecto). `omega telemetry on`
+    escribe `telemetry.jsonl` local con nombre permitido, OS, arquitectura,
+    versión y hora. Un panic registra solo `crash`, sin el texto.
+- [x] **P2 — Firma Authenticode + notarización Win; SmartScreen history**
+  - **Hecho:** el workflow de release firma `omega.exe` y `omega-gui.exe`
+    con `osslsigncode` si existen `WINDOWS_CERT_PFX` y
+    `WINDOWS_CERT_PASSWORD`. Sin secreto el zip sigue sin firmar.
+    SmartScreen puede seguir avisando hasta que el binario firmado tenga
+    reputación; la firma no borra ese historial. Documentado en
+    `docs/manual/windows.md`.
 - [x] **P2 — AppImage / deb / rpm además del tarball**
   - **Hecho (plantillas):** [`packaging/linux/`](packaging/linux/) (control `.deb` + spec RPM).
     AppImage sin receta (deps WebKit por distro). El tarball de release sigue siendo el install soportado.
@@ -599,7 +610,10 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
   para Claude/Cursor/Codex
   - **Hecho:** [`docs/skills/omega-mcp-caches/SKILL.md`](docs/skills/omega-mcp-caches/SKILL.md)
     (+ enlace en [`docs/AGENTS.md`](docs/AGENTS.md)).
-- [ ] **P3 — Demo interactiva web (WASM) más allá del clasificador**
+- [x] **P3 — Demo interactiva web (WASM) más allá del clasificador**
+  - **Hecho:** `omegaMatchStep` en `classify.wasm` nombra el paso del
+    catálogo (`brew outdated` → `brew-outdated`) junto al riesgo. La página
+    lo muestra bajo el veredicto.
 - [x] **P3 — Traducir website y man a los 5 idiomas de la UI**
   - **Hecho:** el sitio (`site/i18n`, `make site`) ya está en en/es/fr/de/pt.
     El man sigue en inglés a propósito (`cmd.man_long`): una sola referencia.
@@ -619,26 +633,58 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
 
 ## 8. Ideas de producto net-new (P2–P3) para distanciarse
 
-- [ ] **P2 — “Rescue mode”**: tras un update roto, snapshot + bisect del
+- [x] **P2 — “Rescue mode”**: tras un update roto, snapshot + bisect del
   step culpable + rollback APFS/Btrfs/Restore Point automático opcional.
-- [ ] **P2 — Cost & carbon budget** por run (tokens + estimación energética
+  - **Hecho:** `omega rescue` lee la transcripción y nombra el primer
+    `run_step` con salida distinta de cero, y los que fallaron después.
+    No vuelve a ejecutar el update. `--snapshot` crea el punto (APFS,
+    Btrfs o Restore Point). Restaurar sigue siendo `omega rollback`:
+    rescue no restaura solo.
+- [x] **P2 — Cost & carbon budget** por run (tokens + estimación energética
   local models).
-- [ ] **P2 — Policies de organización** (`omega policy`): deny rules
+  - **Hecho:** `omega cost estimate --tokens N` y el informe de una run
+    local muestran vatios-hora. Es una estimación (0,3 Wh por 1000 tokens
+    de salida, 0,4 kg/kWh de red), no una medida del equipo.
+- [x] **P2 — Policies de organización** (`omega policy`): deny rules
   compartidas, allowlist de steps, firma de blueprints.
-- [ ] **P2 — Multi-machine**: export/bootstrap sync; “diff” entre dos
+  - **Hecho:** `~/.config/omega/policy.toml` con deny_substrings,
+    allow_steps y firma HMAC o ed25519 del blueprint. `omega policy
+    show|check`. Un comando denegado no llega al runner. La política no
+    permite lo que safety ya bloquea. La clave no se versiona.
+- [x] **P2 — Multi-machine**: export/bootstrap sync; “diff” entre dos
   blueprints.
-- [ ] **P2 — Watchdog de agentes zombie** en background (hoy `agents` es
+  - **Hecho:** `omega export diff A B` (y `--json`). Compara paquetes,
+    herramientas y ajustes (`skip_steps`, provider, idioma, aprobación).
+    Ignora hostname, fecha y versión. El cuerpo de `custom.toml` no se
+    copia: solo si está o no. `bootstrap` ya instalaba el otro lado.
+- [x] **P2 — Watchdog de agentes zombie** en background (hoy `agents` es
   on-demand).
-- [ ] **P2 — Explicabilidad**: cada tick del plan cita evidencia (comando
+  - **Hecho:** `omega agents watch` lista sesiones idle y restos.
+    `--every 5m` repite hasta que lo pares; sin `--every` mira una vez
+    para un programador. No termina procesos: eso sigue en `agents idle`.
+- [x] **P2 — Explicabilidad**: cada tick del plan cita evidencia (comando
   dry-run, tamaño, edad, ownership).
-- [ ] **P3 — Marketplace de steps comunitarios** firmados (TOML + tests).
-- [ ] **P3 — Modo “teaching”**: explica qué haría topgrade/Mole y por qué
+  - **Hecho:** cada mutación del plan lleva `evidence` (tamaño, edad,
+    ownership; omitempty). `omega plan show` lo imprime.
+- [x] **P3 — Marketplace de steps comunitarios** firmados (TOML + tests).
+  - **Hecho:** HMAC-SHA256 de `id` y `command` (`omega steps sign` /
+    `steps verify`). Si existe `~/.config/omega/steps.key`, un paso de
+    `steps.d` sin firma válida no se carga. Sin esa clave, los pasos
+    locales siguen igual. Omega no trae una clave.
+- [x] **P3 — Modo “teaching”**: explica qué haría topgrade/Mole y por qué
   omega elige otra acción.
+  - **Hecho:** `omega teaching` (y `teach`) imprime una tabla estática de
+    brew, apt, trash, clean y docker frente a topgrade y Mole. Un id
+    desconocido es un error. No hay red.
 - [x] **P3 — Integración Time Machine / restic / borg** status en health.
   - **Hecho:** Time Machine ya estaba en el step `health` de macOS; restic y borg
     reportan versión o «not installed» (sin abrir el repositorio) en macOS y Linux.
-- [ ] **P3 — Perfiles**: laptop batería vs desk desk; CI runner vs dev
+- [x] **P3 — Perfiles**: laptop batería vs desk desk; CI runner vs dev
   workstation.
+  - **Hecho:** `omega config set profile laptop|desk|ci|dev`. Laptop salta
+    docker-images-all, docker y simulators y baja el timeout de 45m a 15m.
+    CI salta trash y recycle-bin. Desk es el predeterminado. Dev no salta
+    brew. El resto de skip_steps se conserva.
 
 ---
 

@@ -19,6 +19,7 @@ import (
 	"github.com/lcajigasm/omega/internal/display"
 	"github.com/lcajigasm/omega/internal/hardware"
 	"github.com/lcajigasm/omega/internal/i18n"
+	"github.com/lcajigasm/omega/internal/llm"
 	"github.com/lcajigasm/omega/internal/runner"
 	"github.com/lcajigasm/omega/internal/safety"
 	"github.com/lcajigasm/omega/internal/secrets"
@@ -67,6 +68,38 @@ type DeterministicReport struct {
 	AppUpdates      []appupdate.Entry `json:"app_updates,omitempty"`
 	WarningCount    int               `json:"warning_count,omitempty"`
 	Summary         string            `json:"summary"`
+	// Energy fields are set only when the provider is local or a caller
+	// marks the token cost as known. They stay nil otherwise so existing
+	// JSON documents do not grow a new key. See agent.EstimateEnergy.
+	EnergyWhEstimate       *float64 `json:"energy_wh_estimate,omitempty"`
+	EnergyNote             string   `json:"energy_note,omitempty"`
+	GridKgPerKWhAssumption *float64 `json:"grid_kg_per_kwh_assumption,omitempty"`
+}
+
+// fillReportEnergy sets the energy fields when costKnown is set or cfg's
+// provider runs locally. A cloud run with an unknown price leaves them nil.
+func fillReportEnergy(rep *DeterministicReport, cfg *config.Config, outputTokens int64, costKnown bool) {
+	if rep == nil {
+		return
+	}
+	local := false
+	if cfg != nil {
+		if info, ok := llm.Lookup(cfg.Provider); ok {
+			local = info.Local
+		}
+	}
+	est, show := agent.EnergyFor(outputTokens, costKnown, local)
+	if !show {
+		rep.EnergyWhEstimate = nil
+		rep.EnergyNote = ""
+		rep.GridKgPerKWhAssumption = nil
+		return
+	}
+	wh := est.WattHours
+	g := agent.GridKgPerKWhAssumption
+	rep.EnergyWhEstimate = &wh
+	rep.EnergyNote = est.Note
+	rep.GridKgPerKWhAssumption = &g
 }
 
 // batteryInfo is a seam the tests replace.
@@ -210,6 +243,9 @@ func (d *detRun) run(ctx context.Context, task string) error {
 	defer func() {
 		d.report.TotalDuration = time.Since(start)
 		d.report.TotalDurationMS = d.report.TotalDuration.Milliseconds()
+		// A deterministic run has no token bill. A local provider still
+		// gets the labeled estimate (zero tokens until a cost is known).
+		fillReportEnergy(d.report, d.cfg, 0, false)
 	}()
 	if task != taskCustom {
 		// The routine opens with its own title.
@@ -366,6 +402,13 @@ func (d *detRun) record(s steps.Step, res runner.Result, dur time.Duration, outp
 // change runs a step that changes something, after the dry-run and the
 // confirmation rules.
 func (d *detRun) change(ctx context.Context, s steps.Step, timeout time.Duration) {
+	if d.cfg.CommandDenied(s.Command) {
+		d.failed++
+		d.record(s, runner.Result{ExitCode: 1}, 0, i18n.T("policy.blocked"))
+		r := d.rep()
+		fmt.Fprintln(d.out, "  "+r.Glyph(ui.MarkErr)+" "+r.Err(i18n.T("policy.blocked_step", s.ID)))
+		return
+	}
 	if d.f.dryRun {
 		// The command of some steps is a whole script: one line of it is
 		// enough to know what would run.
@@ -413,6 +456,10 @@ func (d *detRun) change(ctx context.Context, s steps.Step, timeout time.Duration
 // check runs a read-only step. Anything else is not a check, whatever its
 // category says: "docker-start" is listed with the checks and starts Docker.
 func (d *detRun) check(ctx context.Context, s steps.Step, timeout time.Duration) (runner.Result, bool) {
+	if d.cfg.CommandDenied(s.Command) {
+		d.report.WarningCount++
+		return runner.Result{ExitCode: 1, Output: i18n.T("policy.blocked")}, false
+	}
 	if s.Risk != safety.Safe || !s.Available() || d.cfg.Skipped(s.ID) {
 		return runner.Result{}, false
 	}
@@ -495,6 +542,9 @@ func (d *detRun) custom(ctx context.Context) error {
 		find: steps.Find, tty: d.tty, confirm: d.confirm, sudo: d.sudo, free: systemFree, history: loadCustomHistory(),
 		now: time.Now, scheduled: config.Scheduled(),
 		exec: func(ctx context.Context, command string, timeout time.Duration, onLine func(string)) runner.Result {
+			if d.cfg.CommandDenied(command) {
+				return runner.Result{ExitCode: 1, Output: i18n.T("policy.blocked")}
+			}
 			start := time.Now()
 			res := d.exec(ctx, command, timeout, onLine)
 			for _, id := range rt.Steps {

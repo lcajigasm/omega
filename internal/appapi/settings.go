@@ -93,6 +93,12 @@ func SetConfig(k, v string) error {
 			return fmt.Errorf("%s", i18n.T("config.bad_catalog", v))
 		}
 		cfg.Catalog = v
+	case "telemetry":
+		v = strings.ToLower(strings.TrimSpace(v))
+		if v != "on" && v != "off" {
+			return fmt.Errorf("%s", i18n.T("config.bad_telemetry", v))
+		}
+		cfg.Telemetry = v
 	case "skip_steps":
 		cfg.SkipSteps = nil
 		for _, s := range strings.Split(v, ",") {
@@ -100,6 +106,13 @@ func SetConfig(k, v string) error {
 				cfg.SkipSteps = append(cfg.SkipSteps, s)
 			}
 		}
+	case "profile":
+		v = strings.ToLower(strings.TrimSpace(v))
+		if v != "" && !config.ValidProfile(v) {
+			return fmt.Errorf("%s", i18n.T("config.bad_profile", v))
+		}
+		cfg.Profile = v
+		config.ApplyProfile(cfg)
 	default:
 		return fmt.Errorf("%s", i18n.T("config.unknown_key", k))
 	}

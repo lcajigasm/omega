@@ -18,6 +18,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/lcajigasm/omega/internal/i18n"
+	"github.com/lcajigasm/omega/internal/policy"
 	"github.com/lcajigasm/omega/internal/steps"
 )
 
@@ -52,14 +53,25 @@ type Config struct {
 	Language  string   `toml:"language"` // en, es, fr, de, pt or auto (system locale)
 	SkipSteps []string `toml:"skip_steps,omitempty"`
 	Timeout   string   `toml:"command_timeout"`
+	// Profile is a named preset: laptop, desk, ci or dev. Empty means unset.
+	// ApplyProfile adjusts SkipSteps (and, for laptop, a still-default
+	// command_timeout) so the preset is visible in the loaded configuration.
+	Profile string `toml:"profile,omitempty"`
 	// Catalog is "off" to stop omega from downloading the public model
 	// catalogue that automatic model selection uses; empty or "live" allows it.
-	Catalog   string                    `toml:"model_catalog,omitempty"`
+	Catalog string `toml:"model_catalog,omitempty"`
+	// Telemetry is "on" to append anonymous local events (a name, the OS,
+	// the architecture, the version and the time). Empty and "off" record
+	// nothing. Prompts and paths are never stored.
+	Telemetry string                    `toml:"telemetry,omitempty"`
 	Providers map[string]ProviderConfig `toml:"providers,omitempty"`
 	// DiskBudgets are the most a folder omega can only empty (Claude
 	// Desktop's VM, Xcode's DerivedData...) may hold before `omega disk
 	// limits enforce` empties it: check id -> size such as "8GB".
 	DiskBudgets map[string]string `toml:"disk_budgets,omitempty"`
+	// org is policy.toml, loaded beside config.toml. It is not saved back
+	// into config.toml. A nil org means no policy was loaded.
+	org *policy.Policy
 }
 
 // Default returns the configuration used when no file exists yet.
@@ -68,7 +80,7 @@ func Default() *Config {
 		Provider:  "anthropic",
 		Approval:  ApproveDangerous,
 		Language:  "auto",
-		Timeout:   "45m",
+		Timeout:   defaultTimeout,
 		Providers: map[string]ProviderConfig{},
 	}
 }
@@ -142,11 +154,18 @@ func Load() (*Config, error) {
 		cfg.Language = "auto"
 	}
 	if cfg.Timeout == "" {
-		cfg.Timeout = "45m"
+		cfg.Timeout = defaultTimeout
 	}
+	cfg.Profile = strings.ToLower(strings.TrimSpace(cfg.Profile))
+	ApplyProfile(cfg)
 	// The API takes the effort in lower case; "High" validated and then
 	// failed with a 400.
 	cfg.Effort = strings.ToLower(strings.TrimSpace(cfg.Effort))
+	org, perr := policy.Load(policy.Path(Dir()))
+	if perr != nil {
+		return nil, perr
+	}
+	cfg.org = org
 	return cfg, nil
 }
 
@@ -177,6 +196,15 @@ func (c *Config) Validate() error {
 	case "", CatalogLive, CatalogOff:
 	default:
 		return fmt.Errorf("%s", i18n.T("config.bad_catalog"))
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Telemetry)) {
+	case "", "off", "on":
+	default:
+		return fmt.Errorf("%s", i18n.T("config.bad_telemetry", c.Telemetry))
+	}
+	c.Profile = strings.ToLower(strings.TrimSpace(c.Profile))
+	if !ValidProfile(c.Profile) {
+		return fmt.Errorf("%s", i18n.T("config.bad_profile", c.Profile))
 	}
 	for _, id := range c.SkipSteps {
 		if !steps.Known(id) {
@@ -310,8 +338,30 @@ func Scheduled() bool {
 // Recycle Bin (Windows).
 var trashSteps = map[string]bool{"trash": true, "recycle-bin": true}
 
-// Skipped reports whether a step is disabled by the user.
+// AllowsStep reports whether organization policy permits id. An empty
+// allow list permits every step.
+func (c *Config) AllowsStep(id string) bool {
+	if c == nil || c.org == nil {
+		return true
+	}
+	return c.org.AllowsStep(id)
+}
+
+// CommandDenied reports whether organization policy forbids command because
+// it contains a deny_substrings entry. Safety's own blocks are unchanged.
+func (c *Config) CommandDenied(command string) bool {
+	if c == nil || c.org == nil {
+		return false
+	}
+	return c.org.DeniesCommand(command)
+}
+
+// Skipped reports whether a step is disabled by the user or left out of
+// the organization allow list.
 func (c *Config) Skipped(id string) bool {
+	if !c.AllowsStep(id) {
+		return true
+	}
 	// A scheduled run never empties the Trash or the Recycle Bin: what
 	// omega removes goes there so that it can be put back, and nobody is
 	// looking when it runs.

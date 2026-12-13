@@ -128,6 +128,21 @@ const cards = new Map(); // request id -> {finish, choices}
 
 const canStart = () => !live && (info.ready || info.demo);
 
+// tourVisible is the first-run path: provider, then a look, then a tidy.
+// It stays until the first session starts or the person dismisses it.
+function tourVisible() {
+  try {
+    if (localStorage.getItem("omega-tour-done") === "1") return false;
+  } catch (e) { /* private mode */ }
+  return !info?.lastRun;
+}
+
+function finishTour() {
+  try { localStorage.setItem("omega-tour-done", "1"); } catch (e) { /* ignore */ }
+  const tour = $("home-tour");
+  if (tour) tour.hidden = true;
+}
+
 function renderTasks() {
   const [lead, ...rest] = info.tasks;
   if (!lead) return;
@@ -159,6 +174,8 @@ function homeState() {
   else if (!info.ready && !info.demo) [text, action, target] = [t("gui.home.need_setup"), t("gui.setup_open"), "settings"];
   alert.hidden = !text;
   alert.classList.toggle("bad", !live && !!startError);
+  const tour = $("home-tour");
+  if (tour) tour.hidden = !tourVisible();
   $("home-alert-text").textContent = text;
   $("home-alert-go").textContent = action;
   $("home-alert-go").hidden = !action;
@@ -208,6 +225,7 @@ function showModel(s) {
 
 async function start(task, prompt) {
   if (!canStart()) return;
+  finishTour();
   openSession(task, prompt);
   go("session");
   try {
@@ -1638,6 +1656,10 @@ function wire() {
   for (const n of document.querySelectorAll("i[data-icon]")) n.replaceWith(icon(n.dataset.icon));
 
   document.addEventListener("click", (e) => {
+    if (e.target.closest?.("#home-tour-dismiss")) {
+      finishTour();
+      return;
+    }
     const nav = e.target.closest?.("[data-view], [data-go]");
     if (nav) return go(nav.dataset.view ?? nav.dataset.go);
     const task = e.target.closest?.("#home [data-task]");

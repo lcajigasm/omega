@@ -572,6 +572,13 @@ pastas de compilação esquecidas e ferramentas em falta. Pergunta com cartões 
 		"Time limit per command, such as 30m", "Tiempo límite por comando, por ejemplo 30m", "Durée limite par commande, par exemple 30m",
 		"Zeitlimit pro Befehl, zum Beispiel 30m", "Tempo limite por comando, por exemplo 30m",
 	},
+	"menu.set.profile": {
+		"Machine profile: laptop, desk, ci or dev",
+		"Perfil de la máquina: laptop, desk, ci o dev",
+		"Profil de la machine : laptop, desk, ci ou dev",
+		"Maschinenprofil: laptop, desk, ci oder dev",
+		"Perfil da máquina: laptop, desk, ci ou dev",
+	},
 	"menu.set.skip_steps": {
 		"Steps omega never runs, separated by commas", "Pasos que omega nunca ejecuta, separados por comas", "Étapes qu'omega n'exécute jamais, séparées par des virgules",
 		"Schritte, die omega nie ausführt, durch Kommas getrennt", "Passos que o omega nunca executa, separados por vírgulas",

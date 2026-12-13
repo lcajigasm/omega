@@ -107,6 +107,11 @@ i[data-icon] { display: contents; }
 .empty svg.icon { width: 36px; height: 36px; stroke-width: 1.4; }
 
 /* home */
+.tour { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--accent); border-radius: 12px; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.tour[hidden] { display: none; }
+.tour-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tour-steps { display: flex; flex-wrap: wrap; gap: 8px; }
+.tour-steps button { border: 1px solid var(--line, var(--rule, #ccc)); border-radius: 999px; padding: 6px 12px; background: transparent; cursor: pointer; }
 .alert { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--warn); border-radius: 10px; background: color-mix(in srgb, var(--warn) 9%, transparent); }
 .alert span { flex: 1; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
 .alert.bad { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, transparent); }

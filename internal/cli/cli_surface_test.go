@@ -19,7 +19,7 @@ import (
 // holds subcommands; on its own such a command shows its help.
 func TestGroupCommandsRejectUnknownWords(t *testing.T) {
 	isolate(t, nil)
-	for _, name := range []string{"net", "audit", "git", "disk", "schedule", "completion", "auth", "config"} {
+	for _, name := range []string{"net", "audit", "git", "disk", "schedule", "completion", "auth", "config", "policy"} {
 		// "zzz" is not the start of any subcommand: a unique start of one
 		// is accepted, as everywhere in omega.
 		if _, err := execRoot(t, name, "zzz"); err == nil || !strings.Contains(err.Error(), "unknown command") {

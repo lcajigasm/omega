@@ -374,9 +374,9 @@ func showSettings(c *config.Config) string {
 		return s
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "file: %s\nprovider: %s\nmodel: %s\neffort: %s\napproval: %s\nlanguage: %s\ncommand_timeout: %s\nskip_steps: %s\n",
+	fmt.Fprintf(&b, "file: %s\nprovider: %s\nmodel: %s\neffort: %s\napproval: %s\nlanguage: %s\ncommand_timeout: %s\nskip_steps: %s\nprofile: %s\n",
 		config.Path(), c.Provider, or(c.ModelFor(c.Provider), "auto"), or(c.Effort, "(default)"), c.Approval, c.Language, c.Timeout,
-		or(strings.Join(c.SkipSteps, ", "), "(none)"))
+		or(strings.Join(c.SkipSteps, ", "), "(none)"), or(c.Profile, "(unset)"))
 	return b.String()
 }
 

@@ -602,7 +602,7 @@ func stepsCmd() *cobra.Command {
 	}
 	run.Flags().BoolVarP(&r.yes, "yes", "y", false, i18n.T("flag.steps_yes"))
 	run.Flags().BoolVarP(&r.dryRun, "dry-run", "n", false, i18n.T("flag.steps_dry"))
-	c.AddCommand(run, stepsShowCmd())
+	c.AddCommand(run, stepsShowCmd(), stepsVerifyCmd(), stepsSignCmd())
 	return c
 }
 
@@ -705,6 +705,16 @@ func (r stepsRun) run(ids []string) error {
 		name := i18n.TOr("step."+s.ID, s.Name)
 		if !s.Available() {
 			fmt.Fprintln(r.out, rep.Glyph(ui.MarkOff)+" "+i18n.T("steps.not_installed", id))
+			continue
+		}
+		if !r.cfg.AllowsStep(s.ID) {
+			skipped++
+			fmt.Fprintln(r.out, rep.Glyph(ui.MarkSkip)+" "+i18n.T("policy.denied_step", id))
+			continue
+		}
+		if r.cfg.CommandDenied(s.Command) {
+			failed++
+			fmt.Fprintln(r.out, rep.Glyph(ui.MarkErr)+" "+rep.Err(i18n.T("policy.blocked_step", id)))
 			continue
 		}
 		brief := steps.Brief(s.Command)

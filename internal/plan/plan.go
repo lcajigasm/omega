@@ -38,6 +38,10 @@ type Mutation struct {
 	Size int64 `json:"size,omitempty"`
 	// Reason explains why this action was recommended.
 	Reason string `json:"reason,omitempty"`
+	// Evidence is what supported the recommendation: a dry-run command, or
+	// "size N, age, ownership" from the file's size and modification time.
+	// omitempty keeps plans written before this field readable.
+	Evidence string `json:"evidence,omitempty"`
 	// TTL is the time-to-live for quarantine entries.
 	TTL string `json:"ttl,omitempty"`
 }
@@ -256,9 +260,31 @@ func FromPaths(paths []string, category, reason string) (*Plan, error) {
 			Category: category,
 			Size:     size,
 			Reason:   reason,
+			Evidence: fileEvidence(fi, size),
 		})
 	}
 	return Generate(muts, DefaultApplyTTL)
+}
+
+// fileEvidence describes one path from the stat already in hand: size and
+// modification time, plus ownership. It does not walk the disk.
+func fileEvidence(fi os.FileInfo, size int64) string {
+	return fmt.Sprintf("size %d, age %s, ownership %s", size, ageOf(fi.ModTime()), ownership(fi))
+}
+
+func ageOf(mod time.Time) string {
+	d := time.Since(mod)
+	if d < 0 {
+		d = 0
+	}
+	switch {
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	default:
+		return fmt.Sprintf("%dd", int(d.Hours()/24))
+	}
 }
 
 func dirSize(path string) int64 {

@@ -139,7 +139,7 @@ OMEGA_LANG=fr omega analyze
 
 File: `~/.config/omega/config.toml` (`omega config path`). Honours
 `XDG_CONFIG_HOME`. `omega config check` reports an approval, language, effort,
-timeout or `skip_steps` value omega would misread. Saving writes a temporary
+timeout, `profile` or `skip_steps` value omega would misread. Saving writes a temporary
 file and replaces the config only after it is valid, so a bad edit does not
 wipe the previous one.
 
@@ -156,7 +156,9 @@ effort = "medium"               # Claude models only: low|medium|high|xhigh|max
 approval = "dangerous"          # dangerous | all | never
 language = "auto"               # en | es | fr | de | pt | auto (system locale)
 command_timeout = "45m"         # time limit per command
+# profile = "laptop"            # laptop | desk | ci | dev; empty means unset
 # model_catalog = "off"         # do not download the public model catalogue (automatic mode then uses built-in names)
+# telemetry = "off"             # "on" appends anonymous local events (name, OS, arch, version, time). Never prompts or paths.
 skip_steps = ["macos"]
 
 [disk_budgets]                    # omega disk limits set <check> <size>
@@ -188,6 +190,50 @@ model = "my-model"
 | Secret Service, attributes `service=omega-cli account=<provider>` | API keys on Linux with a keyring |
 | `~/.config/omega/keys` (mode `0600`) | API keys on Linux without a keyring |
 | Windows Credential Manager, generic credential `omega-cli:<provider>` | API keys on Windows |
+
+## Profiles
+
+`profile` in `config.toml` is `laptop`, `desk`, `ci` or `dev`. Empty means unset.
+`omega config set profile laptop` (and the same for `desk`, `ci` and `dev`)
+rejects any other name. Loading the file applies the preset, and
+`omega config show` prints the result.
+
+| Profile | Preset |
+|---|---|
+| `laptop` | Skips the heavy steps `docker-images-all`, `docker` and `simulators`. If `command_timeout` is still the default `45m`, it becomes `15m`. A timeout you already chose is left as it is. |
+| `desk` | The current default. Clears those profile-owned skips and does not change `command_timeout`. Other `skip_steps` stay. |
+| `ci` | Skips `trash` and `recycle-bin` by writing them into `skip_steps`, the same bins a scheduled run already skips on its own. If this process is already a scheduled run, they are not written again. |
+| `dev` | Keeps update steps and does not skip `brew` (`brew` is removed from `skip_steps` if it was there). |
+| unset | Does not add or clear skips. |
+
+`macos` and any other skip you set yourself are kept. The profile owns only
+`docker-images-all`, `docker`, `simulators`, `trash` and `recycle-bin`.
+
+## Teaching a step
+
+`omega teaching brew` (alias `omega teach`) prints what topgrade would do,
+what Mole would do, and why omega's catalogue step differs. The notes are
+static for `brew`, `apt`, `trash`, `clean` and `docker`. An unknown id is an
+error. Nothing is downloaded. `--json` prints the same four texts as JSON.
+
+```bash
+omega teaching brew
+omega teach docker
+omega cost estimate --tokens 1000
+```
+
+## Energy estimate
+
+A local model run can be given a planning figure for output tokens:
+0.3 watt-hours per 1,000 output tokens. That is an estimate, not a
+measurement. Kilograms use `grid_kg_per_kwh_assumption` = 0.4 kg/kWh after
+converting watt-hours to kilowatt-hours. It is not a reading of the grid.
+
+`omega cost estimate --tokens N` prints `energy_wh_estimate`, `energy_note`,
+`grid_kg_per_kwh_assumption` and `energy_kg_estimate`. The same
+`energy_wh_estimate` and `energy_note` fields are added to a deterministic
+JSON report, and to the session stats sent to the app, only when the token
+cost is known or the provider is local (`ollama`, `lmstudio`, `custom`).
 
 ## Command reference
 
@@ -282,6 +328,7 @@ The run without AI speaks your language, its summary included. The JSON report k
 | `omega agents kill [pid\|session-id]...` | end what closed sessions left: everything, one process or one session's worth (`--yes`); shared daemons only by PID |
 | `omega agents end <pid\|session-id>` | end an open agent session and what it runs (`--yes`) |
 | `omega agents idle [--after 2h]` | end the Claude Code sessions idle for longer than `--after`, 30 minutes at least (`--yes`) |
+| `omega agents watch [--after 2h] [--every 0]` | report idle sessions and leftovers without ending them; `--every 5m` keeps looking until you stop it |
 | `omega assist [tool]` | configuration assistants for Claude Code, Claude Desktop, ChatGPT/Codex, Grok, Docker, Cursor, VS Code, Gemini CLI, Homebrew, Xcode and Ollama; `--yes` applies every recommendation, `--json` |
 | `omega assist apply <check> [value]` | apply one check with its recommended value or yours (`--yes`) |
 | `omega disk limits [--json]` | what each tool takes on disk and how it is limited |
@@ -297,6 +344,11 @@ The run without AI speaks your language, its summary included. The JSON report k
 | `omega restore [path]` | list or restore items omega moved to the Trash (`--all`, `--id`, `--expired`, `--json`) |
 | `omega plan [path…]` | write a content-addressed cleanup plan (SHA-256); `omega plan show`; `omega plan apply [--yes] [file]` moves paths to Trash if the digest and sizes still match |
 | `omega export [file]` | write the machine's blueprint to omega-blueprint.json (mode `0600`): Homebrew formulae and casks, global npm packages, pipx packages, the developer tools found (for reference), omega's settings and your routines (`custom.toml`). What could not be listed is named |
+| `omega export diff <a.json> <b.json>` | packages and settings in one blueprint and not the other (hostname, date and version ignored); `--json` |
+| `omega rescue [--log file] [--snapshot]` | name the first failed catalogue step in a run transcript. `--snapshot` creates a restore point; restoring stays `omega rollback` |
+| `omega telemetry [status\|on\|off\|path]` | anonymous local events, off until `on`. A line is a name, the OS, the architecture, the version and the time |
+| `omega steps verify <file>` | check the HMAC-SHA256 of a community step (`--key` or `~/.config/omega/steps.key`) |
+| `omega steps sign --id ID --command CMD` | print that HMAC. omega does not ship a key |
 | `omega bootstrap <file> [-n] [-y] [-f]` | show what a blueprint would install and restore, then do it after a yes at the terminal (or with `-y`); `-n` shows the plan only. Routines that differ from this machine's `custom.toml` replace it only after a yes at the terminal or with `--force` (the old file stays as `custom.toml.bak`) |
 | `omega shell` | interactive maintenance REPL console |
 | `omega man [--output dir]` | the man page (in English in every language): shown with `man` at a terminal, printed as troff anywhere else (`omega man > omega.1`); `--output` writes `dir/omega.1` |

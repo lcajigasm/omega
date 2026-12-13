@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -38,6 +39,43 @@ func exportCmd() *cobra.Command {
 		},
 	}
 	c.Flags().BoolVarP(&force, "force", "f", false, i18n.T("flag.export_force"))
+	c.AddCommand(exportDiffCmd())
+	return c
+}
+
+func exportDiffCmd() *cobra.Command {
+	var asJSON bool
+	c := &cobra.Command{
+		Use:   "diff <a.json> <b.json>",
+		Short: i18n.T("cmd.export_diff"),
+		Long:  i18n.T("cmd.export_diff_long"),
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			a, err := blueprint.Load(args[0])
+			if err != nil {
+				return err
+			}
+			b, err := blueprint.Load(args[1])
+			if err != nil {
+				return err
+			}
+			changes := blueprint.Diff(a, b)
+			noteFeature("cli.export_diff")
+			if asJSON {
+				return writeJSON(cmd.OutOrStdout(), changes)
+			}
+			w := cmd.OutOrStdout()
+			if len(changes) == 0 {
+				fmt.Fprintln(w, i18n.T("export.diff_same"))
+				return nil
+			}
+			for _, ch := range changes {
+				fmt.Fprintln(w, i18n.T("export.diff_row", ch.Field, strings.Join(ch.OnlyA, ", "), strings.Join(ch.OnlyB, ", ")))
+			}
+			return nil
+		},
+	}
+	c.Flags().BoolVar(&asJSON, "json", false, i18n.T("flag.tools_json"))
 	return c
 }
 

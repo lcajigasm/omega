@@ -20,6 +20,7 @@ import (
 	"github.com/lcajigasm/omega/internal/runner"
 	"github.com/lcajigasm/omega/internal/safety"
 	"github.com/lcajigasm/omega/internal/steps"
+	"github.com/lcajigasm/omega/internal/stepsign"
 )
 
 var goos = runtime.GOOS
@@ -51,9 +52,12 @@ type CustomStepDef struct {
 	Category    string `toml:"category"` // "update", "clean", "check", "backend"
 	Description string `toml:"description"`
 	Command     string `toml:"command"`
-	Risk        string `toml:"risk"` // "read-only", "normal", "dangerous"
-	Requires    string `toml:"requires"`
-	OS          string `toml:"os"` // "darwin", "linux", "windows", or empty
+	// Signature is the hex HMAC-SHA256 of the id and the command. It is
+	// required only when ~/.config/omega/steps.key exists.
+	Signature string `toml:"signature,omitempty"`
+	Risk      string `toml:"risk"` // "read-only", "normal", "dangerous"
+	Requires  string `toml:"requires"`
+	OS        string `toml:"os"` // "darwin", "linux", "windows", or empty
 }
 
 // CustomStepsFile represents a .toml file in steps.d.
@@ -100,6 +104,10 @@ func Load() (loaded []steps.Step, problems []string) {
 		for _, def := range csf.Steps {
 			if def.ID == "" || def.Command == "" {
 				problems = append(problems, i18n.T("custom.incomplete", file))
+				continue
+			}
+			if why := signatureProblem(file, def); why != "" {
+				problems = append(problems, why)
 				continue
 			}
 			if def.OS != "" && def.OS != goos {
@@ -155,6 +163,31 @@ func Load() (loaded []steps.Step, problems []string) {
 		}
 	}
 	return loaded, problems
+}
+
+// signatureProblem rejects a step when steps.key is present and the
+// signature is missing or wrong. With no key file, local steps stay
+// unsigned: the key is how a community step earns trust.
+func signatureProblem(file string, def CustomStepDef) string {
+	key, err := os.ReadFile(filepath.Join(config.Dir(), "steps.key"))
+	if err != nil {
+		return ""
+	}
+	key = bytesTrim(key)
+	if len(key) == 0 {
+		return ""
+	}
+	if strings.TrimSpace(def.Signature) == "" {
+		return i18n.T("custom.unsigned", file, def.ID)
+	}
+	if !stepsign.Verify(key, def.ID, def.Command, def.Signature) {
+		return i18n.T("custom.bad_sig", file, def.ID)
+	}
+	return ""
+}
+
+func bytesTrim(b []byte) []byte {
+	return []byte(strings.TrimSpace(string(b)))
 }
 
 // untrusted says why a steps.d file is not read: the file or its folder can
