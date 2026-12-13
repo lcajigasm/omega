@@ -1,9 +1,10 @@
-//go:build !unix
+//go:build !unix && !windows
 
 package cleaner
 
 import "io/fs"
 
-func fileIDFromInfo(info fs.FileInfo) (fileID, bool) {
+func fileIDFrom(path string, info fs.FileInfo) (fileID, bool) {
+	_, _ = path, info
 	return fileID{}, false
 }

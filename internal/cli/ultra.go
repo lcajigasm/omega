@@ -33,9 +33,27 @@ import (
 // steps. Then the person reviews the plan once, ticks what they want, and
 // omega carries out exactly that.
 
-// ultraTurns is how many turns an ultra stage may take: it measures,
-// inspects and checks again far more than an ordinary one.
-const ultraTurns = 200
+// ultraTurns is the default turn budget for an ultra stage. Deep clean can
+// still go this high; ordinary stages get ultraTurnsLite once a machine
+// snapshot is available (see stageUltraTurns).
+const ultraTurns = 120
+
+// ultraTurnsLite is enough for stages that mostly confirm the snapshot and
+// plan a few actions (update/clean/fix/tune/history).
+const ultraTurnsLite = 40
+
+// ultraTurnsDeep is the budget for deep/care, where evidence gathering is harder.
+const ultraTurnsDeep = 120
+
+// stageUltraTurns picks a turn budget for one ultra audit stage.
+func stageUltraTurns(task string) int {
+	switch task {
+	case agent.TaskUltraDeep, agent.TaskUltraCare:
+		return ultraTurnsDeep
+	default:
+		return ultraTurnsLite
+	}
+}
 
 func init() { agent.OmegaRun = runOmega }
 
@@ -201,7 +219,7 @@ func ultraCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return runSuite(cmd.OutOrStdout(), here, chosen, f, ultraSuiteConfig())
+			return runSuite(cmd.OutOrStdout(), here, chosen, f, ultraSuiteConfig(), only)
 		},
 	}
 	bindSuiteFlags(c, &f, &skip, &only, &review)
@@ -217,7 +235,7 @@ var (
 
 // runUltra keeps the test entry point calling runSuite with ultra branding.
 func runUltra(w io.Writer, here []fullStage, chosen map[string]bool, f runFlags) error {
-	return runSuite(w, here, chosen, f, ultraSuiteConfig())
+	return runSuite(w, here, chosen, f, ultraSuiteConfig(), nil)
 }
 
 // ultraReview keeps the test entry point calling reviewSuite with ultra branding.
@@ -228,7 +246,22 @@ func ultraReview(w io.Writer, f runFlags) error {
 // runSuite is the shared two-stage engine for omega ultra and omega magic:
 // Stage 1 runs every stage read-only on the strongest models and gathers
 // planned actions; Stage 2 reviews the plan and executes only what was ticked.
-func runSuite(w io.Writer, here []fullStage, chosen map[string]bool, f runFlags, sc suiteConfig) error {
+func runSuite(w io.Writer, here []fullStage, chosen map[string]bool, f runFlags, sc suiteConfig, only []string) error {
+	// Precompute once for the whole audit: skip the redundant fix stage when
+	// topgrade and Mole already dry-run clean (biggest token sink in feedback).
+	// Honour an explicit --only fix.
+	onlyFix := false
+	for _, id := range only {
+		if id == "fix" {
+			onlyFix = true
+			break
+		}
+	}
+	snap := agent.BuildSnapshot(context.Background())
+	if snap.TopgradeOK && snap.MoleOK && chosen["fix"] && !onlyFix {
+		chosen["fix"] = false
+		fmt.Fprintln(w, "omega: skipping fix stage — machine snapshot says topgrade and Mole dry-runs are OK")
+	}
 	byID := map[string]fullStage{}
 	var stages []ui.GuideStage
 	for _, s := range here {

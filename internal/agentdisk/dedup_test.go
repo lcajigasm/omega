@@ -26,6 +26,7 @@ func TestScanDedupFindsIdenticalBlobs(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", root)
+	t.Setenv("USERPROFILE", root) // os.UserHomeDir on Windows
 	t.Setenv("OLLAMA_MODELS", filepath.Join(root, ".ollama", "models"))
 
 	rep, err := ScanDedup(context.Background(), 1<<20)

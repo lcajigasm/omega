@@ -137,8 +137,11 @@ var windowsTaskPrompts = map[string]string{
 		"that would make updates more reliable, keep caches from growing, or speed things up. Check the current official docs " +
 		"with fetch_url or web_search before recommending anything. Then offer the improvements with propose_actions " +
 		"(multiple: true), each with what changes, why and the source. Apply only what the user selects.",
-	TaskFix: "I run topgrade by hand and it fails often. Run its dry run, diagnose the errors, review its configuration " +
-		"and propose or apply the changes needed for it to run cleanly.",
+	TaskFix: "I run topgrade by hand and it fails often. Run its dry run (prefer run_step topgrade-preview), diagnose the errors, " +
+		"review its configuration (~/.config/topgrade.toml) and propose or apply the changes needed for it to run cleanly. " +
+		"If the dry run fails with unexpected argument '--no-retry' or '--skip-notify', that is an omega catalog bug " +
+		"(topgrade 18 wants --no-ask-retry --notify-end never): state it once, do not web_search or fetch changelogs, and " +
+		"continue with winget/Scoop/Chocolatey/native steps.",
 	TaskDev: "Review my development setup on this Windows machine. Start with dev_inventory. Then, in this order: " +
 		"(1) problems: several version managers for one language, commands shadowed on PATH, PATH entries that are duplicated or gone; " +
 		"explain each one in a sentence and offer the fix. " +
@@ -170,8 +173,10 @@ var linuxTaskPrompts = map[string]string{
 		"and system-logs steps (and firmware-check when fwupd is installed): a pending restart, memory and swap, inodes, the firewall, " +
 		"automatic security updates, how SSH accepts logins, disk encryption, failed units and errors in the journal." +
 		" Explain in plain words what is fine and what deserves attention, without alarming about what is normal. Finish with a short verdict and offer the fixes, most important first, with propose_actions; for what only I can change myself, say exactly where.",
-	TaskFix: "I run topgrade by hand and it fails often. Run its dry run, diagnose the errors, review its configuration " +
-		"(~/.config/topgrade.toml) and propose or apply the changes needed for it to run cleanly.",
+	TaskFix: "I run topgrade by hand and it fails often. Run its dry run (prefer run_step topgrade-preview), diagnose the errors, " +
+		"review its configuration (~/.config/topgrade.toml) and propose or apply the changes needed for it to run cleanly. " +
+		"If the dry run fails with unexpected argument '--no-retry' or '--skip-notify', that is an omega catalog bug " +
+		"(topgrade 18 wants --no-ask-retry --notify-end never): state it once and do not web_search.",
 	TaskDev: "Review my development setup on this machine. Start with dev_inventory. Then, in this order: " +
 		"(1) problems: several version managers for one language, commands shadowed on PATH, PATH entries that are duplicated or gone, " +
 		"tools installed but not activated in the shell, a slow shell startup; explain each one in a sentence and offer the fix. " +
@@ -235,17 +240,21 @@ var macTaskPrompts = map[string]string{
 		"propose_actions (multiple: false, the recommended owner first, each option saying what the others would move to), then move the others " +
 		"to a free alternative. For privacy permissions, offer to remove the entries left behind by binaries whose path is gone (bundled node " +
 		"copies pile up there with every update) and by apps that are no longer installed; if the inventory says the user TCC is sealed " +
-		"(macOS 27+), offer perm-reset-all for App Management to clear duplicate node rows — FDA cannot list that pane; if it only lacks " +
-		"Full Disk Access, tell me how to grant it. For apps, show what I have not opened in months, what still runs under Rosetta and the leftovers of " +
+		"(macOS 27+), that is MANUAL-ONLY: do not plan perm-reset-all (it often fails with no privacy entries) — put one pending item " +
+		"pointing at System Settings App Management and move on; if it only lacks Full Disk Access, tell me how to grant it. For apps, " +
+		"show what I have not opened in months, what still runs under Rosetta and the leftovers of " +
 		"removed apps, and let me choose: never preselect removing an app. " +
 		"Offer the rest grouped by section with propose_actions (multiple: true), each option with what changes and why. " +
 		"Anything the inventory marks MANUAL ONLY is a switch macOS gives to the user alone: do not offer those as options you will apply and do not " +
 		"call mac_change for each one; collect them, open the pane once at the end and list them as what is left for me to do by hand. " +
 		"Apply only what I pick with mac_change, save my decisions with mac_policy so you suggest the same next time, and finish with a short " +
 		"summary that mentions anything I must finish by hand and that `omega mac undo` reverts the changes.",
-	TaskFix: "I run topgrade and Mole by hand and they fail often. Run their dry runs, " +
-		"diagnose the errors, review their configuration (~/.config/topgrade.toml, ~/.config/mole) " +
-		"and propose or apply the changes needed for them to run cleanly.",
+	TaskFix: "I run topgrade and Mole by hand and they fail often. Run their dry runs (prefer run_step topgrade-preview / " +
+		"mole-*-preview), diagnose the errors, review their configuration (~/.config/topgrade.toml, ~/.config/mole) " +
+		"and propose or apply the changes needed for them to run cleanly. If a dry run fails with unexpected argument " +
+		"'--no-retry' or '--skip-notify', that is an omega catalog bug (topgrade 18 wants --no-ask-retry --notify-end never): " +
+		"state it once, do not web_search or fetch changelogs, and continue with brew/mole/native steps. Never install a " +
+		"Homebrew formula marked deprecated.",
 }
 
 // promptIntro says what omega is on each operating system.
@@ -275,9 +284,10 @@ How to work:
 1. Start with system_info and list_steps to learn what this machine has.
 2. Prefer run_step for catalogue actions; use run_command only when no suitable step exists
    or to diagnose a failure.
-3. When a step fails, read the output, find the cause (read_file on configs, diagnostic commands),
-   apply the smallest possible fix and retry ONCE. If it still fails, move on to the other steps
-   and mention it in the summary.
+3. When a step fails, read the output. If followUpHint / NOTE says KNOWN CATALOG BUG, stop investigating
+   that failure (no web_search, no fetch_url, no --help loops) and continue with other steps.
+   Otherwise find the cause (read_file on configs, diagnostic commands), apply the smallest possible fix
+   and retry ONCE. If it still fails, move on and mention it in the summary.
 4. When you learn something useful and lasting about this machine (a step that always fails and why,
    a special path, a user preference), save it with remember for the next run.
 5. Finish with a short summary: what was updated, how much space was freed, what failed and what you recommend.
@@ -293,6 +303,7 @@ func promptRules(goos string) string {
   or TUIs (mo without a subcommand, mo analyze, mo status, top, vim, less). Use non-interactive flags.
 - Never delete personal data (Documents, Desktop, Downloads, Photos, iCloud, SSH keys, keychains).
   Caches, logs and regenerable build artefacts may be cleaned.
+- Never install a Homebrew formula marked deprecated; prefer the documented replacement (e.g. antigravity-cli instead of gemini-cli).
 - If a step is "not installed" but would help with what the user asked (e.g. mas, cargo-update, topgrade, Mole,
   Docker Desktop), offer to install it with propose_actions using the install command from list_steps.
 - When recommending OrbStack to replace Docker Desktop on macOS, never leave it as a text-only suggestion or only

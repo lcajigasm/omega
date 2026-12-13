@@ -291,6 +291,10 @@ var benignFailures = []string{
 	"no repositories found", "No global packages", "Nothing to upgrade", "No space left on device",
 	"a password is required", "Failed to elevate", "admin access not granted", "Please note that these warnings",
 	"Your system is ready to brew", "only free", "free space first",
+	// Catalog bug / known external CLI mismatch: a stronger model cannot
+	// patch omega's step definitions mid-run; investigating burns tokens.
+	"unexpected argument '--no-retry'", "unexpected argument '--skip-notify'",
+	"unexpected argument '--no-ask-retry'",
 }
 
 func benignFailure(output string) bool {
@@ -306,16 +310,31 @@ func benignFailure(output string) bool {
 // failures, so it suggests a fix instead of just reporting them.
 func followUpHint(output string) string {
 	switch {
+	case strings.Contains(output, "unexpected argument '--no-retry'") || strings.Contains(output, "unexpected argument '--skip-notify'") ||
+		(strings.Contains(output, "unexpected argument") && strings.Contains(output, "topgrade")):
+		return "\n\nKNOWN CATALOG BUG: omega's topgrade step passed CLI flags this topgrade rejects. " +
+			"Do NOT investigate further: no web_search, no fetch_url, no topgrade --help loops, no remember blaming the user's config. " +
+			"State once that this is an omega catalog bug (topgrade 18 wants --no-ask-retry and --notify-end never). " +
+			"Continue with brew / mole / native update steps instead of topgrade for this run, or plan omega-self-upgrade."
 	case strings.Contains(output, "Cannot connect to the Docker daemon") || strings.Contains(output, "Is the docker daemon running"):
 		return "\n\nNOTE: Docker Desktop is not running. Offer to start it (step docker-start) with propose_actions, " +
-			"then measure with docker-df before offering any Docker cleanup."
+			"then measure with docker-df before offering any Docker cleanup. " +
+			"Do not plan docker.disk / assist apply docker.disk while the daemon is down or while Docker Desktop is open " +
+			"(that check refuses to write settings-store.json when the app is running)."
+	case strings.Contains(output, "Docker Desktop is open: quit it first"):
+		return "\n\nNOTE: Docker Desktop is open and would overwrite settings-store.json. " +
+			"Quit Docker Desktop first (or plan a quit step), then apply docker.disk. Do not retry while it is open."
 	case strings.Contains(output, "command not found") || strings.Contains(output, "No such file or directory: "):
 		return "\n\nNOTE: a tool is missing. If it is needed for what the user asked, offer to install it " +
-			"(usually brew install <formula>, see list_steps) with propose_actions. Never install without a selection."
+			"(usually brew install <formula>, see list_steps) with propose_actions. Never install without a selection. " +
+			"Never install a Homebrew formula marked deprecated; prefer the documented replacement (e.g. antigravity-cli instead of gemini-cli)."
 	case strings.Contains(output, "a password is required") || strings.Contains(output, "admin access not granted") ||
 		strings.Contains(output, "requires sudo"):
 		return "\n\nNOTE: this needed administrator access that was not granted. Do not retry it in this run; " +
 			"mention in the summary that it can be done with omega --sudo."
+	case strings.Contains(output, "no privacy entries for") || strings.Contains(output, "per-user privacy database is sealed"):
+		return "\n\nNOTE: this privacy surface is sealed or empty on this macOS. Do not plan perm-reset-all or row-by-row TCC edits. " +
+			"Record one pending item that points the user to System Settings, and move on."
 	}
 	return ""
 }

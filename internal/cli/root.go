@@ -646,6 +646,16 @@ func prepareRun(task string, f runFlags) (*run, error) {
 	}
 	if f.audit != nil {
 		prompt += agent.AuditSuffix + f.audit.PromptSummary()
+		// Deterministic facts before the model: stops re-diagnosing catalog
+		// bugs and empty Docker/Mole loops that burned tokens on macOS.
+		snap := agent.BuildSnapshot(context.Background())
+		prompt += agent.SnapshotSuffix(snap)
+		if snap.TopgradeOK && snap.MoleOK && task == agent.TaskFix {
+			// Fix stage with healthy backends: keep the model short.
+			if f.maxTurns == 0 || f.maxTurns > 12 {
+				f.maxTurns = 12
+			}
+		}
 	}
 	if f.stage && f.prompt == "" {
 		prompt += f.share.prompt()
@@ -727,7 +737,11 @@ func (r *run) agent(interactive, demoInteractive bool, sudoPassword string) *age
 		// says and whatever was given on the command line.
 		opts.Approval, opts.AutoYes = config.ApproveAll, false
 		if opts.MaxTurns == 0 {
-			opts.MaxTurns = ultraTurns
+			if opts.Audit != nil {
+				opts.MaxTurns = stageUltraTurns(r.task)
+			} else {
+				opts.MaxTurns = ultraTurns
+			}
 		}
 	}
 	if r.f.demo {

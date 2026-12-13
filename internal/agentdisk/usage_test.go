@@ -11,6 +11,7 @@ import (
 func TestScanTranscriptsAndWorktrees(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // os.UserHomeDir on Windows
 	claude := filepath.Join(home, ".claude")
 	projects := filepath.Join(claude, "projects")
 	if err := os.MkdirAll(projects, 0o755); err != nil {

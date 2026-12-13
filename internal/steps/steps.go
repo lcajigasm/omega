@@ -556,14 +556,16 @@ var catalog = []Step{
 		Description: "Removes privacy entries left behind by removed binary versions (such as updated Homebrew/nvm/Claude node copies) and flags SIP-protected ones for `omega mac permissions`"},
 
 	// Backends: the original tools, when installed.
-	{ID: "topgrade-preview", Name: "topgrade (dry run)", Category: Backend, Command: "topgrade --dry-run --no-retry --skip-notify", Risk: safety.Safe, Requires: "topgrade", Install: "brew install topgrade",
-		unix:        func(goos string) string { return topgradeCommand(goos, true) },
-		Description: "Leaves out the containers step while Docker is not running, and warns when the configuration needs sudo this run lacks"},
-	{ID: "topgrade", Name: "topgrade", Category: Backend, Command: "topgrade --yes --no-retry --skip-notify", Risk: safety.Dangerous, Requires: "topgrade", Install: "brew install topgrade",
+	{ID: "topgrade-preview", Name: "topgrade (dry run)", Category: Backend, Command: "topgrade --dry-run " + topgradeFlagsModern, Risk: safety.Safe, Requires: "topgrade", Install: "brew install topgrade",
+		unix: func(goos string) string { return topgradeCommand(goos, true) },
+		Description: "Leaves out the containers step while Docker is not running, and warns when the configuration needs sudo this run lacks. " +
+			"Uses topgrade 18 flags (--no-ask-retry --notify-end never); on older topgrade the POSIX step probes --help and falls back"},
+	{ID: "topgrade", Name: "topgrade", Category: Backend, Command: "topgrade --yes " + topgradeFlagsModern, Risk: safety.Dangerous, Requires: "topgrade", Install: "brew install topgrade",
 		unix: func(goos string) string { return topgradeCommand(goos, false) },
 		Description: "Runs every topgrade step as configured in ~/.config/topgrade.toml, when there are at least 10 GB free. " +
 			"On a Mac its system step (softwareupdate, which may restart the Mac) is left out: macos-check covers it. " +
-			"Without sudo it skips topgrade's sudo check and the steps that need it"},
+			"Without sudo it skips topgrade's sudo check and the steps that need it. " +
+			"Uses topgrade 18 flags; on older topgrade the POSIX step probes --help and falls back"},
 	// Mole runs with nothing to read on stdin: it then takes its
 	// non-interactive path, skips what needs sudo it does not have, and never
 	// waits for a key (see moleQuiet).

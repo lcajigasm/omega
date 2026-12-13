@@ -359,7 +359,7 @@ func RCFile() string {
 	case "fish":
 		return "~/.config/fish/config.fish"
 	case "powershell":
-		if runtime.GOOS == "windows" {
+		if Current().OS == "windows" {
 			return "~/Documents/PowerShell/Microsoft.PowerShell_profile.ps1"
 		}
 		return "~/.config/powershell/Microsoft.PowerShell_profile.ps1"

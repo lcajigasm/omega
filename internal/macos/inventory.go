@@ -467,9 +467,10 @@ func (inv *Inventory) reportPermissions(b *strings.Builder) {
 		if inv.UserTCCKind == UserTCCSealed {
 			fmt.Fprintf(b, "NOTE: the per-user privacy database is sealed on this macOS (moved under ProtectedSystem). "+
 				"Even with Full Disk Access, omega cannot list App Management, Files & Folders, Automation, Camera or Microphone. "+
-				"Path-keyed clutter such as dozens of identical \"node\" rows under App Management can only be cleared with "+
-				"`tccutil reset SystemPolicyAppBundles` (change: perm-reset-all:SystemPolicyAppBundles) or by hand in System Settings "+
-				"(%s). Active apps will ask again once. System-wide permissions below (Full Disk Access, Accessibility, "+
+				"This is MANUAL-ONLY: do not plan perm-reset-all or row-by-row TCC edits (they often fail with "+
+				"\"no privacy entries\"). Path-keyed clutter such as dozens of identical \"node\" rows under App Management "+
+				"can only be cleared by hand in System Settings (%s) or, if the user insists, `tccutil reset SystemPolicyAppBundles` "+
+				"themselves. Active apps will ask again once. System-wide permissions below (Full Disk Access, Accessibility, "+
 				"Screen Recording, Input Monitoring) still come from the readable system database.\n",
 				PrivacyPane("SystemPolicyAppBundles"))
 		} else {

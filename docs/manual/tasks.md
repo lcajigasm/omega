@@ -19,6 +19,10 @@
 | `fix` | runs the topgrade and Mole dry runs, diagnoses and fixes their config | yes (with approval) | fast → smart on failure |
 | `ultra` | audits every stage of `omega full`, a deep clean and every review, then shows one plan ([more](#everything-deeper-omega-ultra)) | only what you tick in the plan | smart → most capable on failure |
 
+Routine maintenance (`update`, `clean`, and the same stages under `omega full --no-ai` or the scheduler) is **deterministic**: the catalogue steps run without a model. Prefer that path when you only want updates and cleanup. `ultra` is the expensive opt-in deep audit; it now injects a machine snapshot (topgrade/Mole/brew/docker) before each stage and short-circuits known catalogue mismatches (e.g. topgrade 18 flags) instead of burning tokens rediscovering them.
+
+The topgrade catalogue steps use topgrade **18** flags (`--no-ask-retry`, `--notify-end never`). On older topgrade the POSIX step probes `--help` and falls back to `--no-retry` / `--skip-notify`.
+
 `omega mac` and `omega dev` are guided tasks of the same kind, for what runs on
 your Mac and for your development setup. `omega menu` lists everything on one
 screen and starts what you choose.

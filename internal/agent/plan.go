@@ -46,6 +46,13 @@ const (
 	ActionFailed  = "failed"
 )
 
+// How a planned action can be carried out on this OS / machine.
+const (
+	ApplyAuto       = "auto"        // omega can apply it without the user leaving the TUI
+	ApplyAssisted   = "assisted"    // omega starts it but may need a password or a quit of an app
+	ApplyManualOnly = "manual-only" // macOS sealed surface / System Settings only; belongs in pending, not as a fake apply
+)
+
 // PlannedAction is one change the audit recommends.
 type PlannedAction struct {
 	ID string `json:"id"`
@@ -56,14 +63,17 @@ type PlannedAction struct {
 	// Why is what the audit found, in plain words with its figures.
 	Why string `json:"why"`
 	// What is what happens if it is ticked, and whether it can be undone.
-	What        string     `json:"what"`
-	Impact      string     `json:"impact,omitempty"`
-	Bytes       int64      `json:"bytes,omitempty"`
-	Risk        string     `json:"risk"`
-	Evidence    string     `json:"evidence"`
-	Recommended bool       `json:"recommended,omitempty"`
-	Reversible  bool       `json:"reversible,omitempty"`
-	Steps       []PlanStep `json:"steps"`
+	What        string `json:"what"`
+	Impact      string `json:"impact,omitempty"`
+	Bytes       int64  `json:"bytes,omitempty"`
+	Risk        string `json:"risk"`
+	Evidence    string `json:"evidence"`
+	Recommended bool   `json:"recommended,omitempty"`
+	Reversible  bool   `json:"reversible,omitempty"`
+	// Apply is auto | assisted | manual-only. Manual-only actions are refused
+	// by plan_actions and must go to pending instead.
+	Apply string     `json:"apply,omitempty"`
+	Steps []PlanStep `json:"steps"`
 	// Findings are the deep_scan findings its deep_clean steps remove, as
 	// the scan saw them: they are checked again just before.
 	Findings []deepclean.Finding `json:"findings,omitempty"`
@@ -220,8 +230,11 @@ const AuditSuffix = "\n\nULTRA AUDIT (omega ultra, stage 1 of 2). Nothing change
 	"changes, and give each deep_scan finding the user may want to keep its own action.\n" +
 	"- bytes: the space it frees, measured, when it frees space.\n" +
 	"Mark recommended only what you verified and would do on this machine. Things only the user can do by hand (a setting behind a " +
-	"password, a purchase) are not actions: put them in the summary and in pending. End the stage with a short summary of what you " +
-	"found and how many actions you planned."
+	"password, a purchase, sealed TCC on macOS 27+, login background toggles, hotkeys omega cannot write) are not actions: put them " +
+	"in the summary and in pending once (apply=manual-only is refused). Prefer apply=auto when omega can finish alone; assisted when " +
+	"Docker must be quit or sudo is needed. Never install a Homebrew formula marked deprecated. Never plan docker.disk while Docker " +
+	"Desktop is open. Do not re-plan an id the user rejected earlier in this run (or a snoozed pending of the same family). End the " +
+	"stage with a short summary of what you found and how many actions you planned."
 
 // auditModePrompt is the run mode of an audit stage.
 const auditModePrompt = " ULTRA AUDIT: read-only and unattended; every change goes into the plan with plan_actions, which the user reviews at the end."
@@ -268,6 +281,9 @@ func planActionsSpec() llm.ToolSpec {
 						"recommended": map[string]any{"type": "boolean", "description": "you verified it and would do it on this machine; " +
 							"it starts ticked in the review"},
 						"reversible": map[string]any{"type": "boolean", "description": "it can be undone (the Trash, a backup, omega mac undo)"},
+						"apply": map[string]any{"type": "string", "enum": []string{"auto", "assisted", "manual-only"},
+							"description": "auto: omega finishes alone; assisted: needs sudo or quitting an app; " +
+								"manual-only: System Settings / sealed TCC — use pending instead (refused here)"},
 						"steps": map[string]any{
 							"type": "array",
 							"items": map[string]any{
@@ -366,7 +382,7 @@ func (a *Agent) planAction(m map[string]any) (PlannedAction, error) {
 	act := PlannedAction{
 		ID: cleanActionID(getString(m, "id")), Stage: a.opts.Task, Category: getString(m, "category"),
 		Title: getString(m, "title"), Why: getString(m, "why"), What: getString(m, "what"), Impact: getString(m, "impact"),
-		Risk: getString(m, "risk"), Evidence: getString(m, "evidence"),
+		Risk: getString(m, "risk"), Evidence: getString(m, "evidence"), Apply: strings.ToLower(strings.TrimSpace(getString(m, "apply"))),
 	}
 	act.Recommended, _ = m["recommended"].(bool)
 	act.Reversible, _ = m["reversible"].(bool)
@@ -384,6 +400,20 @@ func (a *Agent) planAction(m map[string]any) (PlannedAction, error) {
 		return act, fmt.Errorf("what must say what happens if the user ticks it and whether it can be undone")
 	case len(act.Evidence) < 12:
 		return act, fmt.Errorf("evidence must say what verified it (the output that shows it is safe)")
+	}
+	if act.Apply == "" {
+		act.Apply = ApplyAuto
+	}
+	switch act.Apply {
+	case ApplyAuto, ApplyAssisted:
+		// ok
+	case ApplyManualOnly:
+		return act, fmt.Errorf("apply=manual-only is not a plan action: record it with pending add and mention it in the summary")
+	default:
+		return act, fmt.Errorf("apply must be auto, assisted or manual-only")
+	}
+	if reason := rejectedFamilyBlock(act.ID); reason != "" {
+		return act, fmt.Errorf("%s", reason)
 	}
 	if act.Risk != "dangerous" {
 		act.Risk = "normal"
@@ -539,6 +569,9 @@ func (a *Agent) checkStep(tool string, in map[string]any) (string, safety.Risk, 
 		if getString(in, "reason") == "" {
 			in["reason"] = "omega ultra plan"
 		}
+		if strings.HasPrefix(id, "perm-reset-all:") || strings.HasPrefix(id, "hotkey-manual:") {
+			return "", 0, nil, fmt.Errorf("%s is manual-only on this macOS (sealed TCC or app-owned shortcut): use pending, not plan_actions", id)
+		}
 		risk := safety.Normal
 		for _, p := range []string{"app-remove:", "perm-reset-all:", "disable:"} {
 			if strings.HasPrefix(id, p) {
@@ -667,6 +700,9 @@ func (a *Agent) RunPlanned(ctx context.Context, acts []PlannedAction, done func(
 		}
 		if status == ActionFailed {
 			failed++
+			if isUserRejection(result) {
+				snoozeRejectedAction(act)
+			}
 		}
 		a.writeLog(Event{Kind: EvAssistant, Text: fmt.Sprintf("[plan action %s: %s · %s]", act.ID, status, result)})
 		if done != nil {

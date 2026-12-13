@@ -62,6 +62,7 @@ func TestNotUpkeep(t *testing.T) {
 		"npm update -g",
 		"pipx upgrade-all",
 		"mo clean",
+		"topgrade --dry-run --no-ask-retry --notify-end never",
 		"topgrade --dry-run --no-retry",
 		"rm -rf ~/Library/Caches/ms-playwright/*",
 		"rm -rf ~/Library/Developer/Xcode/DerivedData/*",
