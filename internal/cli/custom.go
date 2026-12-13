@@ -602,6 +602,20 @@ func (c customRun) run(ctx context.Context, ids []string) error {
 			results = append(results, customResult{id, ui.MarkOff, i18n.T("custom.not_installed"), 0})
 			continue
 		}
+		if !c.cfg.AllowsStep(s.ID) {
+			notRun++
+			text := i18n.T("policy.denied_step", s.ID)
+			fmt.Fprintln(c.out, "  "+r.Glyph(ui.MarkSkip)+" "+text)
+			results = append(results, customResult{id, ui.MarkSkip, text, 0})
+			continue
+		}
+		if c.cfg.CommandDenied(s.Command) {
+			failed++
+			text := i18n.T("policy.blocked")
+			fmt.Fprintln(c.out, "  "+r.Glyph(ui.MarkErr)+" "+r.Err(text))
+			results = append(results, customResult{id, ui.MarkErr, text, 0})
+			continue
+		}
 		brief := steps.Brief(s.Command)
 		fmt.Fprintln(c.out)
 		fmt.Fprintln(c.out, r.Accent("▸ "+i18n.T("custom.step_head", n+1, len(ids)))+"  "+r.Bold(s.ID)+"  "+r.Muted(i18n.TOr("step."+s.ID, s.Name)))

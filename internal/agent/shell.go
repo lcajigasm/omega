@@ -22,7 +22,12 @@ import (
 // about the next step.
 
 func (a *Agent) runShell(ctx context.Context, tool, command, reason string, risk safety.Risk, always bool) (string, error) {
-	if out, ok := a.cached(tool, command, risk); ok {
+	// Organization deny is the same as a safety block: the command is not run.
+	// It never lowers a risk safety already assigned.
+	if a.opts.Config.CommandDenied(command) && risk < safety.Blocked {
+		risk = safety.Blocked
+	}
+	if out, ok := a.cached(tool, command, risk); ok && risk != safety.Blocked {
 		return out, nil
 	}
 	if ok, why := a.authorize(ctx, tool, command, reason, risk, always); !ok {

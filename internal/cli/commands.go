@@ -707,6 +707,16 @@ func (r stepsRun) run(ids []string) error {
 			fmt.Fprintln(r.out, rep.Glyph(ui.MarkOff)+" "+i18n.T("steps.not_installed", id))
 			continue
 		}
+		if !r.cfg.AllowsStep(s.ID) {
+			skipped++
+			fmt.Fprintln(r.out, rep.Glyph(ui.MarkSkip)+" "+i18n.T("policy.denied_step", id))
+			continue
+		}
+		if r.cfg.CommandDenied(s.Command) {
+			failed++
+			fmt.Fprintln(r.out, rep.Glyph(ui.MarkErr)+" "+rep.Err(i18n.T("policy.blocked_step", id)))
+			continue
+		}
 		brief := steps.Brief(s.Command)
 		if r.dryRun {
 			fmt.Fprintln(r.out, rep.Glyph(ui.MarkInfo)+" "+i18n.T("steps.would_run", id, brief))

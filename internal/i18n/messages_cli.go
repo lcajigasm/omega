@@ -823,6 +823,51 @@ var cliMessages = map[string][]string{
 	"plan.confirm":       {"Apply this plan (move listed paths to the Trash)?", "¿Aplicar este plan (mover las rutas a la Papelera)?", "Appliquer ce plan (déplacer les chemins vers la corbeille) ?", "Diesen Plan anwenden (Pfade in den Papierkorb)?", "Aplicar este plano (mover caminhos para a Lixeira)?"},
 	"plan.applied":       {"applied %d mutations", "aplicadas %d mutaciones", "%d mutations appliquées", "%d Mutationen angewendet", "aplicadas %d mutações"},
 	"plan.restore_hint":  {"Undo with omega restore. Purge expired with omega restore --expired.", "Deshaz con omega restore. Purga caducados con omega restore --expired.", "Annulez avec omega restore. Purgez les expirés avec omega restore --expired.", "Rückgängig mit omega restore. Abgelaufene mit omega restore --expired löschen.", "Desfaz com omega restore. Purga expirados com omega restore --expired."},
+
+	"cmd.policy":       {"Show or check the organization policy", "Ver o comprobar la política de la organización", "Afficher ou vérifier la politique de l'organisation", "Organisationsrichtlinie anzeigen oder prüfen", "Ver ou verificar a política da organização"},
+	"cmd.policy_show":  {"Show the organization policy", "Mostrar la política de la organización", "Afficher la politique de l'organisation", "Organisationsrichtlinie anzeigen", "Mostrar a política da organização"},
+	"cmd.policy_check": {"Check a command, a step, or a blueprint signature", "Comprobar orden, paso o firma de un blueprint", "Vérifier commande, étape ou signature", "Befehl, Schritt oder Signatur prüfen", "Verificar comando, passo ou assinatura"},
+	"flag.policy_command": {
+		"sample command; non-zero when policy or safety denies it",
+		"orden de ejemplo; distinto de cero si la política o la seguridad la niega",
+		"commande d'exemple ; non nul si la politique ou la sécurité la refuse",
+		"Beispielbefehl; ungleich null, wenn Richtlinie oder Sicherheit ihn verbietet",
+		"comando de exemplo; diferente de zero se a política ou a segurança o negar",
+	},
+	"flag.policy_step": {
+		"sample step id; non-zero when the allow list leaves it out",
+		"id de paso de ejemplo; distinto de cero si la lista permitida lo deja fuera",
+		"id d'étape d'exemple ; non nul si la liste autorisée l'exclut",
+		"Beispiel-Schritt-ID; ungleich null, wenn die Erlaubnisliste ihn auslässt",
+		"id de passo de exemplo; diferente de zero se a lista permitida o deixar de fora",
+	},
+	"policy.none":       {"No organization policy yet (%s).", "Aún no hay política de organización (%s).", "Pas encore de politique d'organisation (%s).", "Noch keine Organisationsrichtlinie (%s).", "Ainda não há política da organização (%s)."},
+	"policy.allow_any":  {"any step", "cualquier paso", "n'importe quelle étape", "jeder Schritt", "qualquer passo"},
+	"policy.hmac_set":   {"set", "definida", "définie", "gesetzt", "definida"},
+	"policy.hmac_unset": {"not set", "no definida", "non définie", "nicht gesetzt", "não definida"},
+	"policy.ok":         {"policy check passed", "comprobación de política correcta", "vérification de la politique réussie", "Richtlinienprüfung bestanden", "verificação da política passou"},
+	"policy.blocked":    {"blocked by organization policy", "bloqueado por la política de la organización", "bloqué par la politique de l'organisation", "von der Organisationsrichtlinie blockiert", "bloqueado pela política da organização"},
+	"policy.blocked_step": {
+		"%s blocked by organization policy",
+		"%s bloqueado por la política de la organización",
+		"%s bloqué par la politique de l'organisation",
+		"%s von der Organisationsrichtlinie blockiert",
+		"%s bloqueado pela política da organização",
+	},
+	"policy.denied_command": {
+		"command denied by policy: %s",
+		"orden denegada por la política: %s",
+		"commande refusée par la politique : %s",
+		"Befehl von der Richtlinie verweigert: %s",
+		"comando negado pela política: %s",
+	},
+	"policy.denied_step": {
+		"step %s is not allowed by policy",
+		"el paso %s no está permitido por la política",
+		"l'étape %s n'est pas autorisée par la politique",
+		"Schritt %s ist von der Richtlinie nicht erlaubt",
+		"o passo %s não é permitido pela política",
+	},
 }
 
 func init() {

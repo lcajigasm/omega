@@ -18,6 +18,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/lcajigasm/omega/internal/i18n"
+	"github.com/lcajigasm/omega/internal/policy"
 	"github.com/lcajigasm/omega/internal/steps"
 )
 
@@ -68,6 +69,9 @@ type Config struct {
 	// Desktop's VM, Xcode's DerivedData...) may hold before `omega disk
 	// limits enforce` empties it: check id -> size such as "8GB".
 	DiskBudgets map[string]string `toml:"disk_budgets,omitempty"`
+	// org is policy.toml, loaded beside config.toml. It is not saved back
+	// into config.toml. A nil org means no policy was loaded.
+	org *policy.Policy
 }
 
 // Default returns the configuration used when no file exists yet.
@@ -157,6 +161,11 @@ func Load() (*Config, error) {
 	// The API takes the effort in lower case; "High" validated and then
 	// failed with a 400.
 	cfg.Effort = strings.ToLower(strings.TrimSpace(cfg.Effort))
+	org, perr := policy.Load(policy.Path(Dir()))
+	if perr != nil {
+		return nil, perr
+	}
+	cfg.org = org
 	return cfg, nil
 }
 
@@ -329,8 +338,30 @@ func Scheduled() bool {
 // Recycle Bin (Windows).
 var trashSteps = map[string]bool{"trash": true, "recycle-bin": true}
 
-// Skipped reports whether a step is disabled by the user.
+// AllowsStep reports whether organization policy permits id. An empty
+// allow list permits every step.
+func (c *Config) AllowsStep(id string) bool {
+	if c == nil || c.org == nil {
+		return true
+	}
+	return c.org.AllowsStep(id)
+}
+
+// CommandDenied reports whether organization policy forbids command because
+// it contains a deny_substrings entry. Safety's own blocks are unchanged.
+func (c *Config) CommandDenied(command string) bool {
+	if c == nil || c.org == nil {
+		return false
+	}
+	return c.org.DeniesCommand(command)
+}
+
+// Skipped reports whether a step is disabled by the user or left out of
+// the organization allow list.
 func (c *Config) Skipped(id string) bool {
+	if !c.AllowsStep(id) {
+		return true
+	}
 	// A scheduled run never empties the Trash or the Recycle Bin: what
 	// omega removes goes there so that it can be put back, and nobody is
 	// looking when it runs.

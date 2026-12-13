@@ -645,8 +645,12 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
   - **Hecho:** `omega cost estimate --tokens N` y el informe de una run
     local muestran vatios-hora. Es una estimación (0,3 Wh por 1000 tokens
     de salida, 0,4 kg/kWh de red), no una medida del equipo.
-- [ ] **P2 — Policies de organización** (`omega policy`): deny rules
+- [x] **P2 — Policies de organización** (`omega policy`): deny rules
   compartidas, allowlist de steps, firma de blueprints.
+  - **Hecho:** `~/.config/omega/policy.toml` con deny_substrings,
+    allow_steps y firma HMAC o ed25519 del blueprint. `omega policy
+    show|check`. Un comando denegado no llega al runner. La política no
+    permite lo que safety ya bloquea. La clave no se versiona.
 - [x] **P2 — Multi-machine**: export/bootstrap sync; “diff” entre dos
   blueprints.
   - **Hecho:** `omega export diff A B` (y `--json`). Compara paquetes,
@@ -658,8 +662,10 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
   - **Hecho:** `omega agents watch` lista sesiones idle y restos.
     `--every 5m` repite hasta que lo pares; sin `--every` mira una vez
     para un programador. No termina procesos: eso sigue en `agents idle`.
-- [ ] **P2 — Explicabilidad**: cada tick del plan cita evidencia (comando
+- [x] **P2 — Explicabilidad**: cada tick del plan cita evidencia (comando
   dry-run, tamaño, edad, ownership).
+  - **Hecho:** cada mutación del plan lleva `evidence` (tamaño, edad,
+    ownership; omitempty). `omega plan show` lo imprime.
 - [x] **P3 — Marketplace de steps comunitarios** firmados (TOML + tests).
   - **Hecho:** HMAC-SHA256 de `id` y `command` (`omega steps sign` /
     `steps verify`). Si existe `~/.config/omega/steps.key`, un paso de
