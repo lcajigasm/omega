@@ -139,7 +139,7 @@ OMEGA_LANG=fr omega analyze
 
 File: `~/.config/omega/config.toml` (`omega config path`). Honours
 `XDG_CONFIG_HOME`. `omega config check` reports an approval, language, effort,
-timeout or `skip_steps` value omega would misread. Saving writes a temporary
+timeout, `profile` or `skip_steps` value omega would misread. Saving writes a temporary
 file and replaces the config only after it is valid, so a bad edit does not
 wipe the previous one.
 
@@ -156,6 +156,7 @@ effort = "medium"               # Claude models only: low|medium|high|xhigh|max
 approval = "dangerous"          # dangerous | all | never
 language = "auto"               # en | es | fr | de | pt | auto (system locale)
 command_timeout = "45m"         # time limit per command
+# profile = "laptop"            # laptop | desk | ci | dev; empty means unset
 # model_catalog = "off"         # do not download the public model catalogue (automatic mode then uses built-in names)
 # telemetry = "off"             # "on" appends anonymous local events (name, OS, arch, version, time). Never prompts or paths.
 skip_steps = ["macos"]
@@ -189,6 +190,50 @@ model = "my-model"
 | Secret Service, attributes `service=omega-cli account=<provider>` | API keys on Linux with a keyring |
 | `~/.config/omega/keys` (mode `0600`) | API keys on Linux without a keyring |
 | Windows Credential Manager, generic credential `omega-cli:<provider>` | API keys on Windows |
+
+## Profiles
+
+`profile` in `config.toml` is `laptop`, `desk`, `ci` or `dev`. Empty means unset.
+`omega config set profile laptop` (and the same for `desk`, `ci` and `dev`)
+rejects any other name. Loading the file applies the preset, and
+`omega config show` prints the result.
+
+| Profile | Preset |
+|---|---|
+| `laptop` | Skips the heavy steps `docker-images-all`, `docker` and `simulators`. If `command_timeout` is still the default `45m`, it becomes `15m`. A timeout you already chose is left as it is. |
+| `desk` | The current default. Clears those profile-owned skips and does not change `command_timeout`. Other `skip_steps` stay. |
+| `ci` | Skips `trash` and `recycle-bin` by writing them into `skip_steps`, the same bins a scheduled run already skips on its own. If this process is already a scheduled run, they are not written again. |
+| `dev` | Keeps update steps and does not skip `brew` (`brew` is removed from `skip_steps` if it was there). |
+| unset | Does not add or clear skips. |
+
+`macos` and any other skip you set yourself are kept. The profile owns only
+`docker-images-all`, `docker`, `simulators`, `trash` and `recycle-bin`.
+
+## Teaching a step
+
+`omega teaching brew` (alias `omega teach`) prints what topgrade would do,
+what Mole would do, and why omega's catalogue step differs. The notes are
+static for `brew`, `apt`, `trash`, `clean` and `docker`. An unknown id is an
+error. Nothing is downloaded. `--json` prints the same four texts as JSON.
+
+```bash
+omega teaching brew
+omega teach docker
+omega cost estimate --tokens 1000
+```
+
+## Energy estimate
+
+A local model run can be given a planning figure for output tokens:
+0.3 watt-hours per 1,000 output tokens. That is an estimate, not a
+measurement. Kilograms use `grid_kg_per_kwh_assumption` = 0.4 kg/kWh after
+converting watt-hours to kilowatt-hours. It is not a reading of the grid.
+
+`omega cost estimate --tokens N` prints `energy_wh_estimate`, `energy_note`,
+`grid_kg_per_kwh_assumption` and `energy_kg_estimate`. The same
+`energy_wh_estimate` and `energy_note` fields are added to a deterministic
+JSON report, and to the session stats sent to the app, only when the token
+cost is known or the provider is local (`ollama`, `lmstudio`, `custom`).
 
 ## Command reference
 

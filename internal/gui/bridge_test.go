@@ -2,6 +2,7 @@ package gui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -262,5 +263,31 @@ func TestAnswersAreMessages(t *testing.T) {
 	}
 	if a := next(); a.Kind != "answered" || a.ID != m.ID || strings.Contains(a.Text, "hunter2") {
 		t.Errorf("password: %+v", a)
+	}
+}
+
+func TestUsageJSONOmitsEnergyUnlessNoted(t *testing.T) {
+	f, _, next := start(t)
+	f.events <- agent.Event{Kind: agent.EvUsage, Stats: agent.Stats{Model: "claude", Cost: 0.01, CostKnown: true}}
+	f.events <- agent.Event{Kind: agent.EvUsage, Stats: agent.Stats{
+		Model: "ollama", CostKnown: false, EnergyWhEstimate: 0.3,
+		EnergyNote: "estimate not measurement", GridKgPerKWhAssumption: 0.4,
+	}}
+	plain := next()
+	if plain.Kind != "usage" || plain.Stats == nil || plain.Stats.EnergyWhEstimate != nil || plain.Stats.EnergyNote != "" {
+		t.Fatalf("cost without a note should omit energy: %+v", plain.Stats)
+	}
+	local := next()
+	if local.Stats == nil || local.Stats.EnergyWhEstimate == nil || *local.Stats.EnergyWhEstimate != 0.3 || local.Stats.EnergyNote == "" {
+		t.Fatalf("local note should be copied: %+v", local.Stats)
+	}
+	b, err := json.Marshal(local.Stats)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"energy_wh_estimate"`, `"energy_note"`, `"grid_kg_per_kwh_assumption"`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("missing %s in %s", want, b)
+		}
 	}
 }

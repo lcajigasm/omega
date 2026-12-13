@@ -17,6 +17,7 @@ import (
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/llm"
 	"github.com/lcajigasm/omega/internal/steps"
+	"github.com/lcajigasm/omega/internal/teach"
 	"github.com/lcajigasm/omega/internal/ui"
 )
 
@@ -56,6 +57,7 @@ var settingValues = []struct {
 	{"model", nil},
 	{"command_timeout", nil},
 	{"skip_steps", nil},
+	{"profile", []string{config.ProfileLaptop, config.ProfileDesk, config.ProfileCI, config.ProfileDev}},
 }
 
 func cmdLabel(args ...string) string { return strings.TrimSpace("omega " + strings.Join(args, " ")) }
@@ -143,6 +145,12 @@ func menuFromCommand(c *cobra.Command, group string) ui.MenuItem {
 		it.Children = []ui.MenuItem{
 			{Label: cmdLabel("dev", "install"), Detail: firstLine(c.Short), Args: path},
 			{Label: cmdLabel("dev", "install", "…"), Detail: i18n.T("menu.type_tools"), Args: path, Ask: i18n.T("menu.tools")},
+		}
+		return it
+	case "teaching":
+		for _, id := range teach.IDs() {
+			args := []string{"teaching", id}
+			it.Children = append(it.Children, ui.MenuItem{Label: cmdLabel(args...), Detail: id, Args: args})
 		}
 		return it
 	case "logs view":

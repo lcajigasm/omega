@@ -270,7 +270,9 @@ func (a *Agent) stats() Stats {
 	a.mu.Lock()
 	model, known := a.model, a.costKnown
 	a.mu.Unlock()
-	return Stats{Usage: a.usage, Cost: a.cost, CostKnown: known, Model: model, Elapsed: time.Since(a.started)}
+	s := Stats{Usage: a.usage, Cost: a.cost, CostKnown: known, Model: model, Elapsed: time.Since(a.started)}
+	attachEnergy(&s, a.opts.Provider)
+	return s
 }
 
 // currentModel is the model of the next request. A failed step changes it
