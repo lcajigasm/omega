@@ -152,6 +152,9 @@ func runPlanShow(w io.Writer, path string, asJSON bool) error {
 			label = m.Moved
 		}
 		r.Check(ui.MarkInfo, tildePath(label), i+1, detail)
+		if m.Evidence != "" {
+			r.Detail(m.Evidence)
+		}
 	}
 	return nil
 }

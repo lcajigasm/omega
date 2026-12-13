@@ -366,6 +366,13 @@ func (d *detRun) record(s steps.Step, res runner.Result, dur time.Duration, outp
 // change runs a step that changes something, after the dry-run and the
 // confirmation rules.
 func (d *detRun) change(ctx context.Context, s steps.Step, timeout time.Duration) {
+	if d.cfg.CommandDenied(s.Command) {
+		d.failed++
+		d.record(s, runner.Result{ExitCode: 1}, 0, i18n.T("policy.blocked"))
+		r := d.rep()
+		fmt.Fprintln(d.out, "  "+r.Glyph(ui.MarkErr)+" "+r.Err(i18n.T("policy.blocked_step", s.ID)))
+		return
+	}
 	if d.f.dryRun {
 		// The command of some steps is a whole script: one line of it is
 		// enough to know what would run.
@@ -413,6 +420,10 @@ func (d *detRun) change(ctx context.Context, s steps.Step, timeout time.Duration
 // check runs a read-only step. Anything else is not a check, whatever its
 // category says: "docker-start" is listed with the checks and starts Docker.
 func (d *detRun) check(ctx context.Context, s steps.Step, timeout time.Duration) (runner.Result, bool) {
+	if d.cfg.CommandDenied(s.Command) {
+		d.report.WarningCount++
+		return runner.Result{ExitCode: 1, Output: i18n.T("policy.blocked")}, false
+	}
 	if s.Risk != safety.Safe || !s.Available() || d.cfg.Skipped(s.ID) {
 		return runner.Result{}, false
 	}
@@ -495,6 +506,9 @@ func (d *detRun) custom(ctx context.Context) error {
 		find: steps.Find, tty: d.tty, confirm: d.confirm, sudo: d.sudo, free: systemFree, history: loadCustomHistory(),
 		now: time.Now, scheduled: config.Scheduled(),
 		exec: func(ctx context.Context, command string, timeout time.Duration, onLine func(string)) runner.Result {
+			if d.cfg.CommandDenied(command) {
+				return runner.Result{ExitCode: 1, Output: i18n.T("policy.blocked")}
+			}
 			start := time.Now()
 			res := d.exec(ctx, command, timeout, onLine)
 			for _, id := range rt.Steps {
