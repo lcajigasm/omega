@@ -23,6 +23,7 @@ every step and every setting.
 | [Troubleshooting and FAQ](help.md) | What to do when something does not work |
 | [How it works, development and releasing](development.md) | The agent loop, the code layout, the desktop app, how a release is made |
 | [Dirty-machine benchmark](benchmark.md) | Synthetic fixture timings for `disk large` / `plan` |
+| [Design partners](design-partners.md) | How Mole and topgrade users can file gaps |
 
 ## Everything omega does
 

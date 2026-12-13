@@ -11,6 +11,8 @@ release.
 | **Scoop** | [`scoop/omega.json`](scoop/omega.json) | Extra bucket manifest; `checkver` follows GitHub releases |
 | **AUR** | — | No PKGBUILD in-tree yet; mirror the Homebrew tarball URL + `make build` |
 | **nixpkgs** | — | Upstream packaging lives in NixOS/nixpkgs when a maintainer adds it |
+| **deb / RPM** | [`linux/`](linux/) | Control file and spec template; not built in CI. The release tarball stays the supported install |
+| **AppImage** | [`linux/README.md`](linux/README.md) | No recipe in-tree: WebKit `.so` set differs by distro |
 
 ## Homebrew name collision
 

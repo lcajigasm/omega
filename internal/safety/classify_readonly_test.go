@@ -35,7 +35,8 @@ var checkSteps = map[string]string{
 		`echo '== Memory and swap'; free -h; ` +
 		`echo '== Inodes'; df -i / /home 2>/dev/null; ` +
 		`echo '== Disks'; lsblk -d -o NAME,MODEL,SIZE,ROTA,TRAN 2>/dev/null; ` +
-		`echo '== Battery'; cat /sys/class/power_supply/BAT*/capacity /sys/class/power_supply/BAT*/status 2>/dev/null; true`,
+		`echo '== Battery'; cat /sys/class/power_supply/BAT*/capacity /sys/class/power_supply/BAT*/status 2>/dev/null; ` +
+		`echo '== Backups (restic, borg)'; command -v restic >/dev/null && restic version 2>/dev/null | head -1 || echo 'restic: not installed'; command -v borg >/dev/null && borg --version 2>/dev/null | head -1 || echo 'borg: not installed'; true`,
 	"security (linux)": `echo '== Firewall (ufw, firewalld, nftables)'; systemctl is-active ufw firewalld nftables 2>/dev/null; ` +
 		`echo '== Automatic updates (unattended-upgrades, apt-daily-upgrade, dnf-automatic)'; ` +
 		`systemctl is-enabled unattended-upgrades.service apt-daily-upgrade.timer dnf-automatic.timer 2>/dev/null; ` +
@@ -44,10 +45,14 @@ var checkSteps = map[string]string{
 		`echo '== Encrypted volumes'; lsblk -o NAME,TYPE,FSTYPE 2>/dev/null | grep -i crypt; true`,
 	"health (mac)": `echo '== Uptime and load'; uptime; ` +
 		`echo '== Disk (SMART)'; diskutil info / | grep -E 'SMART Status|Solid State' | sed 's/^ *//'; ` +
-		`echo '== Battery'; system_profiler SPPowerDataType 2>/dev/null | grep -E 'Cycle Count|Condition|Maximum Capacity|State of Charge' | sed 's/^ *//'; ` +
+		`echo '== Battery'; system_profiler SPPowerDataType 2>/dev/null | grep -E 'Cycle Count|Condition|Maximum Capacity|State of Charge|Fully Charged|Charging' | sed 's/^ *//'; ` +
+		`ioreg -rn AppleSmartBattery 2>/dev/null | grep -E '"CycleCount"|"DesignCapacity"|"MaxCapacity"|"Temperature"' | sed 's/^ *//' | head -20; ` +
+		`echo '== Thermals (best-effort; fans only if a sensor exists)'; ` +
+		`ioreg -rn AppleSMCIO 2>/dev/null | grep -iE 'temp|fan' | head -10 || echo '(no reliable fan telemetry exposed; omega will not invent RPM)'; ` +
 		`echo '== Memory'; memory_pressure -Q 2>/dev/null | tail -1; sysctl -n vm.swapusage; ` +
 		`echo '== Time Machine'; tmutil destinationinfo 2>&1 | grep -E 'Name|Kind|No destinations' | sed 's/^ *//'; ` +
-		`echo "local snapshots: $(tmutil listlocalsnapshots / 2>/dev/null | grep -c com.apple)"`,
+		`echo "local snapshots: $(tmutil listlocalsnapshots / 2>/dev/null | grep -c com.apple)"; ` +
+		`echo '== Backups (restic, borg)'; command -v restic >/dev/null && restic version 2>/dev/null | head -1 || echo 'restic: not installed'; command -v borg >/dev/null && borg --version 2>/dev/null | head -1 || echo 'borg: not installed'`,
 	"security (mac)": `echo '== FileVault'; diskutil apfs list 2>/dev/null | grep -m1 FileVault | sed 's/^ *//'; ` +
 		`echo '== Firewall'; /usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate; ` +
 		`echo '== Gatekeeper'; spctl --status; ` +

@@ -589,7 +589,9 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
 - [ ] **P2 — Telemetría opt-in anónima de crashes/features**
   - Solo con consentimiento; nunca prompts ni paths.
 - [ ] **P2 — Firma Authenticode + notarización Win; SmartScreen history**
-- [ ] **P2 — AppImage / deb / rpm además del tarball**
+- [x] **P2 — AppImage / deb / rpm además del tarball**
+  - **Hecho (plantillas):** [`packaging/linux/`](packaging/linux/) (control `.deb` + spec RPM).
+    AppImage sin receta (deps WebKit por distro). El tarball de release sigue siendo el install soportado.
 - [x] **P2 — Docs: “omega para equipos”** (fleet: schedule + blueprint +
   JSON exit codes)
   - **Hecho:** outline [`docs/manual/teams.md`](docs/manual/teams.md).
@@ -598,14 +600,20 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
   - **Hecho:** [`docs/skills/omega-mcp-caches/SKILL.md`](docs/skills/omega-mcp-caches/SKILL.md)
     (+ enlace en [`docs/AGENTS.md`](docs/AGENTS.md)).
 - [ ] **P3 — Demo interactiva web (WASM) más allá del clasificador**
-- [ ] **P3 — Traducir website y man a los 5 idiomas de la UI**
-- [ ] **P3 — Programa de design partners** (power users Mole + topgrade)
+- [x] **P3 — Traducir website y man a los 5 idiomas de la UI**
+  - **Hecho:** el sitio (`site/i18n`, `make site`) ya está en en/es/fr/de/pt.
+    El man sigue en inglés a propósito (`cmd.man_long`): una sola referencia.
+- [x] **P3 — Programa de design partners** (power users Mole + topgrade)
+  - **Hecho:** invitación en [`docs/manual/design-partners.md`](docs/manual/design-partners.md)
+    (issues `partner:`; sin telemetría). El reclutamiento no es código.
 - [x] **P3 — Changelog orientado a beneficios** en cada release
   - **Hecho:** plantilla [`docs/changelog-style.md`](docs/changelog-style.md).
 - [x] **P3 — Página de seguridad** (threat model, qué MCP no puede hacer)
   - **Hecho:** [`security.html`](https://lcajigasm.github.io/omega/security.html) (5 idiomas).
-- [ ] **P3 — Compatibilidad Apple Intelligence / on-device** cuando el
+- [x] **P3 — Compatibilidad Apple Intelligence / on-device** cuando el
   context window lo permita (hoy documentado como insuficiente)
+  - **Hecho:** omega no llama a FoundationModels; ventana de 4 096 tokens.
+    Nota en [`docs/manual/models.md`](docs/manual/models.md). On-device = Ollama / LM Studio / MLX.
 
 ---
 
@@ -626,7 +634,9 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
 - [ ] **P3 — Marketplace de steps comunitarios** firmados (TOML + tests).
 - [ ] **P3 — Modo “teaching”**: explica qué haría topgrade/Mole y por qué
   omega elige otra acción.
-- [ ] **P3 — Integración Time Machine / restic / borg** status en health.
+- [x] **P3 — Integración Time Machine / restic / borg** status en health.
+  - **Hecho:** Time Machine ya estaba en el step `health` de macOS; restic y borg
+    reportan versión o «not installed» (sin abrir el repositorio) en macOS y Linux.
 - [ ] **P3 — Perfiles**: laptop batería vs desk desk; CI runner vs dev
   workstation.
 
