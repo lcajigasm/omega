@@ -93,6 +93,12 @@ func SetConfig(k, v string) error {
 			return fmt.Errorf("%s", i18n.T("config.bad_catalog", v))
 		}
 		cfg.Catalog = v
+	case "telemetry":
+		v = strings.ToLower(strings.TrimSpace(v))
+		if v != "on" && v != "off" {
+			return fmt.Errorf("%s", i18n.T("config.bad_telemetry", v))
+		}
+		cfg.Telemetry = v
 	case "skip_steps":
 		cfg.SkipSteps = nil
 		for _, s := range strings.Split(v, ",") {

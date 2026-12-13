@@ -157,6 +157,7 @@ approval = "dangerous"          # dangerous | all | never
 language = "auto"               # en | es | fr | de | pt | auto (system locale)
 command_timeout = "45m"         # time limit per command
 # model_catalog = "off"         # do not download the public model catalogue (automatic mode then uses built-in names)
+# telemetry = "off"             # "on" appends anonymous local events (name, OS, arch, version, time). Never prompts or paths.
 skip_steps = ["macos"]
 
 [disk_budgets]                    # omega disk limits set <check> <size>
@@ -282,6 +283,7 @@ The run without AI speaks your language, its summary included. The JSON report k
 | `omega agents kill [pid\|session-id]...` | end what closed sessions left: everything, one process or one session's worth (`--yes`); shared daemons only by PID |
 | `omega agents end <pid\|session-id>` | end an open agent session and what it runs (`--yes`) |
 | `omega agents idle [--after 2h]` | end the Claude Code sessions idle for longer than `--after`, 30 minutes at least (`--yes`) |
+| `omega agents watch [--after 2h] [--every 0]` | report idle sessions and leftovers without ending them; `--every 5m` keeps looking until you stop it |
 | `omega assist [tool]` | configuration assistants for Claude Code, Claude Desktop, ChatGPT/Codex, Grok, Docker, Cursor, VS Code, Gemini CLI, Homebrew, Xcode and Ollama; `--yes` applies every recommendation, `--json` |
 | `omega assist apply <check> [value]` | apply one check with its recommended value or yours (`--yes`) |
 | `omega disk limits [--json]` | what each tool takes on disk and how it is limited |
@@ -297,6 +299,11 @@ The run without AI speaks your language, its summary included. The JSON report k
 | `omega restore [path]` | list or restore items omega moved to the Trash (`--all`, `--id`, `--expired`, `--json`) |
 | `omega plan [path…]` | write a content-addressed cleanup plan (SHA-256); `omega plan show`; `omega plan apply [--yes] [file]` moves paths to Trash if the digest and sizes still match |
 | `omega export [file]` | write the machine's blueprint to omega-blueprint.json (mode `0600`): Homebrew formulae and casks, global npm packages, pipx packages, the developer tools found (for reference), omega's settings and your routines (`custom.toml`). What could not be listed is named |
+| `omega export diff <a.json> <b.json>` | packages and settings in one blueprint and not the other (hostname, date and version ignored); `--json` |
+| `omega rescue [--log file] [--snapshot]` | name the first failed catalogue step in a run transcript. `--snapshot` creates a restore point; restoring stays `omega rollback` |
+| `omega telemetry [status\|on\|off\|path]` | anonymous local events, off until `on`. A line is a name, the OS, the architecture, the version and the time |
+| `omega steps verify <file>` | check the HMAC-SHA256 of a community step (`--key` or `~/.config/omega/steps.key`) |
+| `omega steps sign --id ID --command CMD` | print that HMAC. omega does not ship a key |
 | `omega bootstrap <file> [-n] [-y] [-f]` | show what a blueprint would install and restore, then do it after a yes at the terminal (or with `-y`); `-n` shows the plan only. Routines that differ from this machine's `custom.toml` replace it only after a yes at the terminal or with `--force` (the old file stays as `custom.toml.bak`) |
 | `omega shell` | interactive maintenance REPL console |
 | `omega man [--output dir]` | the man page (in English in every language): shown with `man` at a terminal, printed as troff anywhere else (`omega man > omega.1`); `--output` writes `dir/omega.1` |

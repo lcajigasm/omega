@@ -289,6 +289,7 @@ tr.open .c-cmd code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .clf-out { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; min-height: 30px; }
 .clf-out .badge { font-size: 0.8125rem; padding: 6px 10px; }
 .clf-verdict { font: 500 1.125rem/1.35 var(--serif); }
+.clf-step { display: block; margin-top: .4rem; color: var(--muted, inherit); font: 500 .95rem/1.35 var(--sans, inherit); }
 .clf-try { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--rule); font: 500 0.6875rem/1 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--mute); }
 .clf-examples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .ex { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 6px 10px; border: 1px solid var(--rule); border-radius: 3px; background: var(--paper); font-size: 0.8125rem; text-align: left; }

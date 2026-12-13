@@ -373,6 +373,7 @@
   "clf.label": "Type a command and see what omega would do with it",
   "clf.try": "Or try one of these",
   "clf.static": "These examples were classified by omega's own code when the page was built. Type, and the page loads that same classifier to answer live.",
+  "clf.step": "Catalogue step",
   "clf.loading": "Loading the classifier…",
   "clf.live": "Live: this is the classifier inside the binary, compiled to WebAssembly and running in your browser. Nothing you type is sent anywhere.",
   "clf.failed": "The classifier could not be loaded. The examples above still show its answers.",

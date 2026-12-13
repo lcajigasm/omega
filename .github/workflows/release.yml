@@ -116,6 +116,8 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
+          WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
         run: |
           set -euo pipefail
           ver="${TAG#v}"
@@ -127,6 +129,22 @@ jobs:
           cp LICENSE "${stage}/LICENSE"
           mkdir -p dist
           if [ "$GOOS" = "windows" ]; then
+            # Authenticode when WINDOWS_CERT_PFX (base64 .pfx) is set.
+            # Without it the zip stays unsigned and SmartScreen warns.
+            # A new certificate still warns until SmartScreen reputation builds.
+            if [ -n "${WINDOWS_CERT_PFX:-}" ]; then
+              if ! command -v osslsigncode >/dev/null 2>&1; then
+                sudo apt-get update -qq
+                sudo apt-get install -y osslsigncode
+              fi
+              pfx="$(mktemp)"
+              printf '%s' "$WINDOWS_CERT_PFX" | base64 -d > "$pfx"
+              osslsigncode sign -pkcs12 "$pfx" -pass "${WINDOWS_CERT_PASSWORD:-}" -n "omega" -i "https://github.com/lcajigasm/omega" -t "http://timestamp.digicert.com" -in "${stage}/omega${ext}" -out "${stage}/omega${ext}.signed"
+              mv "${stage}/omega${ext}.signed" "${stage}/omega${ext}"
+              rm -f "$pfx"
+            else
+              echo "Authenticode: WINDOWS_CERT_PFX is unset; omega${ext} stays unsigned. SmartScreen warns on first run until a certificate is stored and the signed binary builds reputation."
+            fi
             (cd "$stage" && zip -q "${GITHUB_WORKSPACE}/dist/${name}.zip" "omega${ext}" LICENSE)
           else
             tar -C "$stage" -czf "dist/${name}.tar.gz" "omega${ext}" LICENSE
@@ -300,6 +318,8 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           GOARCH: ${{ matrix.arch }}
+          WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
         run: |
           set -euo pipefail
           ver="${TAG#v}"
@@ -311,6 +331,19 @@ jobs:
           if [ "$TARGET" = "windows" ]; then
             # -H windowsgui: no console window behind the app.
             GOOS=windows CGO_ENABLED=0 go build -trimpath -tags gui,production -ldflags "${flags} -H windowsgui" -o "${stage}/omega-gui.exe" ./cmd/omega-gui
+            if [ -n "${WINDOWS_CERT_PFX:-}" ]; then
+              if ! command -v osslsigncode >/dev/null 2>&1; then
+                sudo apt-get update -qq
+                sudo apt-get install -y osslsigncode
+              fi
+              pfx="$(mktemp)"
+              printf '%s' "$WINDOWS_CERT_PFX" | base64 -d > "$pfx"
+              osslsigncode sign -pkcs12 "$pfx" -pass "${WINDOWS_CERT_PASSWORD:-}" -n "omega" -i "https://github.com/lcajigasm/omega" -t "http://timestamp.digicert.com" -in "${stage}/omega-gui.exe" -out "${stage}/omega-gui.exe.signed"
+              mv "${stage}/omega-gui.exe.signed" "${stage}/omega-gui.exe"
+              rm -f "$pfx"
+            else
+              echo "Authenticode: WINDOWS_CERT_PFX is unset; omega-gui.exe stays unsigned. SmartScreen warns on first run until a certificate is stored and the signed binary builds reputation."
+            fi
             (cd "$stage" && zip -q "${GITHUB_WORKSPACE}/dist/${name}.zip" omega-gui.exe LICENSE)
           else
             GOOS=linux CGO_ENABLED=1 go build -trimpath -tags gui,production -ldflags "${flags}" -o "${stage}/omega-gui" ./cmd/omega-gui

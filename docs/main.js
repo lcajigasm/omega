@@ -242,7 +242,7 @@
   const clf = $("#clf");
   if (clf) {
     const input = $("#clf-in"), out = $("#clf-out"), status = $("#clf-status");
-    const badge = $(".badge", out), verdict = $(".clf-verdict", out);
+    const badge = $(".badge", out), verdict = $(".clf-verdict", out), stepEl = $("#clf-step", out);
     let ready = null;
     const paint = (risk) => {
       out.dataset.risk = risk;
@@ -257,6 +257,15 @@
       out.hidden = false;
       const r = window.omegaClassify(cmd);
       paint(r.risk !== "blocked" && r.always ? "always" : r.risk);
+      if (stepEl) {
+        let id = "";
+        if (typeof window.omegaMatchStep === "function") {
+          const m = window.omegaMatchStep(cmd, os);
+          id = (m && m.id) || "";
+        }
+        stepEl.hidden = !id;
+        stepEl.textContent = id ? (text.clfStep || "Catalogue step") + ": " + id : "";
+      }
       return true;
     };
     const script = (src) => new Promise((ok, fail) => {

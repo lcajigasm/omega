@@ -54,7 +54,11 @@ type Config struct {
 	Timeout   string   `toml:"command_timeout"`
 	// Catalog is "off" to stop omega from downloading the public model
 	// catalogue that automatic model selection uses; empty or "live" allows it.
-	Catalog   string                    `toml:"model_catalog,omitempty"`
+	Catalog string `toml:"model_catalog,omitempty"`
+	// Telemetry is "on" to append anonymous local events (a name, the OS,
+	// the architecture, the version and the time). Empty and "off" record
+	// nothing. Prompts and paths are never stored.
+	Telemetry string                    `toml:"telemetry,omitempty"`
 	Providers map[string]ProviderConfig `toml:"providers,omitempty"`
 	// DiskBudgets are the most a folder omega can only empty (Claude
 	// Desktop's VM, Xcode's DerivedData...) may hold before `omega disk
@@ -177,6 +181,11 @@ func (c *Config) Validate() error {
 	case "", CatalogLive, CatalogOff:
 	default:
 		return fmt.Errorf("%s", i18n.T("config.bad_catalog"))
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Telemetry)) {
+	case "", "off", "on":
+	default:
+		return fmt.Errorf("%s", i18n.T("config.bad_telemetry", c.Telemetry))
 	}
 	for _, id := range c.SkipSteps {
 		if !steps.Known(id) {

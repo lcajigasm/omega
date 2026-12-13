@@ -168,7 +168,7 @@ the DMG) so Gatekeeper accepts them after brew or a Finder copy. Local
 `make gui-app` / `make gui-dmg` stays ad-hoc signed and not notarized, so a
 quarantined local build still needs
 `xattr -dr com.apple.quarantine ./bin/Omega.app` once.
-The Windows build is not signed, and SmartScreen warns on first run.
+The Windows build is Authenticode-signed when the release secret `WINDOWS_CERT_PFX` (a base64 `.pfx`) and `WINDOWS_CERT_PASSWORD` are set. Without them the zip stays unsigned and SmartScreen warns. A certificate that is new still warns until SmartScreen has seen the signed binary enough times to give it reputation; signing does not clear that history by itself.
 The command stays its own formula; the two share configuration and keys.
 
 ![The omega app asking before it runs a fix](../assets/gui-confirm.png)

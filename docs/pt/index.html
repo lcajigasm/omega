@@ -263,7 +263,7 @@
     "menuOpen": "Abrir o menu", "menuClose": "Fechar o menu",
     "lvl": {"read-only": "Só leitura", "normal": "Normal", "dangerous": "Perigoso", "always": "Pergunta sempre", "blocked": "Bloqueado"},
     "verdict": {"read-only": "Corre de imediato: só lê.", "normal": "Corre de imediato: uma atualização de rotina que podes repetir.", "dangerous": "Espera pelo teu sim num cartão.", "always": "Pergunta sempre, mesmo com --yes.", "blocked": "Nunca corre, nem com --yes."},
-    "clfLive": "Em direto: este é o classificador que vem no binário, compilado para WebAssembly e a correr no teu navegador. Nada do que escreves é enviado para lado nenhum.", "clfLoading": "A carregar o classificador…", "clfFailed": "Não foi possível carregar o classificador. Os exemplos acima continuam a mostrar as respostas dele.",
+    "clfLive": "Em direto: este é o classificador que vem no binário, compilado para WebAssembly e a correr no teu navegador. Nada do que escreves é enviado para lado nenhum.", "clfLoading": "A carregar o classificador…", "clfFailed": "Não foi possível carregar o classificador. Os exemplos acima continuam a mostrar as respostas dele.", "clfStep": "Passo do catálogo",
     "catCount": "%d de %d passos", "catNone": "Nenhum passo corresponde.", "catMore": "Mostrar o comando completo",
     "cmdCount": "%d de %d comandos", "cmdNone": "Nenhum comando corresponde. Pede por palavras: omega -p \"…\"",
     "fig": "Fig."
@@ -559,6 +559,7 @@ sudo install -m 755 omega /usr/local/bin/omega</code>
           <output class="clf-out" id="clf-out" for="clf-in" data-risk="always">
             <span class="badge" data-risk="always">Pergunta sempre</span>
             <span class="clf-verdict">Pergunta sempre, mesmo com <code>--yes</code>.</span>
+            <span class="clf-step" id="clf-step" hidden></span>
           </output>
           <p class="clf-try">Ou experimenta um destes</p>
           <ul class="clf-examples">

@@ -64,7 +64,7 @@
     "menuOpen": {{js (t "nav.11")}}, "menuClose": {{js (t "js.menu_close")}},
     "lvl": {"read-only": {{js (t "lvl.read-only")}}, "normal": {{js (t "lvl.normal")}}, "dangerous": {{js (t "lvl.dangerous")}}, "always": {{js (t "lvl.always")}}, "blocked": {{js (t "lvl.blocked")}}},
     "verdict": {"read-only": {{js (t "v.read-only")}}, "normal": {{js (t "v.normal")}}, "dangerous": {{js (t "v.dangerous")}}, "always": {{js (t "v.always")}}, "blocked": {{js (t "v.blocked")}}},
-    "clfLive": {{js (t "clf.live")}}, "clfLoading": {{js (t "clf.loading")}}, "clfFailed": {{js (t "clf.failed")}},
+    "clfLive": {{js (t "clf.live")}}, "clfLoading": {{js (t "clf.loading")}}, "clfFailed": {{js (t "clf.failed")}}, "clfStep": {{js (t "clf.step")}},
     "catCount": {{js (t "cat.count")}}, "catNone": {{js (t "cat.none")}}, "catMore": {{js (t "cat.more")}},
     "cmdCount": {{js (t "cmds.count")}}, "cmdNone": {{js (t "cmds.none")}},
     "fig": {{js (t "fig.word")}}
@@ -348,6 +348,7 @@ sudo install -m 755 omega /usr/local/bin/omega</code>
           <output class="clf-out" id="clf-out" for="clf-in" data-risk="{{risk `df -h && brew upgrade && rm -rf node_modules`}}">
             <span class="badge" data-risk="{{risk `df -h && brew upgrade && rm -rf node_modules`}}">{{t (print "lvl." (risk `df -h && brew upgrade && rm -rf node_modules`))}}</span>
             <span class="clf-verdict">{{t (print "v." (risk `df -h && brew upgrade && rm -rf node_modules`))}}</span>
+            <span class="clf-step" id="clf-step" hidden></span>
           </output>
           <p class="clf-try">{{t "clf.try"}}</p>
           <ul class="clf-examples">
