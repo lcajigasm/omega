@@ -565,8 +565,10 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
 - [ ] **P2 — Benchmark reproducible**
   - Escenario CI: máquina sucia sintética; bytes liberados, tiempo,
     intervenciones humanas, fallos recuperados.
-- [ ] **P2 — Onboarding de 60 segundos en GUI**
+- [x] **P2 — Onboarding de 60 segundos en GUI**
   - Provider → analyze → quick; sin jerga de steps.
+  - **Hecho:** tarjeta «primer minuto» en Wails (`#home-tour`) y SwiftUI `HomeView`:
+    proveedor → mirar (`analyze`) → ordenar (`quick`). Se oculta al empezar o con «Ocultar».
 - [ ] **P2 — Telemetría opt-in anónima de crashes/features**
   - Solo con consentimiento; nunca prompts ni paths.
 - [ ] **P2 — Firma Authenticode + notarización Win; SmartScreen history**

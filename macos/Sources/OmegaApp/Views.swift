@@ -68,6 +68,7 @@ struct RootView: View {
 
 struct HomeView: View {
     @EnvironmentObject private var state: AppState
+    @AppStorage("omega-tour-done") private var tourDone = false
 
     var body: some View {
         ScrollView {
@@ -82,6 +83,31 @@ struct HomeView: View {
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                     }
+                }
+
+                if state.info?.lastRun?.isEmpty != false && !tourDone {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(state.t("gui.home.tour.title")).font(.headline)
+                        Text(state.t("gui.home.tour.body")).foregroundStyle(.secondary)
+                        HStack {
+                            Button(state.t("gui.home.tour.provider")) { state.nav = .settings }
+                            Button(state.t("gui.home.tour.look")) {
+                                tourDone = true
+                                Task { await state.startTask("analyze") }
+                            }
+                                .disabled(!state.canStart)
+                            Button(state.t("gui.home.tour.tidy")) {
+                                tourDone = true
+                                Task { await state.startTask("quick") }
+                            }
+                                .disabled(!state.canStart)
+                            Spacer()
+                            Button(state.t("gui.home.tour.dismiss")) { tourDone = true }
+                        }
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
                 }
 
                 if !state.providerReady {
