@@ -584,8 +584,10 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
   - **Hecho:** `make benchmark` / [`scripts/benchmark_dirty.sh`](scripts/benchmark_dirty.sh)
     + [`docs/manual/benchmark.md`](docs/manual/benchmark.md). Fallos recuperados =
     reserva (0 en el harness sintético).
-- [ ] **P2 — Onboarding de 60 segundos en GUI**
+- [x] **P2 — Onboarding de 60 segundos en GUI**
   - Provider → analyze → quick; sin jerga de steps.
+  - **Hecho:** tarjeta «primer minuto» en Wails (`#home-tour`) y SwiftUI `HomeView`:
+    proveedor → mirar (`analyze`) → ordenar (`quick`). Se oculta al empezar o con «Ocultar».
 - [ ] **P2 — Telemetría opt-in anónima de crashes/features**
   - Solo con consentimiento; nunca prompts ni paths.
 - [ ] **P2 — Firma Authenticode + notarización Win; SmartScreen history**

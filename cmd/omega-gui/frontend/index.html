@@ -42,6 +42,18 @@
         <span id="home-alert-text"></span>
         <button type="button" id="home-alert-go" class="primary"></button>
       </div>
+      <div id="home-tour" class="tour" hidden>
+        <div class="tour-head">
+          <b data-t="gui.home.tour.title"></b>
+          <button type="button" id="home-tour-dismiss" data-t="gui.home.tour.dismiss"></button>
+        </div>
+        <p data-t="gui.home.tour.body"></p>
+        <div class="tour-steps">
+          <button type="button" data-go="settings" data-t="gui.home.tour.provider"></button>
+          <button type="button" data-task="analyze" data-t="gui.home.tour.look"></button>
+          <button type="button" data-task="quick" data-t="gui.home.tour.tidy"></button>
+        </div>
+      </div>
       <button type="button" id="lead" class="lead">
         <i data-icon="full"></i>
         <span class="body"><b id="lead-title"></b><span id="lead-detail"></span></span>
