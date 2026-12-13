@@ -304,6 +304,13 @@ Exemplos:
 		"invalid duration (e.g. 45m): %v", "duración inválida (ej. 45m): %v", "durée invalide (ex. 45m) : %v", "ungültige Dauer (z. B. 45m): %v", "duração inválida (ex. 45m): %v",
 	},
 	"config.unknown_key": {"unknown key %q", "clave desconocida %q", "clé inconnue %q", "unbekannter Schlüssel %q", "chave desconhecida %q"},
+	"config.bad_max_turns": {
+		"max_turns must be 0 (no limit) or a positive number, not %d",
+		"max_turns debe ser 0 (sin límite) o un número positivo, no %d",
+		"max_turns doit être 0 (sans limite) ou un nombre positif, pas %d",
+		"max_turns muss 0 (kein Limit) oder eine positive Zahl sein, nicht %d",
+		"max_turns deve ser 0 (sem limite) ou um número positivo, não %d",
+	},
 	"config.bad_language": {
 		"unsupported language %q (en, es, fr, de, pt or auto)", "idioma no soportado %q (en, es, fr, de, pt o auto)",
 		"langue non prise en charge %q (en, es, fr, de, pt ou auto)", "nicht unterstützte Sprache %q (en, es, fr, de, pt oder auto)",

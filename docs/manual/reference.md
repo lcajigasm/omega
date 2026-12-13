@@ -139,7 +139,7 @@ OMEGA_LANG=fr omega analyze
 
 File: `~/.config/omega/config.toml` (`omega config path`). Honours
 `XDG_CONFIG_HOME`. `omega config check` reports an approval, language, effort,
-timeout, `profile` or `skip_steps` value omega would misread. Saving writes a temporary
+timeout, `max_turns`, `profile` or `skip_steps` value omega would misread. Saving writes a temporary
 file and replaces the config only after it is valid, so a bad edit does not
 wipe the previous one.
 
@@ -156,6 +156,7 @@ effort = "medium"               # Claude models only: low|medium|high|xhigh|max
 approval = "dangerous"          # dangerous | all | never
 language = "auto"               # en | es | fr | de | pt | auto (system locale)
 command_timeout = "45m"         # time limit per command
+# max_turns = 160               # agent turn ceiling; 0 is no limit; unset uses 80 (200 for a single-session omega full)
 # profile = "laptop"            # laptop | desk | ci | dev; empty means unset
 # model_catalog = "off"         # do not download the public model catalogue (automatic mode then uses built-in names)
 # telemetry = "off"             # "on" appends anonymous local events (name, OS, arch, version, time). Never prompts or paths.
@@ -268,7 +269,7 @@ omega [task] [options]
 | `--fail-on-outdated` | with `--no-ai`: exit with 2 if outdated packages are found |
 | `--fail-on-critical` | with `--no-ai`: exit with 1 if any step fails, checks included (a step that changes something and fails already does) |
 | `--max-cost` | stop at this estimated session cost in USD; `0` (the default) is no limit |
-| `--max-turns` | stop after this many turns of the model; `0` (the default) is no limit |
+| `--max-turns` | stop after this many turns of the model; `0` is no limit. When omitted, `max_turns` in `config.toml` applies, else `80` (`200` for a single-session `omega full`) |
 
 ### Exit status
 

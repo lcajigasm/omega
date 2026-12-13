@@ -109,9 +109,9 @@ var cliMessages = map[string][]string{
 		"parar ao chegar a este custo estimado em USD (0: sem limite)",
 	},
 	"flag.max_turns": {
-		"stop after this many turns of the model (0: no limit)", "parar tras este número de turnos del modelo (0: sin límite)",
-		"s'arrêter après ce nombre de tours du modèle (0 : sans limite)", "nach so vielen Runden des Modells aufhören (0: ohne Limit)",
-		"parar após este número de turnos do modelo (0: sem limite)",
+		"stop after this many turns of the model (0: no limit; default 80)", "parar tras este número de turnos del modelo (0: sin límite; por defecto 80)",
+		"s'arrêter après ce nombre de tours du modèle (0 : sans limite ; défaut 80)", "nach so vielen Runden des Modells aufhören (0: ohne Limit; Standard 80)",
+		"parar após este número de turnos do modelo (0: sem limite; predefinição 80)",
 	},
 	"flag.no_ai": {
 		"run the built-in steps without calling any AI model", "ejecutar los pasos integrados sin llamar a ningún modelo de IA",
@@ -547,11 +547,11 @@ var cliMessages = map[string][]string{
 		"Gerir as API keys, guardadas onde o sistema guarda segredos (porta-chaves do macOS, Gestor de Credenciais do Windows, porta-chaves do Linux ou um ficheiro privado)",
 	},
 	"cmd.config_set_more": {
-		"Change a value: provider, model, effort, approval, language, command_timeout, skip_steps, profile",
-		"Cambiar un valor: provider, model, effort, approval, language, command_timeout, skip_steps, profile",
-		"Modifier une valeur : provider, model, effort, approval, language, command_timeout, skip_steps, profile",
-		"Einen Wert ändern: provider, model, effort, approval, language, command_timeout, skip_steps, profile",
-		"Alterar um valor: provider, model, effort, approval, language, command_timeout, skip_steps, profile",
+		"Change a value: provider, model, effort, approval, language, command_timeout, max_turns, skip_steps, profile",
+		"Cambiar un valor: provider, model, effort, approval, language, command_timeout, max_turns, skip_steps, profile",
+		"Modifier une valeur : provider, model, effort, approval, language, command_timeout, max_turns, skip_steps, profile",
+		"Einen Wert ändern: provider, model, effort, approval, language, command_timeout, max_turns, skip_steps, profile",
+		"Alterar um valor: provider, model, effort, approval, language, command_timeout, max_turns, skip_steps, profile",
 	},
 	"cmd.teaching": {
 		"Compare one step with topgrade and Mole",

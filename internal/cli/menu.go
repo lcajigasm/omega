@@ -56,6 +56,7 @@ var settingValues = []struct {
 	{"provider", nil}, // filled with the providers
 	{"model", nil},
 	{"command_timeout", nil},
+	{"max_turns", nil},
 	{"skip_steps", nil},
 	{"profile", []string{config.ProfileLaptop, config.ProfileDesk, config.ProfileCI, config.ProfileDev}},
 }

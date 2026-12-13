@@ -53,6 +53,10 @@ type Config struct {
 	Language  string   `toml:"language"` // en, es, fr, de, pt or auto (system locale)
 	SkipSteps []string `toml:"skip_steps,omitempty"`
 	Timeout   string   `toml:"command_timeout"`
+	// MaxTurns is the agent turn budget. nil means the built-in default
+	// (80, or 200 for a single-session omega full). 0 means no limit, as
+	// --max-turns 0 does. A positive value is that ceiling.
+	MaxTurns *int `toml:"max_turns,omitempty"`
 	// Profile is a named preset: laptop, desk, ci or dev. Empty means unset.
 	// ApplyProfile adjusts SkipSteps (and, for laptop, a still-default
 	// command_timeout) so the preset is visible in the loaded configuration.
@@ -205,6 +209,9 @@ func (c *Config) Validate() error {
 	c.Profile = strings.ToLower(strings.TrimSpace(c.Profile))
 	if !ValidProfile(c.Profile) {
 		return fmt.Errorf("%s", i18n.T("config.bad_profile", c.Profile))
+	}
+	if c.MaxTurns != nil && *c.MaxTurns < 0 {
+		return fmt.Errorf("%s", i18n.T("config.bad_max_turns", *c.MaxTurns))
 	}
 	for _, id := range c.SkipSteps {
 		if !steps.Known(id) {

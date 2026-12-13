@@ -489,6 +489,40 @@ func TestReadHead(t *testing.T) {
 	}
 }
 
+// MaxTurns 0 means no limit: more turns than DefaultMaxTurns finish without
+// a turn-limit error (the old hardcoded 80 is no longer applied for 0).
+func TestMaxTurnsZeroIsUnlimited(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	n := DefaultMaxTurns + 5
+	replies := make([]*llm.Reply, n)
+	for i := 0; i < n-1; i++ {
+		replies[i] = &llm.Reply{Calls: []llm.ToolCall{call("c", "run_command", map[string]any{"command": "true", "reason": "r"})}}
+	}
+	replies[n-1] = &llm.Reply{Text: "done"}
+	p := &scriptedProvider{replies: replies}
+	a := New(p, Options{Config: config.Default(), Timeout: 10 * time.Second, Approval: config.ApproveDangerous,
+		AutoYes: true, MaxTurns: 0, Exec: func(context.Context, string, time.Duration, func(string)) runner.Result {
+			return runner.Result{Output: "ok"}
+		}})
+	go a.Run(context.Background(), "test")
+	var turnLimit bool
+	for e := range a.Events() {
+		if e.Kind == EvError && strings.Contains(e.Text, "turn limit") {
+			turnLimit = true
+		}
+	}
+	if turnLimit {
+		t.Fatal("MaxTurns 0 hit a turn limit")
+	}
+	if a.ExitCode() != 0 {
+		t.Fatalf("exit %d", a.ExitCode())
+	}
+	if left := len(p.replies); left != 0 {
+		t.Fatalf("%d replies unused", left)
+	}
+}
+
 // At the turn limit the results of the last tools are not dropped: they go
 // to the model with the user's next message, so every tool call it made
 // has its answer.
