@@ -62,6 +62,8 @@ var safePrefixes = []string{
 	"flatpak list", "flatpak remote-ls", "flatpak remotes", "flatpak info", "flatpak history", "flatpak --version",
 	"snap list", "snap refresh --list", "snap info", "snap version", "snap changes", "snap find",
 	"fwupdmgr get-devices", "fwupdmgr get-updates",
+	// Backup tools: version only. Opening a repository is not on this list.
+	"restic version", "borg --version",
 }
 
 // Routine, recoverable update operations.

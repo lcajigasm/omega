@@ -116,5 +116,5 @@ reachable before starting. The model must support tool calling; larger models
 **Apple Intelligence.** macOS ships an on-device foundation model, but it is only
 reachable from Swift through the FoundationModels framework, and its context
 window (4,096 tokens) is too small for an agent that reads command output and
-documentation. omega therefore uses local servers such as Ollama, LM Studio or
-MLX for on-device runs.
+documentation. omega does not call it. On-device runs go through local servers
+such as Ollama, LM Studio or MLX until a maintenance turn fits in that window.

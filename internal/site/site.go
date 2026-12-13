@@ -40,7 +40,7 @@ var names = map[string]string{
 
 // The pages every language has. 404.html exists once: GitHub Pages serves
 // that single file for any missing address.
-var pages = []string{"index.html", "privacy.html"}
+var pages = []string{"index.html", "privacy.html", "compare.html", "security.html"}
 
 // Lang is one entry of the language menu, seen from the page being built.
 type Lang struct {

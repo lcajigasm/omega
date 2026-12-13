@@ -181,6 +181,7 @@ func TestCustomAsADeterministicTask(t *testing.T) {
 		t.Errorf("no routine: ran %v\n%s", *ran, out.String())
 	}
 	// A scheduled job passes --no-ai and --no-tui; custom takes them.
+	t.Cleanup(func() { config.SetScheduled(false) })
 	if _, err := execRoot(t, "custom", "--yes", "--no-tui", "--no-ai", "--scheduled"); err != nil {
 		t.Errorf("the scheduled command line: %v", err)
 	}

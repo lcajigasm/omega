@@ -15,6 +15,8 @@ import (
 func TestScheduledRunNeverUsesTheModel(t *testing.T) {
 	f := runFlags{yes: true, noTUI: true}
 	t.Setenv(scheduler.EnvScheduled, "")
+	config.SetScheduled(false)
+	t.Cleanup(func() { config.SetScheduled(false) })
 	if f.deterministic() {
 		t.Fatal("a run by hand with --yes was taken for one without the model")
 	}

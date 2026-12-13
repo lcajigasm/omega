@@ -138,6 +138,10 @@ var (
 // package's default when it was never edited) instead of asking.
 const aptGet = "sudo DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
 
+// backupTools is a read-only status line for restic and borg. It does not
+// open a repository (that would need a password or a repo URL).
+const backupTools = `echo '== Backups (restic, borg)'; command -v restic >/dev/null && restic version 2>/dev/null | head -1 || echo 'restic: not installed'; command -v borg >/dev/null && borg --version 2>/dev/null | head -1 || echo 'borg: not installed'`
+
 // rollingSUSE reports openSUSE Tumbleweed and its relatives, which are
 // upgraded with `zypper dup`; the other SUSE systems use `zypper update`.
 func rollingSUSE() bool {
@@ -298,14 +302,15 @@ var catalog = []Step{
 			`echo '== Log folder sizes'; du -sh ~/Library/Logs /Library/Logs /private/var/log 2>/dev/null; true`},
 
 	{OS: linux, ID: "health", Name: "Hardware health", Category: Check, Risk: safety.Safe,
-		Description: "Uptime and load, whether a restart is pending, memory and swap, inodes, disks and the battery",
+		Description: "Uptime and load, whether a restart is pending, memory and swap, inodes, disks, the battery, and whether restic or borg is installed",
 		Command: `echo '== Uptime and load'; uptime; ` +
 			`echo '== Restart pending (Debian and Ubuntu say so here)'; cat /var/run/reboot-required /var/run/reboot-required.pkgs 2>/dev/null; ` +
 			`echo '== Kernels installed, then the one running (not in the list: restart)'; ls /usr/lib/modules 2>/dev/null; uname -r; ` +
 			`echo '== Memory and swap'; free -h; ` +
 			`echo '== Inodes'; df -i / /home 2>/dev/null; ` +
 			`echo '== Disks'; lsblk -d -o NAME,MODEL,SIZE,ROTA,TRAN 2>/dev/null; ` +
-			`echo '== Battery'; cat /sys/class/power_supply/BAT*/capacity /sys/class/power_supply/BAT*/status 2>/dev/null; true`},
+			`echo '== Battery'; cat /sys/class/power_supply/BAT*/capacity /sys/class/power_supply/BAT*/status 2>/dev/null; ` +
+			backupTools + `; true`},
 	{OS: linux, ID: "security", Name: "Security settings", Category: Check, Risk: safety.Safe,
 		Description: "The firewall, automatic security updates, SSH logins and disk encryption",
 		Command: `echo '== Firewall (ufw, firewalld, nftables)'; systemctl is-active ufw firewalld nftables 2>/dev/null; ` +
@@ -318,7 +323,7 @@ var catalog = []Step{
 		Description: "What fwupd would update on this hardware, from the metadata as last refreshed",
 		Command:     "fwupdmgr get-updates --no-reboot-check 2>&1; test $? -ne 1"},
 	{OS: mac, ID: "health", Name: "Hardware health", Category: Check, Risk: safety.Safe,
-		Description: "Uptime and load, SMART, battery cycles/condition, memory pressure, swap, thermals (ioreg when available), Time Machine",
+		Description: "Uptime and load, SMART, battery cycles/condition, memory pressure, swap, thermals (ioreg when available), Time Machine, restic and borg",
 		Command: `echo '== Uptime and load'; uptime; ` +
 			`echo '== Disk (SMART)'; diskutil info / | grep -E 'SMART Status|Solid State' | sed 's/^ *//'; ` +
 			`echo '== Battery'; system_profiler SPPowerDataType 2>/dev/null | grep -E 'Cycle Count|Condition|Maximum Capacity|State of Charge|Fully Charged|Charging' | sed 's/^ *//'; ` +
@@ -327,7 +332,8 @@ var catalog = []Step{
 			`ioreg -rn AppleSMCIO 2>/dev/null | grep -iE 'temp|fan' | head -10 || echo '(no reliable fan telemetry exposed; omega will not invent RPM)'; ` +
 			`echo '== Memory'; memory_pressure -Q 2>/dev/null | tail -1; sysctl -n vm.swapusage; ` +
 			`echo '== Time Machine'; tmutil destinationinfo 2>&1 | grep -E 'Name|Kind|No destinations' | sed 's/^ *//'; ` +
-			`echo "local snapshots: $(tmutil listlocalsnapshots / 2>/dev/null | grep -c com.apple)"`},
+			`echo "local snapshots: $(tmutil listlocalsnapshots / 2>/dev/null | grep -c com.apple)"; ` +
+			backupTools},
 	{OS: mac, ID: "security", Name: "Security settings", Category: Check, Risk: safety.Safe,
 		Description: "FileVault, the firewall, Gatekeeper, System Integrity Protection and automatic updates",
 		Command: `echo '== FileVault'; diskutil apfs list 2>/dev/null | grep -m1 FileVault | sed 's/^ *//'; ` +

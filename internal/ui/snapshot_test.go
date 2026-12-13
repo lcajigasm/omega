@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"flag"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -141,4 +142,82 @@ func TestDangerousConfirmSnapshot(t *testing.T) {
 	m.state = stConfirm
 	m.pending = &agent.Event{Tool: "run_command", Command: "rm -rf ~/Library/Caches/old", Risk: safety.Dangerous}
 	assertSnap(t, "card_confirm_dangerous", m.confirmView())
+}
+
+// snapPilot builds a mid-run unattended screen with fixed clocks so the
+// golden files do not depend on wall time or animation frames.
+func snapPilot(t *testing.T, width, height int) *pilotModel {
+	t.Helper()
+	stableLook(t)
+	m := testPilot(t, width, height)
+	m.Update(pilotStageMsg{idx: 0, ord: 1, of: 3})
+	m.Update(stageOutMsg("omega is set up"))
+	m.Update(pilotEndMsg{idx: 0, dur: 2 * time.Second})
+	m.Update(pilotStageMsg{idx: 1, ord: 2, of: 3})
+	m.Update(pilotAttachMsg{cancel: func() {}, header: Header{Model: "claude-haiku-5-5"}, log: "/tmp/run.md"})
+	ev(m, agent.Event{Kind: agent.EvThinking})
+	ev(m, agent.Event{Kind: agent.EvAssistant, Text: "## Plan\n\nI will **update Homebrew** first."})
+	ev(m, agent.Event{Kind: agent.EvToolStart, Tool: "bash", Command: "brew update"})
+	ev(m, agent.Event{Kind: agent.EvToolEnd, Tool: "bash", Command: "brew update", Duration: 3 * time.Second})
+	ev(m, agent.Event{Kind: agent.EvToolEnd, Tool: "bash", Command: "softwareupdate -ia", Failed: true, ExitCode: 2})
+	ev(m, agent.Event{Kind: agent.EvDenied, Tool: "bash", Command: "docker volume prune -f", Reason: "Unattended run: this needs a person."})
+	ev(m, agent.Event{Kind: agent.EvToolStart, Tool: "bash", Command: "brew upgrade"})
+	ev(m, agent.Event{Kind: agent.EvOutput, Text: "==> Upgrading 4 outdated packages", Stats: agent.Stats{Model: "claude-haiku-5-5", Cost: 0.0123, CostKnown: true}})
+
+	now := time.Now()
+	m.began = now.Add(-42 * time.Second)
+	m.st[0].began = now.Add(-40 * time.Second)
+	m.st[1].began = now.Add(-30 * time.Second)
+	m.frame = 10
+	m.thinking = false
+	m.oops = 0
+	m.cheer = 0
+	// Empty activity window + a lasting reaction: spark and bubble stay fixed.
+	m.pulse.beats = [pulseSpan]int{}
+	m.pulse.head = now.Unix()
+	m.pulse.lastBeat = now
+	m.pulse.doing = doUpdate
+	m.pulse.say(now, toneBad, "Bash(softwareupdate -ia) failed (exit 2). I note it and keep going.", time.Hour)
+	if i := m.running(); i >= 0 {
+		m.acts[i].began = now.Add(-3 * time.Second)
+	}
+	return m
+}
+
+func TestPilotSnapshots(t *testing.T) {
+	for _, w := range snapWidths {
+		m := snapPilot(t, w, 30)
+		assertSnap(t, fmt.Sprintf("pilot_%d", w), m.View())
+	}
+}
+
+// Pulse is the live readout under the mascot: kind of work, spark, counters.
+func TestPulseSnapshots(t *testing.T) {
+	stableLook(t)
+	m := snapPilot(t, 80, 30)
+	assertSnap(t, "pulse_lines", strings.Join(m.pulseLines(72), "\n"))
+
+	var b strings.Builder
+	for _, c := range []struct {
+		tone int
+		do   doing
+		name string
+	}{
+		{toneInfo, doScan, "scan"},
+		{toneGood, doDone, "done"},
+		{toneWarn, doUpdate, "update"},
+		{toneBad, doClean, "clean"},
+	} {
+		fmt.Fprintf(&b, "%s %s\n", c.name, companion(c.tone, c.do, 10))
+	}
+	assertSnap(t, "pulse_companion", b.String())
+}
+
+func TestPreflightSnapshots(t *testing.T) {
+	stableLook(t)
+	for _, w := range snapWidths {
+		m := newPreflightModel(PreflightInfo{Version: "v0.39.0"}, samplePreflightItems())
+		m.width, m.height = w, 24
+		assertSnap(t, fmt.Sprintf("preflight_%d", w), m.View())
+	}
 }

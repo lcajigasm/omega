@@ -1,0 +1,24 @@
+  Ω omega   Permissions check  MAGIC   v0.39.0                                            before running the full suite
+ CPU ━─────  23%  │  RAM ━━━━──  62% 10/16 GB  │  DISK / ━━━━━─  80%  │  Backup ━─────  10%  │  NET ↓1.5 MB/s ↑40 KB/s
+ 1/2 required ready · ✗ 1 missing                                                                        ━━━━━━━───────
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ PERMISSIONS                                                       │ SELECTED CHECK
+ TERMINAL ───────────────────────────────────────────────────────  │ Full Disk Access
+▌ ✗ Full Disk Access                                     missing   │ ✗  missing
+  ✓ Automation → System Events                                on   │
+                                                                   │ PROCESS
+ SYSTEM AND SETUP ───────────────────────────────────────────────  │ Terminal
+  ✓ Administrator (sudo)                        will prompt once   │
+                                                                   │ WHY IT IS NEEDED
+                                                                   │ Reads Mail and Safari caches.
+                                                                   │
+                                                                   │ HOW TO GRANT
+                                                                   │ Open System Settings.
+                                                                   │
+                                                                   │
+                                                                   │
+                                                                   │
+                                                                   │
+                                                                   │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ↑↓ move · c continue anyway · ? help · q quit

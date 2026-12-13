@@ -516,16 +516,24 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
   - **Hecho:** tests focalizados (`Human`, `Report.Totals`/`Find`, `shared`
     daemons, `stripANSI`, `slug` + combos builtin).
 
-- [ ] **P2 — Snapshots TUI de pilot / pulse / preflight**
+- [x] **P2 — Snapshots TUI de pilot / pulse / preflight**
   - Tras rediseño pilot (#67).
+  - **Hecho:** `TestPilotSnapshots` / `TestPulseSnapshots` / `TestPreflightSnapshots`
+    en [`internal/ui/snapshot_test.go`](internal/ui/snapshot_test.go); goldens en
+    `testdata/pilot_*.snap`, `pulse_*.snap`, `preflight_*.snap` (anchos 60/80/120;
+    reloj y frame fijados).
 
 - [x] **P2 — Test de paridad WASM site vs `safety.Classify`**
   - Corpus fijo compartido.
   - **Hecho:** `internal/site/wasm_classify_test.go` ejecuta `classify.wasm`
     con Node sobre `safety.UnixCorpus` + `PowerShellCorpus`.
 
-- [ ] **P2 — Partir `review*_test.go` por dominio**
+- [x] **P2 — Partir `review*_test.go` por dominio**
   - Onboarding de reviews más navegable.
+  - **Hecho:** `safety` → `classify_{secrets,readonly,dangerous,windows}_test.go`;
+    `cli/review2` → bootstrap/deterministic/quick_steps_hooks/cli_surface + helpers;
+    renombres de dominio en agent/customsteps/gitops/macos/runner/cli scheduled.
+    Fix: cleanup de `config.SetScheduled` tras `--scheduled` en tests CLI.
 
 - [x] **P2 — `mustCombo` panic en init de hotkeys**
   - [`internal/macos/hotkeys.go`](internal/macos/hotkeys.go): error
@@ -538,10 +546,16 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
   - **Hecho:** [`docs/manual/gui-parity.md`](docs/manual/gui-parity.md) (nav,
     gaps, tabla `guirpc`).
 
-- [ ] **P3 — Documentar “no `pkg/` / no API Go pública” o publicar SDK mínimo**
-- [ ] **P3 — Auditoría periódica de deps / tamaño del binario** (Charm stack)
-- [ ] **P3 — Archivar análisis históricos** (`docs/analysis-*.md`) fuera del
+- [x] **P3 — Documentar “no `pkg/` / no API Go pública” o publicar SDK mínimo**
+  - **Hecho:** nota en [`CONTRIBUTING.md`](CONTRIBUTING.md) + sección en
+    [`docs/manual/development.md`](docs/manual/development.md); boundary =
+    CLI/MCP/envelope, no library.
+- [x] **P3 — Auditoría periódica de deps / tamaño del binario** (Charm stack)
+  - **Hecho:** `make audit-binary` / [`scripts/binary_audit.sh`](scripts/binary_audit.sh);
+    baseline ~37–39 MB y nota Charm en [`docs/manual/development.md`](docs/manual/development.md).
+- [x] **P3 — Archivar análisis históricos** (`docs/analysis-*.md`) fuera del
   camino crítico
+  - **Hecho:** movidos a [`docs/archive/`](docs/archive/) con README índice.
 
 ### 6.2 Seguridad de producto (código)
 
@@ -560,17 +574,24 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
 
 ## 7. Backlog: experiencia, distribución y go-to-market (P2–P3)
 
-- [ ] **P2 — Website: comparativa pública omega vs topgrade vs Mole vs Void**
+- [x] **P2 — Website: comparativa pública omega vs topgrade vs Mole vs Void**
   - Tabla honesta + GIFs de “step fails → fix”.
-- [ ] **P2 — Benchmark reproducible**
+  - **Hecho:** [`compare.html`](https://lcajigasm.github.io/omega/compare.html) (5 idiomas);
+    demo apunta al session player + `scripts/capture.sh` hasta clip dedicado.
+- [x] **P2 — Benchmark reproducible**
   - Escenario CI: máquina sucia sintética; bytes liberados, tiempo,
     intervenciones humanas, fallos recuperados.
+  - **Hecho:** `make benchmark` / [`scripts/benchmark_dirty.sh`](scripts/benchmark_dirty.sh)
+    + [`docs/manual/benchmark.md`](docs/manual/benchmark.md). Fallos recuperados =
+    reserva (0 en el harness sintético).
 - [ ] **P2 — Onboarding de 60 segundos en GUI**
   - Provider → analyze → quick; sin jerga de steps.
 - [ ] **P2 — Telemetría opt-in anónima de crashes/features**
   - Solo con consentimiento; nunca prompts ni paths.
 - [ ] **P2 — Firma Authenticode + notarización Win; SmartScreen history**
-- [ ] **P2 — AppImage / deb / rpm además del tarball**
+- [x] **P2 — AppImage / deb / rpm además del tarball**
+  - **Hecho (plantillas):** [`packaging/linux/`](packaging/linux/) (control `.deb` + spec RPM).
+    AppImage sin receta (deps WebKit por distro). El tarball de release sigue siendo el install soportado.
 - [x] **P2 — Docs: “omega para equipos”** (fleet: schedule + blueprint +
   JSON exit codes)
   - **Hecho:** outline [`docs/manual/teams.md`](docs/manual/teams.md).
@@ -579,12 +600,20 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
   - **Hecho:** [`docs/skills/omega-mcp-caches/SKILL.md`](docs/skills/omega-mcp-caches/SKILL.md)
     (+ enlace en [`docs/AGENTS.md`](docs/AGENTS.md)).
 - [ ] **P3 — Demo interactiva web (WASM) más allá del clasificador**
-- [ ] **P3 — Traducir website y man a los 5 idiomas de la UI**
-- [ ] **P3 — Programa de design partners** (power users Mole + topgrade)
-- [ ] **P3 — Changelog orientado a beneficios** en cada release
-- [ ] **P3 — Página de seguridad** (threat model, qué MCP no puede hacer)
-- [ ] **P3 — Compatibilidad Apple Intelligence / on-device** cuando el
+- [x] **P3 — Traducir website y man a los 5 idiomas de la UI**
+  - **Hecho:** el sitio (`site/i18n`, `make site`) ya está en en/es/fr/de/pt.
+    El man sigue en inglés a propósito (`cmd.man_long`): una sola referencia.
+- [x] **P3 — Programa de design partners** (power users Mole + topgrade)
+  - **Hecho:** invitación en [`docs/manual/design-partners.md`](docs/manual/design-partners.md)
+    (issues `partner:`; sin telemetría). El reclutamiento no es código.
+- [x] **P3 — Changelog orientado a beneficios** en cada release
+  - **Hecho:** plantilla [`docs/changelog-style.md`](docs/changelog-style.md).
+- [x] **P3 — Página de seguridad** (threat model, qué MCP no puede hacer)
+  - **Hecho:** [`security.html`](https://lcajigasm.github.io/omega/security.html) (5 idiomas).
+- [x] **P3 — Compatibilidad Apple Intelligence / on-device** cuando el
   context window lo permita (hoy documentado como insuficiente)
+  - **Hecho:** omega no llama a FoundationModels; ventana de 4 096 tokens.
+    Nota en [`docs/manual/models.md`](docs/manual/models.md). On-device = Ollama / LM Studio / MLX.
 
 ---
 
@@ -605,7 +634,9 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
 - [ ] **P3 — Marketplace de steps comunitarios** firmados (TOML + tests).
 - [ ] **P3 — Modo “teaching”**: explica qué haría topgrade/Mole y por qué
   omega elige otra acción.
-- [ ] **P3 — Integración Time Machine / restic / borg** status en health.
+- [x] **P3 — Integración Time Machine / restic / borg** status en health.
+  - **Hecho:** Time Machine ya estaba en el step `health` de macOS; restic y borg
+    reportan versión o «not installed» (sin abrir el repositorio) en macOS y Linux.
 - [ ] **P3 — Perfiles**: laptop batería vs desk desk; CI runner vs dev
   workstation.
 

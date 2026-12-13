@@ -1,0 +1,13 @@
+Package: omega
+Version: 0.0.0
+Section: utils
+Priority: optional
+Architecture: amd64
+Maintainer: Luis Cajigas <https://github.com/lcajigasm/omega>
+Depends: libc6
+Homepage: https://github.com/lcajigasm/omega
+Description: AI maintenance for macOS, Linux and Windows
+ omega updates and cleans a machine, then diagnoses a failed step.
+ This control file is a template. Bump Version, Architecture and the
+ installed binary hash when publishing a .deb beside the GitHub tarball.
+ The desktop app (omega-gui) is a separate package and needs WebKitGTK.

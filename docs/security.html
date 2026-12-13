@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Security · what omega will not do</title>
+  <meta name="description" content="Threat model for a local maintenance agent: risk classes, MCP limits, quarantine, and sudo peer auth.">
+  <link rel="canonical" href="https://lcajigasm.github.io/omega/security.html">
+  <link rel="alternate" hreflang="en" href="https://lcajigasm.github.io/omega/security.html">
+  <link rel="alternate" hreflang="es" href="https://lcajigasm.github.io/omega/es/security.html">
+  <link rel="alternate" hreflang="fr" href="https://lcajigasm.github.io/omega/fr/security.html">
+  <link rel="alternate" hreflang="de" href="https://lcajigasm.github.io/omega/de/security.html">
+  <link rel="alternate" hreflang="pt" href="https://lcajigasm.github.io/omega/pt/security.html">
+  <link rel="alternate" hreflang="x-default" href="https://lcajigasm.github.io/omega/security.html">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#f3efe6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#131210" media="(prefers-color-scheme: dark)">
+  <script>(function(){try{var t=localStorage.getItem("omega-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=21">
+</head>
+<body class="page">
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="top-in">
+      <a class="brand" href="./" aria-label="omega home"><span class="brand-mark" aria-hidden="true">Ω</span><span>omega</span></a>
+      <div class="top-actions">
+        <details class="lang">
+          <summary aria-label="Language"><span>en</span></summary>
+          <ul>
+            <li><a href="security.html" lang="en" hreflang="en" data-lang="en" aria-current="true">English</a></li>
+            <li><a href="es/security.html" lang="es" hreflang="es" data-lang="es">Español</a></li>
+            <li><a href="fr/security.html" lang="fr" hreflang="fr" data-lang="fr">Français</a></li>
+            <li><a href="de/security.html" lang="de" hreflang="de" data-lang="de">Deutsch</a></li>
+            <li><a href="pt/security.html" lang="pt" hreflang="pt" data-lang="pt">Português</a></li>
+          </ul>
+        </details>
+        <a class="btn btn-ink btn-sm" href="./">Back to home</a>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+      <h1>Security</h1>
+      <p>omega runs on your machine. It has no account and no telemetry. The hard problem is not “encrypt traffic to us” — it is stopping a helpful agent (or a compromised prompt) from destroying the wrong files.</p>
+
+      <h2>Threat model</h2>
+      <p>Assume: a curious or jailbroken model, a malicious webpage fetched into context, or another local process. Defenses: a command risk classifier before every shell action; blocked shapes (<code>rm -rf ~</code>, credential files, pipe-to-shell); always-confirm for Docker prune and similar; stdin closed so commands cannot hang on hidden prompts; secret scrubbing in logs, JSON and GUI; and human cards for dangerous work unless you explicitly choose otherwise.</p>
+
+      <h2>What MCP cannot do</h2>
+      <p>The MCP server is danger-free by design. Tools may read status, set disk limits, apply assistant checks, and free space only through omega's own paths (Trash / quarantine, dry-run by default). There is no MCP tool for permanent purge, typed approve-to-destroy, arbitrary shell, or raw <code>rm</code>. Adding a permanent-purge MCP tool would be a security regression — see the comment at the top of <code>internal/cli/mcp.go</code>.</p>
+
+      <h2>Cleanups and undo</h2>
+      <p>Batch cleanups prefer Trash or a quarantine journal with a content-addressed plan digest (<code>omega plan</code> / <code>plan apply</code>). <code>omega restore</code> brings files back. Mutating steps record a hash-chained audit log. Some package-manager cache steps still delete in place — that gap is tracked in the product backlog.</p>
+
+      <h2>Administrator access</h2>
+      <p>When sudo is needed, omega shows a password card. The askpass bridge answers only a process that sudo itself started (peer credentials on Unix). On Windows the bridge does not start without peer auth. The password is never logged and never sent to the model.</p>
+
+      <h2>Reporting issues</h2>
+      <p>Security reports: open a private GitHub security advisory on <a href="https://github.com/lcajigasm/omega">lcajigasm/omega</a>, or a public issue if nothing sensitive is involved. Prefer describing impact and a safe reproduction over a full exploit chain.</p>
+
+      <a class="btn btn-ink" href="./">Back to home</a>
+  </main>
+  <footer class="footer">
+    <div class="footer-in">
+      <p class="brand"><span class="brand-mark" aria-hidden="true">Ω</span><span>omega</span></p>
+      <ul class="footer-links">
+        <li><a href="https://github.com/lcajigasm/omega">GitHub</a></li>
+        <li><a href="compare.html">Compare</a></li>
+        <li><a href="security.html" aria-current="page">Security</a></li>
+        <li><a href="privacy.html">Privacy</a></li>
+        <li><a href="https://github.com/lcajigasm/omega/blob/main/LICENSE">License (terms)</a></li>
+      </ul>
+      <ul class="footer-langs" aria-label="Language">
+        <li><a href="security.html" lang="en" hreflang="en" data-lang="en" aria-current="true">English</a></li>
+        <li><a href="es/security.html" lang="es" hreflang="es" data-lang="es">Español</a></li>
+        <li><a href="fr/security.html" lang="fr" hreflang="fr" data-lang="fr">Français</a></li>
+        <li><a href="de/security.html" lang="de" hreflang="de" data-lang="de">Deutsch</a></li>
+        <li><a href="pt/security.html" lang="pt" hreflang="pt" data-lang="pt">Português</a></li>
+      </ul>
+    </div>
+  </footer>
+  <script src="main.js?v=21"></script>
+</body>
+</html>

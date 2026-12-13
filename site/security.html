@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{t "security.title"}}</title>
+  <meta name="description" content="{{attr "security.description"}}">
+  <link rel="canonical" href="{{.URL}}">
+{{range langs}}  <link rel="alternate" hreflang="{{.Code}}" href="{{.URL}}">
+{{end}}  <link rel="alternate" hreflang="x-default" href="{{.DefaultURL}}">
+  <link rel="icon" href="{{.Root}}favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#f3efe6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#131210" media="(prefers-color-scheme: dark)">
+  <script>(function(){try{var t=localStorage.getItem("omega-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{.Root}}styles.css?v=21">
+</head>
+<body class="page">
+  <a class="skip" href="#main">{{t "page.1"}}</a>
+  <header class="top">
+    <div class="top-in">
+      <a class="brand" href="./" aria-label="{{attr "nav.2"}}"><span class="brand-mark" aria-hidden="true">Ω</span><span>omega</span></a>
+      <div class="top-actions">
+        <details class="lang">
+          <summary aria-label="{{attr "nav.language"}}"><span>{{.Lang}}</span></summary>
+          <ul>
+{{range langs}}            <li><a href="{{.Href}}" lang="{{.Code}}" hreflang="{{.Code}}" data-lang="{{.Code}}"{{if .Current}} aria-current="true"{{end}}>{{.Name}}</a></li>
+{{end}}          </ul>
+        </details>
+        <a class="btn btn-ink btn-sm" href="./">{{t "security.back"}}</a>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+      <h1>{{t "security.h1"}}</h1>
+      <p>{{t "security.intro"}}</p>
+
+      <h2>{{t "security.h2_threat"}}</h2>
+      <p>{{t "security.threat"}}</p>
+
+      <h2>{{t "security.h2_mcp"}}</h2>
+      <p>{{t "security.mcp"}}</p>
+
+      <h2>{{t "security.h2_clean"}}</h2>
+      <p>{{t "security.clean"}}</p>
+
+      <h2>{{t "security.h2_sudo"}}</h2>
+      <p>{{t "security.sudo"}}</p>
+
+      <h2>{{t "security.h2_report"}}</h2>
+      <p>{{t "security.report"}}</p>
+
+      <a class="btn btn-ink" href="./">{{t "security.back"}}</a>
+  </main>
+  <footer class="footer">
+    <div class="footer-in">
+      <p class="brand"><span class="brand-mark" aria-hidden="true">Ω</span><span>omega</span></p>
+      <ul class="footer-links">
+        <li><a href="https://github.com/lcajigasm/omega">GitHub</a></li>
+        <li><a href="compare.html">{{t "footer.6"}}</a></li>
+        <li><a href="security.html" aria-current="page">{{t "footer.7"}}</a></li>
+        <li><a href="privacy.html">{{t "footer.3"}}</a></li>
+        <li><a href="https://github.com/lcajigasm/omega/blob/main/LICENSE">{{t "footer.4"}}</a></li>
+      </ul>
+      <ul class="footer-langs" aria-label="{{attr "nav.language"}}">
+{{range langs}}        <li><a href="{{.Href}}" lang="{{.Code}}" hreflang="{{.Code}}" data-lang="{{.Code}}"{{if .Current}} aria-current="true"{{end}}>{{.Name}}</a></li>
+{{end}}      </ul>
+    </div>
+  </footer>
+  <script src="{{.Root}}main.js?v=21"></script>
+</body>
+</html>
