@@ -1,0 +1,30 @@
+  Ω omega   unattended run  v1.2.3 · claude-haiku-5-5                                                     42s · $0.0123
+ CPU ━─────  23%  │  RAM ━━━━──  62% 10/16 GB  │  DISK / ━━━━━─  80%  │  Backup ━─────  10%  │  NET ↓1.5 MB/s ↑40 KB/s
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ────────────────────────────────  1/3 · about 2s left
+
+ ╭           · UPDATING ·           ╮
+            ░████████████░
+          ░███          ███░            ╭─ Stage 2 of 3 · Update ───────────────────────────────── omega update · 30s ─╮
+       ░██                  ██░       ╶─┤ Bash(softwareupdate -ia) failed (exit 2). I note it and keep going.          │
+      ░██                    ██░        │                                                                              │
+     ░██    ╺▯▯▯▮▯▯▯▯▯▯▯▯╸    ██░       ╰──────────────────────────────────────────────────────────────────────────────╯
+     ░██                      ██░
+      ░██                    ██░        · Bash(brew upgrade)  3s
+       ░███                ███░           └ ==> Upgrading 4 outdated packages
+    ░████████            ████████░      ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁  UPDATING
+    ░█▓██████            ████████░      ✓ 1  ·  ✗ 1  ·  ⊘ 1  ·  ~2s left
+ ╰                                  ╯
+
+ ROUTE ──────────────────── 1/3   DONE SO FAR ───────────────────────── ✓1 ✗1 ⊘1   FOR YOU LATER ──────────────────── 2
+  ✓ Check omega              2s   ─ Check omega ────────────────────────────────    ✗ Bash(softwareupdate -ia)
+ ▌· Update                  30s   ─ Update ─────────────────────────────────────      Update · exit 2
+    omega update  ✓1 ✗1 ⊘1          ✓ Bash(brew update)                       3s    ⊘ Bash(docker volume prune -f)
+  · Clean up                        ✗ Bash(softwareupdate -ia)            exit 2      Update · Unattended run: this
+                                    ⊘ Bash(docker volume prune -f) · Unat denied      needs a person.
+                                    · Bash(brew upgrade)                      3s
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ctrl+c stop the run · s skip this stage · ↑↓ scroll · ? help

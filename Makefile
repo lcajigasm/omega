@@ -2,7 +2,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 REPO    := lcajigasm/omega
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build build-signed install test lint clean formula cross capture gui gui-app gui-dmg gui-bridge gui-native gui-wails-app site
+.PHONY: build build-signed install test lint clean formula cross capture gui gui-app gui-dmg gui-bridge gui-native gui-wails-app site audit-binary
 
 build:
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/omega ./cmd/omega
@@ -92,6 +92,10 @@ site:
 # Record README and Pages captures from the binary built in this checkout.
 capture:
 	scripts/capture.sh
+
+# Size of bin/omega plus the Charm TUI packages linked into the CLI.
+audit-binary: build
+	scripts/binary_audit.sh
 
 # Rewrite the Formula/omega.rb template from a SHA256SUMS file. The release
 # workflow does this when a tag is published. brew install uses

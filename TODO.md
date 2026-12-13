@@ -516,16 +516,24 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
   - **Hecho:** tests focalizados (`Human`, `Report.Totals`/`Find`, `shared`
     daemons, `stripANSI`, `slug` + combos builtin).
 
-- [ ] **P2 — Snapshots TUI de pilot / pulse / preflight**
+- [x] **P2 — Snapshots TUI de pilot / pulse / preflight**
   - Tras rediseño pilot (#67).
+  - **Hecho:** `TestPilotSnapshots` / `TestPulseSnapshots` / `TestPreflightSnapshots`
+    en [`internal/ui/snapshot_test.go`](internal/ui/snapshot_test.go); goldens en
+    `testdata/pilot_*.snap`, `pulse_*.snap`, `preflight_*.snap` (anchos 60/80/120;
+    reloj y frame fijados).
 
 - [x] **P2 — Test de paridad WASM site vs `safety.Classify`**
   - Corpus fijo compartido.
   - **Hecho:** `internal/site/wasm_classify_test.go` ejecuta `classify.wasm`
     con Node sobre `safety.UnixCorpus` + `PowerShellCorpus`.
 
-- [ ] **P2 — Partir `review*_test.go` por dominio**
+- [x] **P2 — Partir `review*_test.go` por dominio**
   - Onboarding de reviews más navegable.
+  - **Hecho:** `safety` → `classify_{secrets,readonly,dangerous,windows}_test.go`;
+    `cli/review2` → bootstrap/deterministic/quick_steps_hooks/cli_surface + helpers;
+    renombres de dominio en agent/customsteps/gitops/macos/runner/cli scheduled.
+    Fix: cleanup de `config.SetScheduled` tras `--scheduled` en tests CLI.
 
 - [x] **P2 — `mustCombo` panic en init de hotkeys**
   - [`internal/macos/hotkeys.go`](internal/macos/hotkeys.go): error
@@ -538,10 +546,16 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
   - **Hecho:** [`docs/manual/gui-parity.md`](docs/manual/gui-parity.md) (nav,
     gaps, tabla `guirpc`).
 
-- [ ] **P3 — Documentar “no `pkg/` / no API Go pública” o publicar SDK mínimo**
-- [ ] **P3 — Auditoría periódica de deps / tamaño del binario** (Charm stack)
-- [ ] **P3 — Archivar análisis históricos** (`docs/analysis-*.md`) fuera del
+- [x] **P3 — Documentar “no `pkg/` / no API Go pública” o publicar SDK mínimo**
+  - **Hecho:** nota en [`CONTRIBUTING.md`](CONTRIBUTING.md) + sección en
+    [`docs/manual/development.md`](docs/manual/development.md); boundary =
+    CLI/MCP/envelope, no library.
+- [x] **P3 — Auditoría periódica de deps / tamaño del binario** (Charm stack)
+  - **Hecho:** `make audit-binary` / [`scripts/binary_audit.sh`](scripts/binary_audit.sh);
+    baseline ~37–39 MB y nota Charm en [`docs/manual/development.md`](docs/manual/development.md).
+- [x] **P3 — Archivar análisis históricos** (`docs/analysis-*.md`) fuera del
   camino crítico
+  - **Hecho:** movidos a [`docs/archive/`](docs/archive/) con README índice.
 
 ### 6.2 Seguridad de producto (código)
 

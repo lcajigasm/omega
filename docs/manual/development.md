@@ -80,6 +80,26 @@ make cross     # linux, macOS and windows binaries under ./bin
 scripts/capture.sh                 # re-record README and Pages captures from that binary
 ```
 
+### Go modules: no public library API
+
+There is **no** `pkg/` and no supported Go SDK. Import paths under
+`github.com/lcajigasm/omega/internal/...` are for this repository only; they
+may move or break without a major version bump. External integrations should
+use the **CLI** (`omega … --json`), **MCP** (`omega mcp`), or the versioned
+JSON envelope in [`docs/AGENTS.md`](../AGENTS.md) /
+`internal/agentcontract` — treating the CLI process as the boundary, not
+linking against omega as a library.
+
+### Binary size and Charm stack
+
+After `make build`, `make audit-binary` (or `scripts/binary_audit.sh`) prints
+the stripped CLI size and every `charmbracelet/*` package linked into
+`./cmd/omega`. Baseline on darwin/arm64 around **v0.47** (trimpath, `-s -w`):
+about **37–39 MB**. The live TUI stack is Bubble Tea + Bubbles + Lip Gloss +
+Glamour; `huh` / `harmonica` may still appear in `go.mod` without being
+linked into the CLI — drop unused requires when a release notes a size
+regression.
+
 ### Website
 
 The website is in the languages the app speaks. `site/` holds the pages as

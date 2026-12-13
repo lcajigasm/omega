@@ -1,5 +1,10 @@
 # Contributing
 
+omega is a **binary and MCP server**, not a Go library. Do not add a top-level
+`pkg/` or treat `internal/` as a public API for other modules. Prefer CLI /
+`--json` / MCP contracts when exposing behaviour. See
+[docs/manual/development.md](docs/manual/development.md#go-modules-no-public-library-api).
+
 ## Captures
 
 Screenshots, GIFs and asciinema recordings in the README and on the website are
