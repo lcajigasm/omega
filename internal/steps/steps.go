@@ -557,7 +557,7 @@ var catalog = []Step{
 
 	// Backends: the original tools, when installed.
 	{ID: "topgrade-preview", Name: "topgrade (dry run)", Category: Backend, Command: "topgrade --dry-run " + topgradeFlagsModern, Risk: safety.Safe, Requires: "topgrade", Install: "brew install topgrade",
-		unix:        func(goos string) string { return topgradeCommand(goos, true) },
+		unix: func(goos string) string { return topgradeCommand(goos, true) },
 		Description: "Leaves out the containers step while Docker is not running, and warns when the configuration needs sudo this run lacks. " +
 			"Uses topgrade 18 flags (--no-ask-retry --notify-end never); on older topgrade the POSIX step probes --help and falls back"},
 	{ID: "topgrade", Name: "topgrade", Category: Backend, Command: "topgrade --yes " + topgradeFlagsModern, Risk: safety.Dangerous, Requires: "topgrade", Install: "brew install topgrade",

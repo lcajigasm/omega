@@ -63,16 +63,16 @@ type PlannedAction struct {
 	// Why is what the audit found, in plain words with its figures.
 	Why string `json:"why"`
 	// What is what happens if it is ticked, and whether it can be undone.
-	What        string     `json:"what"`
-	Impact      string     `json:"impact,omitempty"`
-	Bytes       int64      `json:"bytes,omitempty"`
-	Risk        string     `json:"risk"`
-	Evidence    string     `json:"evidence"`
-	Recommended bool       `json:"recommended,omitempty"`
-	Reversible  bool       `json:"reversible,omitempty"`
+	What        string `json:"what"`
+	Impact      string `json:"impact,omitempty"`
+	Bytes       int64  `json:"bytes,omitempty"`
+	Risk        string `json:"risk"`
+	Evidence    string `json:"evidence"`
+	Recommended bool   `json:"recommended,omitempty"`
+	Reversible  bool   `json:"reversible,omitempty"`
 	// Apply is auto | assisted | manual-only. Manual-only actions are refused
 	// by plan_actions and must go to pending instead.
-	Apply string `json:"apply,omitempty"`
+	Apply string     `json:"apply,omitempty"`
 	Steps []PlanStep `json:"steps"`
 	// Findings are the deep_scan findings its deep_clean steps remove, as
 	// the scan saw them: they are checked again just before.
