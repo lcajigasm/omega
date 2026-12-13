@@ -52,6 +52,10 @@ type Config struct {
 	Language  string   `toml:"language"` // en, es, fr, de, pt or auto (system locale)
 	SkipSteps []string `toml:"skip_steps,omitempty"`
 	Timeout   string   `toml:"command_timeout"`
+	// Profile is a named preset: laptop, desk, ci or dev. Empty means unset.
+	// ApplyProfile adjusts SkipSteps (and, for laptop, a still-default
+	// command_timeout) so the preset is visible in the loaded configuration.
+	Profile string `toml:"profile,omitempty"`
 	// Catalog is "off" to stop omega from downloading the public model
 	// catalogue that automatic model selection uses; empty or "live" allows it.
 	Catalog   string                    `toml:"model_catalog,omitempty"`
@@ -68,7 +72,7 @@ func Default() *Config {
 		Provider:  "anthropic",
 		Approval:  ApproveDangerous,
 		Language:  "auto",
-		Timeout:   "45m",
+		Timeout:   defaultTimeout,
 		Providers: map[string]ProviderConfig{},
 	}
 }
@@ -142,8 +146,10 @@ func Load() (*Config, error) {
 		cfg.Language = "auto"
 	}
 	if cfg.Timeout == "" {
-		cfg.Timeout = "45m"
+		cfg.Timeout = defaultTimeout
 	}
+	cfg.Profile = strings.ToLower(strings.TrimSpace(cfg.Profile))
+	ApplyProfile(cfg)
 	// The API takes the effort in lower case; "High" validated and then
 	// failed with a 400.
 	cfg.Effort = strings.ToLower(strings.TrimSpace(cfg.Effort))
@@ -177,6 +183,10 @@ func (c *Config) Validate() error {
 	case "", CatalogLive, CatalogOff:
 	default:
 		return fmt.Errorf("%s", i18n.T("config.bad_catalog"))
+	}
+	c.Profile = strings.ToLower(strings.TrimSpace(c.Profile))
+	if !ValidProfile(c.Profile) {
+		return fmt.Errorf("%s", i18n.T("config.bad_profile", c.Profile))
 	}
 	for _, id := range c.SkipSteps {
 		if !steps.Known(id) {

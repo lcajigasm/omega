@@ -227,7 +227,7 @@ func newRoot(f *runFlags) *cobra.Command {
 		fullCmd(), ultraCmd(), magicCmd(), careCmd(f), quickCmd(f), customCmd(), fixCmd(f), setupCmd(), group(authCmd()), modelCmd(), modelsCmd(),
 		updateCmd, taskCmd(f, agent.TaskClean), taskCmd(f, agent.TaskAnalyze),
 		taskCmd(f, agent.TaskHealth), taskCmd(f, agent.TaskTune), historyCmd(),
-		dockerCmd(), macCmd(), devCmd(), menuCmd(), group(configCmd()), stepsCmd(), notesCmd(), pendingCmd(),
+		dockerCmd(), macCmd(), devCmd(), menuCmd(), group(configCmd()), stepsCmd(), teachingCmd(), group(costCmd()), notesCmd(), pendingCmd(),
 		logsCmd(), doctorCmd(), group(netCmd()), group(auditCmd()), privacyCmd(), group(gitCmd()), group(diskCmd()),
 		optimizeCmd(), uninstallCmd(), skillsCmd(), agentsCmd(), assistCmd(), mcpCmd(), docsCmd(root), group(scheduleCmd()), rollbackCmd(), exportCmd(), bootstrapCmd(), shellCmd(),
 		completionGroup(completionCmd(root)), manCmd(root), restoreCmd(), planCmd(), migrateCmd(),
@@ -248,7 +248,7 @@ var commandGroups = []struct {
 	{"tools", "help.g.tools", []string{"assist", "agents", "skills", "dev", "docker", "mac", "uninstall", "optimize"}},
 	{"system", "help.g.system", []string{"disk", "net", "git", "audit", "privacy"}},
 	{"setup", "help.g.setup", []string{"setup", "auth", "model", "models", "config", "steps", "history", "notes", "pending", "logs", "doctor", "export", "bootstrap", "migrate"}},
-	{"help", "help.g.help", []string{"docs", "man", "mcp", "completion", "help"}},
+	{"help", "help.g.help", []string{"docs", "man", "mcp", "completion", "help", "teaching", "cost"}},
 }
 
 func groupCommands(root *cobra.Command) {

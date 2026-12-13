@@ -3,6 +3,13 @@ package i18n
 // Messages of the core packages: configuration checks, pending items and
 // restore points. Same order as messages: en, es, fr, de, pt.
 var coreMessages = map[string][]string{
+	"config.bad_profile": {
+		"profile must be laptop, desk, ci or dev (got %q)",
+		"profile debe ser laptop, desk, ci o dev (recibido %q)",
+		"profile doit valoir laptop, desk, ci ou dev (reçu %q)",
+		"profile muss laptop, desk, ci oder dev sein (erhalten %q)",
+		"profile tem de ser laptop, desk, ci ou dev (recebido %q)",
+	},
 	"config.bad_budget": {
 		"disk_budgets.%s: %q is not a size: write it as 500MB or 8GB",
 		"disk_budgets.%s: %q no es un tamaño: escríbelo como 500MB u 8GB",

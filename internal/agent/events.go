@@ -65,6 +65,12 @@ type Stats struct {
 	CostKnown bool
 	Model     string
 	Elapsed   time.Duration
+	// Energy fields are set when CostKnown is true or the provider is local.
+	// They are an estimate (see EstimateEnergy), not a measurement.
+	EnergyWhEstimate       float64
+	EnergyKgEstimate       float64
+	EnergyNote             string
+	GridKgPerKWhAssumption float64
 }
 
 // Event is sent from the agent to the UI.

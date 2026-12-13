@@ -19,6 +19,7 @@ import (
 	"github.com/lcajigasm/omega/internal/display"
 	"github.com/lcajigasm/omega/internal/hardware"
 	"github.com/lcajigasm/omega/internal/i18n"
+	"github.com/lcajigasm/omega/internal/llm"
 	"github.com/lcajigasm/omega/internal/runner"
 	"github.com/lcajigasm/omega/internal/safety"
 	"github.com/lcajigasm/omega/internal/secrets"
@@ -67,6 +68,38 @@ type DeterministicReport struct {
 	AppUpdates      []appupdate.Entry `json:"app_updates,omitempty"`
 	WarningCount    int               `json:"warning_count,omitempty"`
 	Summary         string            `json:"summary"`
+	// Energy fields are set only when the provider is local or a caller
+	// marks the token cost as known. They stay nil otherwise so existing
+	// JSON documents do not grow a new key. See agent.EstimateEnergy.
+	EnergyWhEstimate       *float64 `json:"energy_wh_estimate,omitempty"`
+	EnergyNote             string   `json:"energy_note,omitempty"`
+	GridKgPerKWhAssumption *float64 `json:"grid_kg_per_kwh_assumption,omitempty"`
+}
+
+// fillReportEnergy sets the energy fields when costKnown is set or cfg's
+// provider runs locally. A cloud run with an unknown price leaves them nil.
+func fillReportEnergy(rep *DeterministicReport, cfg *config.Config, outputTokens int64, costKnown bool) {
+	if rep == nil {
+		return
+	}
+	local := false
+	if cfg != nil {
+		if info, ok := llm.Lookup(cfg.Provider); ok {
+			local = info.Local
+		}
+	}
+	est, show := agent.EnergyFor(outputTokens, costKnown, local)
+	if !show {
+		rep.EnergyWhEstimate = nil
+		rep.EnergyNote = ""
+		rep.GridKgPerKWhAssumption = nil
+		return
+	}
+	wh := est.WattHours
+	g := agent.GridKgPerKWhAssumption
+	rep.EnergyWhEstimate = &wh
+	rep.EnergyNote = est.Note
+	rep.GridKgPerKWhAssumption = &g
 }
 
 // batteryInfo is a seam the tests replace.
@@ -210,6 +243,9 @@ func (d *detRun) run(ctx context.Context, task string) error {
 	defer func() {
 		d.report.TotalDuration = time.Since(start)
 		d.report.TotalDurationMS = d.report.TotalDuration.Milliseconds()
+		// A deterministic run has no token bill. A local provider still
+		// gets the labeled estimate (zero tokens until a cost is known).
+		fillReportEnergy(d.report, d.cfg, 0, false)
 	}()
 	if task != taskCustom {
 		// The routine opens with its own title.

@@ -46,6 +46,10 @@ type Stats struct {
 	Cost      float64 `json:"cost"`
 	CostKnown bool    `json:"costKnown"`
 	Seconds   float64 `json:"seconds"`
+	// Set only when the session cost is known or the provider is local.
+	EnergyWhEstimate       *float64 `json:"energy_wh_estimate,omitempty"`
+	EnergyNote             string   `json:"energy_note,omitempty"`
+	GridKgPerKWhAssumption *float64 `json:"grid_kg_per_kwh_assumption,omitempty"`
 }
 
 // Message is one event as the frontend receives it.
@@ -138,6 +142,13 @@ func (b *Bridge) translate(e agent.Event) (Message, bool) {
 	if e.Stats.Model != "" {
 		m.Stats = &Stats{Model: e.Stats.Model, Input: e.Stats.Usage.Input(), Output: e.Stats.Usage.OutputTokens,
 			Cost: e.Stats.Cost, CostKnown: e.Stats.CostKnown, Seconds: e.Stats.Elapsed.Seconds()}
+		if e.Stats.EnergyNote != "" {
+			wh := e.Stats.EnergyWhEstimate
+			g := e.Stats.GridKgPerKWhAssumption
+			m.Stats.EnergyWhEstimate = &wh
+			m.Stats.EnergyNote = e.Stats.EnergyNote
+			m.Stats.GridKgPerKWhAssumption = &g
+		}
 	}
 	if e.Tool != "" || e.Command != "" {
 		m.Tool, m.Arg = ui.ToolLabel(e.Tool, e.Command)
