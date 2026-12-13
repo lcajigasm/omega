@@ -2,7 +2,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 REPO    := lcajigasm/omega
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build build-signed install test lint clean formula cross capture gui gui-app gui-dmg gui-bridge gui-native gui-wails-app site audit-binary
+.PHONY: build build-signed install test lint clean formula cross capture gui gui-app gui-dmg gui-bridge gui-native gui-wails-app site audit-binary benchmark
 
 build:
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/omega ./cmd/omega
@@ -96,6 +96,10 @@ capture:
 # Size of bin/omega plus the Charm TUI packages linked into the CLI.
 audit-binary: build
 	scripts/binary_audit.sh
+
+# Synthetic dirty-tree micro-benchmark (disk large + plan). See docs/manual/benchmark.md.
+benchmark: build
+	scripts/benchmark_dirty.sh
 
 # Rewrite the Formula/omega.rb template from a SHA256SUMS file. The release
 # workflow does this when a tag is published. brew install uses

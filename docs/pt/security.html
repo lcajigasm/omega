@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Segurança · o que o omega não fará</title>
+  <meta name="description" content="Modelo de ameaças de um agente de manutenção local: classes de risco, limites MCP, quarentena e peer auth do sudo.">
+  <link rel="canonical" href="https://lcajigasm.github.io/omega/pt/security.html">
+  <link rel="alternate" hreflang="en" href="https://lcajigasm.github.io/omega/security.html">
+  <link rel="alternate" hreflang="es" href="https://lcajigasm.github.io/omega/es/security.html">
+  <link rel="alternate" hreflang="fr" href="https://lcajigasm.github.io/omega/fr/security.html">
+  <link rel="alternate" hreflang="de" href="https://lcajigasm.github.io/omega/de/security.html">
+  <link rel="alternate" hreflang="pt" href="https://lcajigasm.github.io/omega/pt/security.html">
+  <link rel="alternate" hreflang="x-default" href="https://lcajigasm.github.io/omega/security.html">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#f3efe6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#131210" media="(prefers-color-scheme: dark)">
+  <script>(function(){try{var t=localStorage.getItem("omega-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css?v=21">
+</head>
+<body class="page">
+  <a class="skip" href="#main">Saltar para o conteúdo</a>
+  <header class="top">
+    <div class="top-in">
+      <a class="brand" href="./" aria-label="Início do omega"><span class="brand-mark" aria-hidden="true">Ω</span><span>omega</span></a>
+      <div class="top-actions">
+        <details class="lang">
+          <summary aria-label="Idioma"><span>pt</span></summary>
+          <ul>
+            <li><a href="../security.html" lang="en" hreflang="en" data-lang="en">English</a></li>
+            <li><a href="../es/security.html" lang="es" hreflang="es" data-lang="es">Español</a></li>
+            <li><a href="../fr/security.html" lang="fr" hreflang="fr" data-lang="fr">Français</a></li>
+            <li><a href="../de/security.html" lang="de" hreflang="de" data-lang="de">Deutsch</a></li>
+            <li><a href="../pt/security.html" lang="pt" hreflang="pt" data-lang="pt" aria-current="true">Português</a></li>
+          </ul>
+        </details>
+        <a class="btn btn-ink btn-sm" href="./">Voltar ao início</a>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+      <h1>Segurança</h1>
+      <p>O omega corre na tua máquina. Não tem conta nem telemetria. O problema duro não é cifrar tráfego para nós — é impedir que um agente prestável (ou um prompt comprometido) destrua os ficheiros errados.</p>
+
+      <h2>Modelo de ameaças</h2>
+      <p>Assume: modelo curioso ou jailbroken, página maliciosa no contexto, ou outro processo local. Defesas: classificador de risco antes de cada ação de shell; formas bloqueadas (<code>rm -rf ~</code>, ficheiros de credenciais, pipe-to-shell); confirmação sempre para prune Docker; stdin fechado; scrubbing de segredos; cartões humanos para o perigoso.</p>
+
+      <h2>O que o MCP não pode fazer</h2>
+      <p>O servidor MCP é danger-free. Pode ler estado, definir limites de disco, aplicar checks de assistente e libertar espaço só pelas vias do omega (Lixo / quarentena, dry-run por omissão). Não há ferramenta MCP de purge permanente, approve tipado, shell arbitrário nem <code>rm</code> cru. Acrescentar um purge permanente seria uma regressão — ver o comentário no topo de <code>internal/cli/mcp.go</code>.</p>
+
+      <h2>Limpezas e desfazer</h2>
+      <p>Limpezas em lote preferem o Lixo ou um journal de quarentena com digest (<code>omega plan</code> / <code>plan apply</code>). <code>omega restore</code> recupera. Audit log encadeado. Alguns caches de gestores ainda apagam in-place — lacuna no backlog.</p>
+
+      <h2>Acesso de administrador</h2>
+      <p>Quando é preciso sudo, o omega mostra um cartão de palavra-passe. O bridge askpass só responde a um processo arrancado pelo próprio sudo (peer creds em Unix). No Windows o bridge não arranca sem peer auth. A palavra-passe não é registada nem enviada ao modelo.</p>
+
+      <h2>Reportar problemas</h2>
+      <p>Relatórios de segurança: advisory privado no GitHub em <a href="https://github.com/lcajigasm/omega">lcajigasm/omega</a>, ou issue público sem dados sensíveis. Prefere impacto e reprodução segura a uma cadeia de exploit completa.</p>
+
+      <a class="btn btn-ink" href="./">Voltar ao início</a>
+  </main>
+  <footer class="footer">
+    <div class="footer-in">
+      <p class="brand"><span class="brand-mark" aria-hidden="true">Ω</span><span>omega</span></p>
+      <ul class="footer-links">
+        <li><a href="https://github.com/lcajigasm/omega">GitHub</a></li>
+        <li><a href="compare.html">Comparar</a></li>
+        <li><a href="security.html" aria-current="page">Segurança</a></li>
+        <li><a href="privacy.html">Privacidade</a></li>
+        <li><a href="https://github.com/lcajigasm/omega/blob/main/LICENSE">Licença (termos)</a></li>
+      </ul>
+      <ul class="footer-langs" aria-label="Idioma">
+        <li><a href="../security.html" lang="en" hreflang="en" data-lang="en">English</a></li>
+        <li><a href="../es/security.html" lang="es" hreflang="es" data-lang="es">Español</a></li>
+        <li><a href="../fr/security.html" lang="fr" hreflang="fr" data-lang="fr">Français</a></li>
+        <li><a href="../de/security.html" lang="de" hreflang="de" data-lang="de">Deutsch</a></li>
+        <li><a href="../pt/security.html" lang="pt" hreflang="pt" data-lang="pt" aria-current="true">Português</a></li>
+      </ul>
+    </div>
+  </footer>
+  <script src="../main.js?v=21"></script>
+</body>
+</html>

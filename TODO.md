@@ -574,11 +574,16 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
 
 ## 7. Backlog: experiencia, distribución y go-to-market (P2–P3)
 
-- [ ] **P2 — Website: comparativa pública omega vs topgrade vs Mole vs Void**
+- [x] **P2 — Website: comparativa pública omega vs topgrade vs Mole vs Void**
   - Tabla honesta + GIFs de “step fails → fix”.
-- [ ] **P2 — Benchmark reproducible**
+  - **Hecho:** [`compare.html`](https://lcajigasm.github.io/omega/compare.html) (5 idiomas);
+    demo apunta al session player + `scripts/capture.sh` hasta clip dedicado.
+- [x] **P2 — Benchmark reproducible**
   - Escenario CI: máquina sucia sintética; bytes liberados, tiempo,
     intervenciones humanas, fallos recuperados.
+  - **Hecho:** `make benchmark` / [`scripts/benchmark_dirty.sh`](scripts/benchmark_dirty.sh)
+    + [`docs/manual/benchmark.md`](docs/manual/benchmark.md). Fallos recuperados =
+    reserva (0 en el harness sintético).
 - [ ] **P2 — Onboarding de 60 segundos en GUI**
   - Provider → analyze → quick; sin jerga de steps.
 - [ ] **P2 — Telemetría opt-in anónima de crashes/features**
@@ -595,8 +600,10 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
 - [ ] **P3 — Demo interactiva web (WASM) más allá del clasificador**
 - [ ] **P3 — Traducir website y man a los 5 idiomas de la UI**
 - [ ] **P3 — Programa de design partners** (power users Mole + topgrade)
-- [ ] **P3 — Changelog orientado a beneficios** en cada release
-- [ ] **P3 — Página de seguridad** (threat model, qué MCP no puede hacer)
+- [x] **P3 — Changelog orientado a beneficios** en cada release
+  - **Hecho:** plantilla [`docs/changelog-style.md`](docs/changelog-style.md).
+- [x] **P3 — Página de seguridad** (threat model, qué MCP no puede hacer)
+  - **Hecho:** [`security.html`](https://lcajigasm.github.io/omega/security.html) (5 idiomas).
 - [ ] **P3 — Compatibilidad Apple Intelligence / on-device** cuando el
   context window lo permita (hoy documentado como insuficiente)
 

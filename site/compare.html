@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{t "compare.title"}}</title>
+  <meta name="description" content="{{attr "compare.description"}}">
+  <link rel="canonical" href="{{.URL}}">
+{{range langs}}  <link rel="alternate" hreflang="{{.Code}}" href="{{.URL}}">
+{{end}}  <link rel="alternate" hreflang="x-default" href="{{.DefaultURL}}">
+  <link rel="icon" href="{{.Root}}favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#f3efe6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#131210" media="(prefers-color-scheme: dark)">
+  <script>(function(){try{var t=localStorage.getItem("omega-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{.Root}}styles.css?v=21">
+</head>
+<body class="page">
+  <a class="skip" href="#main">{{t "page.1"}}</a>
+  <header class="top">
+    <div class="top-in">
+      <a class="brand" href="./" aria-label="{{attr "nav.2"}}"><span class="brand-mark" aria-hidden="true">Ω</span><span>omega</span></a>
+      <div class="top-actions">
+        <details class="lang">
+          <summary aria-label="{{attr "nav.language"}}"><span>{{.Lang}}</span></summary>
+          <ul>
+{{range langs}}            <li><a href="{{.Href}}" lang="{{.Code}}" hreflang="{{.Code}}" data-lang="{{.Code}}"{{if .Current}} aria-current="true"{{end}}>{{.Name}}</a></li>
+{{end}}          </ul>
+        </details>
+        <a class="btn btn-ink btn-sm" href="./">{{t "compare.back"}}</a>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+      <h1>{{t "compare.h1"}}</h1>
+      <p>{{t "compare.intro"}}</p>
+
+      <h2>{{t "compare.h2_table"}}</h2>
+      <p class="page-note">{{t "compare.note"}}</p>
+      <div class="page-table-wrap">
+        <table class="page-table">
+          <thead>
+            <tr>
+              <th scope="col">{{t "compare.th_cap"}}</th>
+              <th scope="col">{{t "compare.th_omega"}}</th>
+              <th scope="col">{{t "compare.th_topgrade"}}</th>
+              <th scope="col">{{t "compare.th_mole"}}</th>
+              <th scope="col">{{t "compare.th_void"}}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">{{t "compare.r1c"}}</th><td>{{t "compare.r1o"}}</td><td>{{t "compare.r1t"}}</td><td>{{t "compare.r1m"}}</td><td>{{t "compare.r1v"}}</td></tr>
+            <tr><th scope="row">{{t "compare.r2c"}}</th><td>{{t "compare.r2o"}}</td><td>{{t "compare.r2t"}}</td><td>{{t "compare.r2m"}}</td><td>{{t "compare.r2v"}}</td></tr>
+            <tr><th scope="row">{{t "compare.r3c"}}</th><td>{{t "compare.r3o"}}</td><td>{{t "compare.r3t"}}</td><td>{{t "compare.r3m"}}</td><td>{{t "compare.r3v"}}</td></tr>
+            <tr><th scope="row">{{t "compare.r4c"}}</th><td>{{t "compare.r4o"}}</td><td>{{t "compare.r4t"}}</td><td>{{t "compare.r4m"}}</td><td>{{t "compare.r4v"}}</td></tr>
+            <tr><th scope="row">{{t "compare.r5c"}}</th><td>{{t "compare.r5o"}}</td><td>{{t "compare.r5t"}}</td><td>{{t "compare.r5m"}}</td><td>{{t "compare.r5v"}}</td></tr>
+            <tr><th scope="row">{{t "compare.r6c"}}</th><td>{{t "compare.r6o"}}</td><td>{{t "compare.r6t"}}</td><td>{{t "compare.r6m"}}</td><td>{{t "compare.r6v"}}</td></tr>
+            <tr><th scope="row">{{t "compare.r7c"}}</th><td>{{t "compare.r7o"}}</td><td>{{t "compare.r7t"}}</td><td>{{t "compare.r7m"}}</td><td>{{t "compare.r7v"}}</td></tr>
+            <tr><th scope="row">{{t "compare.r8c"}}</th><td>{{t "compare.r8o"}}</td><td>{{t "compare.r8t"}}</td><td>{{t "compare.r8m"}}</td><td>{{t "compare.r8v"}}</td></tr>
+            <tr><th scope="row">{{t "compare.r9c"}}</th><td>{{t "compare.r9o"}}</td><td>{{t "compare.r9t"}}</td><td>{{t "compare.r9m"}}</td><td>{{t "compare.r9v"}}</td></tr>
+            <tr><th scope="row">{{t "compare.r10c"}}</th><td>{{t "compare.r10o"}}</td><td>{{t "compare.r10t"}}</td><td>{{t "compare.r10m"}}</td><td>{{t "compare.r10v"}}</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>{{t "compare.h2_why"}}</h2>
+      <p>{{t "compare.why"}}</p>
+
+      <h2>{{t "compare.h2_demo"}}</h2>
+      <p>{{t "compare.demo"}}</p>
+
+      <a class="btn btn-ink" href="./">{{t "compare.back"}}</a>
+  </main>
+  <footer class="footer">
+    <div class="footer-in">
+      <p class="brand"><span class="brand-mark" aria-hidden="true">Ω</span><span>omega</span></p>
+      <ul class="footer-links">
+        <li><a href="https://github.com/lcajigasm/omega">GitHub</a></li>
+        <li><a href="compare.html" aria-current="page">{{t "footer.6"}}</a></li>
+        <li><a href="security.html">{{t "footer.7"}}</a></li>
+        <li><a href="privacy.html">{{t "footer.3"}}</a></li>
+        <li><a href="https://github.com/lcajigasm/omega/blob/main/LICENSE">{{t "footer.4"}}</a></li>
+      </ul>
+      <ul class="footer-langs" aria-label="{{attr "nav.language"}}">
+{{range langs}}        <li><a href="{{.Href}}" lang="{{.Code}}" hreflang="{{.Code}}" data-lang="{{.Code}}"{{if .Current}} aria-current="true"{{end}}>{{.Name}}</a></li>
+{{end}}      </ul>
+    </div>
+  </footer>
+  <script src="{{.Root}}main.js?v=21"></script>
+</body>
+</html>
