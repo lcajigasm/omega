@@ -21,6 +21,7 @@ require (
 	github.com/tidwall/sjson v1.2.5
 	github.com/wailsapp/wails/v3 v3.1.0
 	github.com/yuin/goldmark v1.7.17
+	golang.org/x/sys v0.49.0
 	golang.org/x/term v0.47.0
 	howett.net/plist v1.0.2-0.20250314012144-ee69052608d9
 )
@@ -74,6 +75,5 @@ require (
 	go.yaml.in/yaml/v4 v4.0.0-rc.2 // indirect
 	golang.org/x/net v0.60.0 // indirect
 	golang.org/x/sync v0.23.0 // indirect
-	golang.org/x/sys v0.49.0 // indirect
 	golang.org/x/text v0.42.0 // indirect
 )

@@ -7,7 +7,8 @@ import (
 	"syscall"
 )
 
-func fileIDFromInfo(info fs.FileInfo) (fileID, bool) {
+func fileIDFrom(path string, info fs.FileInfo) (fileID, bool) {
+	_ = path
 	st, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
 		return fileID{}, false

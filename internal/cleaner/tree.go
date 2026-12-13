@@ -39,7 +39,7 @@ func BuildDirTree(ctx context.Context, dir string, opts ScanOptions, depth int) 
 	seen := map[fileID]struct{}{}
 
 	st, err := walk(ctx, dir, opts, func(path string, info fs.FileInfo) {
-		if id, ok := fileIDFromInfo(info); ok {
+		if id, ok := fileIDFrom(path, info); ok {
 			if _, dup := seen[id]; dup {
 				return
 			}

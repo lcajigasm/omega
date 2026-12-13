@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -237,7 +236,7 @@ func rcFiles() []string {
 	case "fish":
 		return []string{filepath.Join(h, ".config", "fish", "config.fish")}
 	case "powershell":
-		if runtime.GOOS == "windows" {
+		if Current().OS == "windows" {
 			return []string{filepath.Join(h, "Documents", "PowerShell", "Microsoft.PowerShell_profile.ps1")}
 		}
 		return []string{filepath.Join(h, ".config", "powershell", "Microsoft.PowerShell_profile.ps1")}
