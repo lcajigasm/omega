@@ -81,8 +81,8 @@ func TestFreeSpacePreflight(t *testing.T) {
 	if !strings.Contains(spaceCheck, "/System/Volumes/Data") || !strings.Contains(spaceCheck, "OMEGA_MIN_FREE_GB:-10") {
 		t.Errorf("the check must read the data volume with a 10 GB default: %s", spaceCheck)
 	}
-	// Windows keeps a plain topgrade.
-	if c := ids(For("windows"))["topgrade"].Command; c != "topgrade --yes --no-retry --skip-notify" {
+	// Windows keeps a plain topgrade (modern flags; no shell probe).
+	if c := ids(For("windows"))["topgrade"].Command; c != "topgrade --yes "+topgradeFlagsModern {
 		t.Errorf("Windows topgrade: %q", c)
 	}
 }
@@ -231,8 +231,11 @@ func TestTopgradeCommand(t *testing.T) {
 		args := filepath.Join(home, "args")
 		// topgrade records its arguments and the configuration it was given,
 		// and does what pre_sudo does when the configuration asks for it.
+		// Fake topgrade 18: --help advertises the modern flags; otherwise it
+		// records argv and behaves like pre_sudo / dry-run for the tests.
 		bin := fakeBin(t, map[string]string{
-			"topgrade": `echo "$*" > "` + args + `"
+			"topgrade": `case " $* " in *" --help "*|*" -h "*) echo "Usage: topgrade"; echo "      --no-ask-retry"; echo "      --notify-end"; exit 0;; esac
+echo "$*" > "` + args + `"
 if [ "$1" = --config ]; then cat "$2"; echo; cat "$(sed -n "s/.*'\\(.*omega-nosudo.toml\\)'.*/\\1/p" "$2")"; exit 0; fi
 grep -qs 'pre_sudo = true' "$XDG_CONFIG_HOME"/topgrade.d/*.toml && { sudo -v || { echo "Failed to elevate permissions"; exit 1; }; }
 echo upgraded`,
@@ -240,11 +243,12 @@ echo upgraded`,
 			"docker": `exit 1`, // the daemon is down
 		})
 		env := []string{"HOME=" + home, "XDG_CONFIG_HOME=" + cfg, "OMEGA_MIN_FREE_GB=0"}
+		wantModern := "--yes " + topgradeFlagsModern
 
 		// Without pre_sudo nothing changes.
 		out, code := run(t, sh, topgradeCommand("linux", false), bin, env...)
 		got, _ := os.ReadFile(args)
-		if code != 0 || strings.Contains(out, "omega:") || strings.TrimSpace(string(got)) != "--yes --no-retry --skip-notify" {
+		if code != 0 || strings.Contains(out, "omega:") || strings.TrimSpace(string(got)) != wantModern {
 			t.Errorf("%s: no sudo in the configuration: exit %d, %q, args %q", sh, code, out, got)
 		}
 
@@ -258,7 +262,7 @@ echo upgraded`,
 			filepath.Join(cfg, "topgrade.d", "omega.toml") + "', '"
 		if code != 0 || !strings.Contains(out, "turns that off") || !strings.Contains(out, wantPaths) ||
 			!strings.Contains(out, "omega-nosudo.toml']") || !strings.Contains(out, "pre_sudo = false\nsudo_loop = false") ||
-			!strings.HasSuffix(strings.TrimSpace(string(got)), "--yes --no-retry --skip-notify --disable system") {
+			!strings.HasSuffix(strings.TrimSpace(string(got)), wantModern+" --disable system") {
 			t.Errorf("%s: with pre_sudo: exit %d, %q, args %q", sh, code, out, got)
 		}
 		leftovers, _ := filepath.Glob(filepath.Join(os.TempDir(), "omega-topgrade.*"))
@@ -272,8 +276,9 @@ echo upgraded`,
 		// (the fake topgrade fails at its sudo check, as the real one would).
 		out, _ = run(t, sh, topgradeCommand("darwin", true), bin, env...)
 		got, _ = os.ReadFile(args)
+		wantPreview := "--dry-run " + topgradeFlagsModern + " --disable system --disable containers"
 		if !strings.Contains(out, "needs sudo") || !strings.Contains(out, "will fail at the sudo step") ||
-			strings.TrimSpace(string(got)) != "--dry-run --no-retry --skip-notify --disable system --disable containers" {
+			strings.TrimSpace(string(got)) != wantPreview {
 			t.Errorf("%s: preview: %q, args %q", sh, out, got)
 		}
 
@@ -285,6 +290,27 @@ echo upgraded`,
 		os.WriteFile(filepath.Join(cfg, "topgrade.d", "omega.toml"), []byte("[misc]\n# sudo_loop = true\n"), 0o644)
 		if out, _ := run(t, sh, topgradeCommand("darwin", true), bin, env...); strings.Contains(out, "needs sudo") {
 			t.Errorf("%s: a commented line counted: %q", sh, out)
+		}
+	}
+}
+
+// Topgrade < 18 has no --no-ask-retry: the probe must fall back to legacy flags.
+func TestTopgradeFlagsLegacyFallback(t *testing.T) {
+	for _, sh := range shells(t) {
+		home := t.TempDir()
+		args := filepath.Join(home, "args")
+		bin := fakeBin(t, map[string]string{
+			"topgrade": `case " $* " in *" --help "*|*" -h "*) echo "Usage: topgrade"; echo "      --no-retry"; echo "      --skip-notify"; exit 0;; esac
+echo "$*" > "` + args + `"; echo upgraded`,
+			"docker": `exit 0`,
+		})
+		env := []string{"HOME=" + home, "OMEGA_MIN_FREE_GB=0"}
+		if _, code := run(t, sh, topgradeCommand("linux", false), bin, env...); code != 0 {
+			t.Errorf("%s: exit %d", sh, code)
+		}
+		got, _ := os.ReadFile(args)
+		if strings.TrimSpace(string(got)) != "--yes "+topgradeFlagsLegacy {
+			t.Errorf("%s: legacy flags: got %q", sh, got)
 		}
 	}
 }

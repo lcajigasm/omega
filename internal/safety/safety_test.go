@@ -10,7 +10,8 @@ func TestClassify(t *testing.T) {
 		{"brew outdated", Safe},
 		{"df -h / && du -sh ~/Library/Caches 2>/dev/null", Safe},
 		{"brew list | grep node", Safe},
-		{"topgrade --dry-run --no-retry", Safe},
+		{"topgrade --dry-run --no-ask-retry --notify-end never", Safe},
+		{"topgrade --dry-run --no-retry", Safe}, // legacy topgrade < 18
 		{"mo clean --dry-run", Safe},
 		{"cat ~/.config/topgrade.toml 2>&1", Safe},
 		{"find ~/Library/Caches -maxdepth 1", Safe},

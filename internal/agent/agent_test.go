@@ -358,12 +358,21 @@ func TestFollowUpHints(t *testing.T) {
 		"Cannot connect to the Docker daemon at unix:///x. Is the docker daemon running?": "docker-start",
 		"zsh: command not found: mas":                                      "install",
 		"✓ Skipping sudo-required optimizations: admin access not granted": "omega --sudo",
+		"error: unexpected argument '--no-retry' found":                    "KNOWN CATALOG BUG",
+		"omega: docker.disk: Docker Desktop is open: quit it first":        "Quit Docker Desktop",
+		"NOTE: the per-user privacy database is sealed":                    "sealed",
 		"all good": "",
 	} {
 		got := followUpHint(out)
 		if (want == "") != (got == "") || !strings.Contains(got, want) {
 			t.Errorf("followUpHint(%q) = %q, want it to mention %q", out, got, want)
 		}
+	}
+}
+
+func TestTopgradeFlagMismatchIsBenign(t *testing.T) {
+	if !benignFailure("error: unexpected argument '--no-retry' found\n  tip: a similar argument exists: '--no-ask-retry'") {
+		t.Fatal("topgrade 18 flag mismatch must not escalate to the stronger model")
 	}
 }
 

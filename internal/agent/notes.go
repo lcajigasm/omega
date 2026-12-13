@@ -101,8 +101,14 @@ func (a *Agent) readOnlyDenial(tool, command, what string) (string, bool) {
 	if a.Mode() != ModeReadOnly {
 		return "", false
 	}
+	// Ultra audit is read-only for system changes, but may still record
+	// findings (pending/remember) so the next stage does not rediscover them.
+	if a.opts.Audit != nil && (tool == "pending" || tool == "remember") {
+		return "", false
+	}
 	why := "Not saved: this run is read-only (--dry-run or read-only mode), so " + what + " was not written. " +
 		"Say in your summary what you would have recorded."
+	a.noteDenial()
 	a.emit(Event{Kind: EvDenied, Tool: tool, Command: command, Reason: why})
 	return why, true
 }

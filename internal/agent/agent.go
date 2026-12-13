@@ -162,7 +162,17 @@ type Agent struct {
 	deep       *deepclean.Report
 	conclusion string // the last thing the model wrote: what the session concluded
 	lastCall   uint64 // numbers the shell calls, for the transcript (under mu)
+
+	// deniedCount counts safety/user denials in this session. Past
+	// deniedBudget the model is told to stop exploring and plan from
+	// evidence already gathered (ultra token waste on DENIED loops).
+	deniedCount int
+	denyNoted   bool
 }
+
+// deniedBudget is how many DENIED results a stage may accumulate before
+// the prompt forces early planning instead of more exploration.
+const deniedBudget = 8
 
 // nextCall numbers a tool call: two identical commands of one batch run
 // at the same time and must not share their place in the transcript.
@@ -699,6 +709,15 @@ func (a *Agent) applyChanges(text string) string {
 	a.mu.Lock()
 	next, notes := a.nextModel, a.notes
 	a.nextModel, a.notes = "", nil
+	denyStop := a.deniedCount >= deniedBudget && !a.denyNoted
+	if denyStop {
+		a.denyNoted = true
+		notes = append(notes, fmt.Sprintf(
+			"DENIED BUDGET: this stage already hit %d refusals (safety policy or read-only). "+
+				"Stop exploring with run_command/fetch_url/read_file probes. "+
+				"Plan from evidence already gathered (plan_actions / propose_actions) or summarise and end the stage.",
+			a.deniedCount))
+	}
 	a.mu.Unlock()
 	if next != "" && next != a.currentModel() {
 		a.mu.Lock()
@@ -715,6 +734,13 @@ func (a *Agent) applyChanges(text string) string {
 		return note
 	}
 	return text + "\n\n" + note
+}
+
+// noteDenial records a DENIED event toward the stage budget.
+func (a *Agent) noteDenial() {
+	a.mu.Lock()
+	a.deniedCount++
+	a.mu.Unlock()
 }
 
 // switchModel moves the conversation to another model. A provider can
@@ -775,6 +801,7 @@ func (a *Agent) escalate(why string) {
 // for writes to the files that decide what runs at login.
 func (a *Agent) authorize(ctx context.Context, tool, command, reason string, risk safety.Risk, always bool) (bool, string) {
 	deny := func(why string) (bool, string) {
+		a.noteDenial()
 		a.emit(Event{Kind: EvDenied, Tool: tool, Command: command, Reason: why})
 		return false, why
 	}

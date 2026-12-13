@@ -66,6 +66,29 @@ func TestAuditPlansAndRunsNothing(t *testing.T) {
 	}
 }
 
+func TestPlanActionsRefuseManualOnlyAndPermReset(t *testing.T) {
+	sandbox(t)
+	plan := NewPlan()
+	opts := Options{Ultra: true, ReadOnly: true, Audit: plan, Task: TaskMac, SkipDetect: true}
+	res, _, _ := drive(t, opts, Approve,
+		call("1", "plan_actions", map[string]any{"actions": []any{
+			map[string]any{"id": "tcc-reset", "title": "Reset App Management", "why": "duplicate node rows under App Management",
+				"what": "resets TCC for all apps and they ask again", "risk": "dangerous", "evidence": "inventory said TCC is sealed",
+				"apply": "manual-only", "steps": []any{map[string]any{"tool": "mac_change", "input": map[string]any{"change": "perm-reset-all:SystemPolicyAppBundles", "reason": "r"}}}},
+			planned("hotkey", map[string]any{"tool": "mac_change", "input": map[string]any{"change": "hotkey-manual:com.openai.chat:x", "reason": "r"}}),
+		}}),
+	)
+	got := res[0].Content
+	for _, want := range []string{"manual-only", "hotkey-manual"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("plan_actions should refuse %q:\n%s", want, got)
+		}
+	}
+	if n, _ := plan.Count(); n != 0 {
+		t.Fatalf("no actions should be added: %d", n)
+	}
+}
+
 // The plan is carried out without a model and without a card: the tick is
 // the approval. A step that fails ends its action, not the others.
 func TestExecutorRunsExactlyThePlannedSteps(t *testing.T) {

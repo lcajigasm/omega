@@ -23,7 +23,7 @@ type hint struct {
 var hints = []hint{
 	{Tool: "topgrade", Bin: "topgrade",
 		Config: []string{"~/.config/topgrade.toml", "~/.config/topgrade.d/"},
-		Check:  []string{"topgrade --config-reference", "topgrade --dry-run --no-retry"},
+		Check:  []string{"topgrade --config-reference", "topgrade --dry-run --no-ask-retry --notify-end never"},
 		Ideas: "disable steps that are not installed or not wanted, [misc] cleanup, [brew] autoremove/greedy_cask, run steps the user runs by hand in [commands]. " +
 			"pre_sudo = true and sudo_loop = true run sudo -v before any step and stop the whole run when sudo is not available (an unattended run, " +
 			"no --sudo); under omega neither is needed, because omega's sudo helper answers each step that needs it: do not add them, and do not " +

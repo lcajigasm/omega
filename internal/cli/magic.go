@@ -90,7 +90,7 @@ func magicCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return runMagic(w, here, chosen, f)
+			return runMagic(w, here, chosen, f, only)
 		},
 	}
 	bindSuiteFlags(c, &f, &skip, &only, &review)
@@ -117,7 +117,7 @@ func runMagicCheckOnly(w io.Writer, f runFlags) error {
 
 // runMagic runs Step 0 (permissions preflight & guided setup) followed by the
 // complete two-stage suite (copying omega ultra).
-func runMagic(w io.Writer, here []fullStage, chosen map[string]bool, f runFlags) error {
+func runMagic(w io.Writer, here []fullStage, chosen map[string]bool, f runFlags, only []string) error {
 	ok, err := runMagicPreflight(w, f)
 	if err != nil {
 		return err
@@ -126,7 +126,7 @@ func runMagic(w io.Writer, here []fullStage, chosen map[string]bool, f runFlags)
 		say(w, ui.MarkSkip, i18n.T("magic.preflight_cancelled"))
 		return nil
 	}
-	return runSuite(w, here, chosen, f, magicSuiteConfig())
+	return runSuite(w, here, chosen, f, magicSuiteConfig(), only)
 }
 
 // runMagicPreflight checks all permissions before the suite starts. If all

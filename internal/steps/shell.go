@@ -187,6 +187,21 @@ const topgradeNoPreSudo = `c="${XDG_CONFIG_HOME:-$HOME/.config}"; [ -f "$c/topgr
 	`awk '{ printf "%s\047%s\047", (NR > 1 ? ", " : ""), $0 }'; printf ']\n'; } > "$d/topgrade.toml"; ` +
 	`echo "omega: this topgrade configuration asks for sudo at the start (pre_sudo or sudo_loop), which stops the whole run when sudo is not available; omega turns that off for this run. The steps that need sudo ask omega for it when they run (or fail on their own without it: run omega with --sudo to include them)."; `
 
+// topgradeFlagsModern are the non-interactive flags for topgrade 18+.
+// topgrade 18 renamed --no-retry → --no-ask-retry and replaced --skip-notify
+// with --notify-end never.
+const topgradeFlagsModern = `--no-ask-retry --notify-end never`
+
+// topgradeFlagsLegacy are the flags topgrade < 18 accepted.
+const topgradeFlagsLegacy = `--no-retry --skip-notify`
+
+// topgradeFlagsShell defines omega_tg_flags, which picks modern or legacy
+// flags by probing `topgrade --help` at runtime so one omega binary works
+// on both generations.
+const topgradeFlagsShell = `omega_tg_flags() { ` +
+	`if topgrade --help 2>&1 | grep -Fq -- '--no-ask-retry'; then ` +
+	`echo '` + topgradeFlagsModern + `'; else echo '` + topgradeFlagsLegacy + `'; fi; }`
+
 // topgradeCommand is the topgrade step on a POSIX system.
 //
 // On a Mac topgrade's `system` step (softwareupdate --install --all) is
@@ -203,15 +218,16 @@ const topgradeNoPreSudo = `c="${XDG_CONFIG_HOME:-$HOME/.config}"; [ -f "$c/topgr
 // (how a command would swap what sudo runs), and asks every time for one
 // that runs sudo, which a read-only preview must not.
 func topgradeCommand(goos string, dry bool) string {
-	args := `--no-retry --skip-notify`
+	args := `$(omega_tg_flags)`
 	if goos == mac {
 		args += ` --disable system`
 	}
+	prefix := topgradeFlagsShell + `; ` + topgradeSudo
 	if dry {
 		// The real run starts Docker in a pre_command when it is configured
 		// to; the preview only simulates that, so its containers step would
 		// report a failure the real run does not have.
-		return topgradeSudo +
+		return prefix +
 			`if omega_tg_sudo; then ` +
 			`echo "omega: WARNING: this topgrade configuration needs sudo at the start (pre_sudo or sudo_loop = true); in a run without sudo (no omega --sudo, nobody to type the password) topgrade will fail at the sudo step. ` +
 			`omega's topgrade step turns that check off, so only the steps that need sudo fail; run omega with --sudo to include them."; fi; ` +
@@ -219,7 +235,7 @@ func topgradeCommand(goos string, dry bool) string {
 			`echo "omega: Docker is not running, so this preview leaves out topgrade's containers step"; ` +
 			`topgrade --dry-run ` + args + ` --disable containers; else topgrade --dry-run ` + args + `; fi`
 	}
-	return topgradeSudo + spaceCheck + `omega_space topgrade || exit 1; ` +
+	return prefix + spaceCheck + `omega_space topgrade || exit 1; ` +
 		`if omega_tg_sudo; then ` + topgradeNoPreSudo +
 		`topgrade --config "$d/topgrade.toml" --yes ` + args + `; rc=$?; rm -f "$d/topgrade.toml" "$d/omega-nosudo.toml"; rmdir "$d"; (exit $rc); ` +
 		`else topgrade --yes ` + args + `; fi`

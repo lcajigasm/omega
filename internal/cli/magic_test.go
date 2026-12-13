@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"strings"
@@ -40,6 +41,7 @@ func setupMagicSeams(t *testing.T, checks []macos.AccessCheck) {
 	oldPreflight := magicPreflightUI
 	oldStart := startTask
 	oldFree := freeSpace
+	oldSnap := agent.BuildSnapshot
 	t.Cleanup(func() {
 		goos = oldOS
 		macAccessChecks = oldChecks
@@ -48,6 +50,7 @@ func setupMagicSeams(t *testing.T, checks []macos.AccessCheck) {
 		macAccessReveal = oldReveal
 		macAccessAsk = oldAsk
 		macAccessReset = oldReset
+		agent.BuildSnapshot = oldSnap
 		magicOpenURL = oldOpenURL
 		sudoPasswordless = oldSudo
 		getKey = oldKey
@@ -69,6 +72,9 @@ func setupMagicSeams(t *testing.T, checks []macos.AccessCheck) {
 	magicTTY = func() bool { return true }
 	planScreen = func(bool) bool { return true }
 	freeSpace = func() (uint64, bool) { return 100 << 30, true }
+	agent.BuildSnapshot = func(context.Context) agent.MachineSnapshot {
+		return agent.MachineSnapshot{TopgradeOK: true, MoleOK: true, Text: "\nMACHINE SNAPSHOT (test stub)\n"}
+	}
 	_ = config.Default().Save()
 }
 
@@ -147,7 +153,7 @@ func TestMagicSkipsPreflightUIAndRunsMagicSuiteWhenReady(t *testing.T) {
 
 	here := []fullStage{{id: "clean", command: "omega clean", task: agent.TaskClean, risk: "normal"}}
 	var buf bytes.Buffer
-	if err := runMagic(&buf, here, map[string]bool{"clean": true}, runFlags{}); err != nil {
+	if err := runMagic(&buf, here, map[string]bool{"clean": true}, runFlags{}, nil); err != nil {
 		t.Fatalf("runMagic: %v", err)
 	}
 	if preflightOpened {
@@ -180,7 +186,7 @@ func TestMagicStopsWhenPreflightCancelled(t *testing.T) {
 
 	here := []fullStage{{id: "clean", command: "omega clean", task: agent.TaskClean, risk: "normal"}}
 	var buf bytes.Buffer
-	if err := runMagic(&buf, here, map[string]bool{"clean": true}, runFlags{}); err != nil {
+	if err := runMagic(&buf, here, map[string]bool{"clean": true}, runFlags{}, nil); err != nil {
 		t.Fatalf("runMagic cancel should return nil, got %v", err)
 	}
 	if !preflightOpened {
