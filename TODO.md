@@ -592,8 +592,11 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
 
 - [ ] **P2 — “Rescue mode”**: tras un update roto, snapshot + bisect del
   step culpable + rollback APFS/Btrfs/Restore Point automático opcional.
-- [ ] **P2 — Cost & carbon budget** por run (tokens + estimación energética
+- [x] **P2 — Cost & carbon budget** por run (tokens + estimación energética
   local models).
+  - **Hecho:** `omega cost estimate --tokens N` y el informe de una run
+    local muestran vatios-hora. Es una estimación (0,3 Wh por 1000 tokens
+    de salida, 0,4 kg/kWh de red), no una medida del equipo.
 - [ ] **P2 — Policies de organización** (`omega policy`): deny rules
   compartidas, allowlist de steps, firma de blueprints.
 - [ ] **P2 — Multi-machine**: export/bootstrap sync; “diff” entre dos
@@ -603,11 +606,18 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
 - [ ] **P2 — Explicabilidad**: cada tick del plan cita evidencia (comando
   dry-run, tamaño, edad, ownership).
 - [ ] **P3 — Marketplace de steps comunitarios** firmados (TOML + tests).
-- [ ] **P3 — Modo “teaching”**: explica qué haría topgrade/Mole y por qué
+- [x] **P3 — Modo “teaching”**: explica qué haría topgrade/Mole y por qué
   omega elige otra acción.
+  - **Hecho:** `omega teaching` (y `teach`) imprime una tabla estática de
+    brew, apt, trash, clean y docker frente a topgrade y Mole. Un id
+    desconocido es un error. No hay red.
 - [ ] **P3 — Integración Time Machine / restic / borg** status en health.
-- [ ] **P3 — Perfiles**: laptop batería vs desk desk; CI runner vs dev
+- [x] **P3 — Perfiles**: laptop batería vs desk desk; CI runner vs dev
   workstation.
+  - **Hecho:** `omega config set profile laptop|desk|ci|dev`. Laptop salta
+    docker-images-all, docker y simulators y baja el timeout de 45m a 15m.
+    CI salta trash y recycle-bin. Desk es el predeterminado. Dev no salta
+    brew. El resto de skip_steps se conserva.
 
 ---
 
