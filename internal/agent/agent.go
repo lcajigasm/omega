@@ -23,7 +23,13 @@ import (
 	"github.com/lcajigasm/omega/internal/sudo"
 )
 
-const maxTurns = 80
+// DefaultMaxTurns is the turn budget when neither --max-turns nor
+// config max_turns is set. FullMaxTurns is the same for a single-session
+// omega full (the desktop app and any caller that is not a guided stage).
+const (
+	DefaultMaxTurns = 80
+	FullMaxTurns    = 200
+)
 
 // maxCallsPerTurn is how many tool calls one reply of the model may run.
 const maxCallsPerTurn = 16
@@ -72,7 +78,8 @@ type Options struct {
 	Models func() string
 	// MaxCost limits the estimated session cost in USD.
 	MaxCost float64
-	// MaxTurns limits the agent turns (defaults to 80).
+	// MaxTurns limits the agent turns. 0 means no limit (same as MaxCost).
+	// Callers that want the built-in ceiling pass DefaultMaxTurns or FullMaxTurns.
 	MaxTurns int
 	// Version, Task and Command go into the transcript's header, so a run
 	// can be told apart from another later: which omega, which task and the
@@ -367,13 +374,9 @@ func (a *Agent) Run(ctx context.Context, task string) {
 			a.emit(Event{Kind: EvDone, Text: i18n.T("agent.cancelled"), Stats: a.stats()})
 			return
 		}
-		limit := maxTurns
-		if a.opts.MaxTurns > 0 {
-			limit = a.opts.MaxTurns
-		}
-		if turn >= limit {
+		if a.opts.MaxTurns > 0 && turn >= a.opts.MaxTurns {
 			a.setExit(ExitError)
-			a.emit(Event{Kind: EvError, Text: i18n.T("agent.turn_limit", limit)})
+			a.emit(Event{Kind: EvError, Text: i18n.T("agent.turn_limit", a.opts.MaxTurns)})
 			// The results of the last tools stay: they go with the next
 			// message. Dropping them leaves the model's tool calls without
 			// an answer, and the provider then refuses every message.

@@ -35,6 +35,29 @@ func TestSetConfigLanguageTakesEffectAtOnce(t *testing.T) {
 	}
 }
 
+func TestSetConfigMaxTurns(t *testing.T) {
+	isolate(t, nil)
+	if err := SetConfig("max_turns", "200"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load()
+	if err != nil || cfg.MaxTurns == nil || *cfg.MaxTurns != 200 {
+		t.Fatalf("max_turns: %v %v", cfg.MaxTurns, err)
+	}
+	if err := SetConfig("max_turns", "0"); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, _ = config.Load(); cfg.MaxTurns == nil || *cfg.MaxTurns != 0 {
+		t.Fatalf("max_turns 0: %v", cfg.MaxTurns)
+	}
+	if err := SetConfig("max_turns", "-1"); err == nil {
+		t.Error("negative max_turns accepted")
+	}
+	if err := SetConfig("max_turns", "x"); err == nil {
+		t.Error("non-number max_turns accepted")
+	}
+}
+
 func TestSkipStep(t *testing.T) {
 	isolate(t, nil)
 	id := steps.All[0].ID

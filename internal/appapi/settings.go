@@ -5,6 +5,7 @@ package appapi
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -87,6 +88,15 @@ func SetConfig(k, v string) error {
 			return fmt.Errorf("%s", i18n.T("config.bad_duration", err))
 		}
 		cfg.Timeout = v
+	case "max_turns":
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil {
+			return fmt.Errorf("%s", i18n.T("config.bad_max_turns", -1))
+		}
+		if n < 0 {
+			return fmt.Errorf("%s", i18n.T("config.bad_max_turns", n))
+		}
+		cfg.MaxTurns = &n
 	case "model_catalog":
 		v = strings.ToLower(strings.TrimSpace(v))
 		if v != "" && v != config.CatalogLive && v != config.CatalogOff {

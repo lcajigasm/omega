@@ -47,6 +47,30 @@ func TestEffortIsLowerCase(t *testing.T) {
 	}
 }
 
+// max_turns is a known key: 0 means no limit, a negative value is rejected.
+func TestMaxTurnsConfig(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	os.MkdirAll(Dir(), 0o755)
+	os.WriteFile(Path(), []byte("max_turns = 120\n"), 0o600)
+	cfg, err := Load()
+	if err != nil || cfg.MaxTurns == nil || *cfg.MaxTurns != 120 {
+		t.Fatalf("max_turns: %v %v", cfg.MaxTurns, err)
+	}
+	if keys := UnknownKeys(); len(keys) != 0 {
+		t.Errorf("max_turns unknown: %q", keys)
+	}
+	os.WriteFile(Path(), []byte("max_turns = 0\n"), 0o600)
+	cfg, err = Load()
+	if err != nil || cfg.MaxTurns == nil || *cfg.MaxTurns != 0 {
+		t.Fatalf("max_turns 0: %v %v", cfg.MaxTurns, err)
+	}
+	neg := -1
+	cfg.MaxTurns = &neg
+	if err := cfg.Validate(); err == nil {
+		t.Error("negative max_turns accepted")
+	}
+}
+
 // D12: keys omega does not know are reported, not dropped in silence; the
 // disk budgets must be sizes.
 func TestUnknownKeysAndBudgets(t *testing.T) {

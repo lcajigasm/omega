@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -33,6 +34,29 @@ import (
 	"github.com/lcajigasm/omega/internal/sudo"
 	"github.com/lcajigasm/omega/internal/ui"
 )
+
+// maxTurnsFlag records --max-turns, including an explicit 0 (no limit).
+type maxTurnsFlag struct{ f *runFlags }
+
+func (m *maxTurnsFlag) String() string {
+	if m.f == nil {
+		return "0"
+	}
+	return strconv.Itoa(m.f.maxTurns)
+}
+func (m *maxTurnsFlag) Type() string { return "int" }
+func (m *maxTurnsFlag) Set(s string) error {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return err
+	}
+	if n < 0 {
+		return fmt.Errorf("%s", i18n.T("err.negative", "--max-turns"))
+	}
+	m.f.maxTurns = n
+	m.f.maxTurnsSet = true
+	return nil
+}
 
 type runFlags struct {
 	provider   string
@@ -62,7 +86,10 @@ type runFlags struct {
 	failOnOutdated bool
 	failOnCritical bool
 	maxCost        float64
-	maxTurns       int
+	// maxTurns is the --max-turns value. maxTurnsSet is true when the flag
+	// was given (including --max-turns 0 for no limit).
+	maxTurns    int
+	maxTurnsSet bool
 	// share is what the stages of one guided or unattended run hand on to
 	// each other; nil for a task on its own.
 	share *stageShare
@@ -503,7 +530,7 @@ func bindAgentFlags(pf *pflag.FlagSet, f *runFlags) {
 	pf.BoolVar(&f.debug, "debug", false, "print debug-level logs to stderr")
 	_ = pf.MarkHidden("debug") // it does not print more than the regular output; use for tracing internal steps
 	pf.Float64Var(&f.maxCost, "max-cost", 0.0, i18n.T("flag.max_cost"))
-	pf.IntVar(&f.maxTurns, "max-turns", 0, i18n.T("flag.max_turns"))
+	pf.Var(&maxTurnsFlag{f: f}, "max-turns", i18n.T("flag.max_turns"))
 	markGroup(pf, groupAI, "provider", "model", "effort", "no-tui", "sudo", "prompt", "once", "auto", "max-cost", "max-turns")
 }
 
@@ -652,8 +679,9 @@ func prepareRun(task string, f runFlags) (*run, error) {
 		prompt += agent.SnapshotSuffix(snap)
 		if snap.TopgradeOK && snap.MoleOK && task == agent.TaskFix {
 			// Fix stage with healthy backends: keep the model short.
-			if f.maxTurns == 0 || f.maxTurns > 12 {
+			if !f.maxTurnsSet || f.maxTurns > 12 {
 				f.maxTurns = 12
+				f.maxTurnsSet = true
 			}
 		}
 	}
@@ -690,6 +718,22 @@ func prepareRun(task string, f runFlags) (*run, error) {
 	return &run{cfg: cfg, p: p, plan: plan, task: task, prompt: prompt, readOnly: readOnly, timeout: timeout, f: f}, nil
 }
 
+// resolveMaxTurns picks the turn budget: --max-turns wins (0 is no limit),
+// then config max_turns, then FullMaxTurns for a single-session omega full
+// or DefaultMaxTurns otherwise.
+func resolveMaxTurns(f runFlags, cfg *config.Config, task string) int {
+	if f.maxTurnsSet {
+		return f.maxTurns
+	}
+	if cfg != nil && cfg.MaxTurns != nil {
+		return *cfg.MaxTurns
+	}
+	if task == agent.TaskFull && !f.stage {
+		return agent.FullMaxTurns
+	}
+	return agent.DefaultMaxTurns
+}
+
 // agent builds the agent for a prepared run. interactive says whether
 // someone can answer follow-ups; demoInteractive is the same for --demo.
 func (r *run) agent(interactive, demoInteractive bool, sudoPassword string) *agent.Agent {
@@ -722,7 +766,7 @@ func (r *run) agent(interactive, demoInteractive bool, sudoPassword string) *age
 			return b.String()
 		},
 		MaxCost:    r.f.maxCost,
-		MaxTurns:   r.f.maxTurns,
+		MaxTurns:   resolveMaxTurns(r.f, r.cfg, r.task),
 		OneShot:    r.f.stage,
 		Unattended: r.f.unattended,
 		Version:    version,
@@ -736,7 +780,7 @@ func (r *run) agent(interactive, demoInteractive bool, sudoPassword string) *age
 		// Every change is put to the person, whatever the approval policy
 		// says and whatever was given on the command line.
 		opts.Approval, opts.AutoYes = config.ApproveAll, false
-		if opts.MaxTurns == 0 {
+		if !r.f.maxTurnsSet && r.cfg.MaxTurns == nil {
 			if opts.Audit != nil {
 				opts.MaxTurns = stageUltraTurns(r.task)
 			} else {
