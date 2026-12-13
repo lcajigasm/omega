@@ -594,14 +594,20 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
   step culpable + rollback APFS/Btrfs/Restore Point automático opcional.
 - [ ] **P2 — Cost & carbon budget** por run (tokens + estimación energética
   local models).
-- [ ] **P2 — Policies de organización** (`omega policy`): deny rules
+- [x] **P2 — Policies de organización** (`omega policy`): deny rules
   compartidas, allowlist de steps, firma de blueprints.
+  - **Hecho:** `~/.config/omega/policy.toml` con deny_substrings,
+    allow_steps y firma HMAC o ed25519 del blueprint. `omega policy
+    show|check`. Un comando denegado no llega al runner. La política no
+    permite lo que safety ya bloquea. La clave no se versiona.
 - [ ] **P2 — Multi-machine**: export/bootstrap sync; “diff” entre dos
   blueprints.
 - [ ] **P2 — Watchdog de agentes zombie** en background (hoy `agents` es
   on-demand).
-- [ ] **P2 — Explicabilidad**: cada tick del plan cita evidencia (comando
+- [x] **P2 — Explicabilidad**: cada tick del plan cita evidencia (comando
   dry-run, tamaño, edad, ownership).
+  - **Hecho:** cada mutación del plan lleva `evidence` (tamaño, edad,
+    ownership; omitempty). `omega plan show` lo imprime.
 - [ ] **P3 — Marketplace de steps comunitarios** firmados (TOML + tests).
 - [ ] **P3 — Modo “teaching”**: explica qué haría topgrade/Mole y por qué
   omega elige otra acción.
