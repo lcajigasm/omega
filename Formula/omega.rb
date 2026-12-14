@@ -6,34 +6,34 @@ class Omega < Formula
   desc "AI-driven system maintenance: updates like topgrade, cleans like Mole"
   homepage "https://github.com/lcajigasm/omega"
   license "MIT"
-  version "0.47.3"
+  version "0.47.4"
 
   on_macos do
     on_arm do
-      url "https://github.com/lcajigasm/omega/releases/download/v0.47.3/omega_0.47.3_darwin_arm64.tar.gz"
-      sha256 "6d30b4e4c77fe374fac999d92cd1451fae36498772e4e41aaaf35e747d48d0bf"
+      url "https://github.com/lcajigasm/omega/releases/download/v0.47.4/omega_0.47.4_darwin_arm64.tar.gz"
+      sha256 "6c0cee78eb15a9be1076ebe5522fbc88a5895f499fd8fb7f996c7334373aa0fc"
     end
     on_intel do
-      url "https://github.com/lcajigasm/omega/releases/download/v0.47.3/omega_0.47.3_darwin_amd64.tar.gz"
-      sha256 "f84c83b617816f09356fdf180274c42297bf27231e3652e2e12e01a7ac7f48b5"
+      url "https://github.com/lcajigasm/omega/releases/download/v0.47.4/omega_0.47.4_darwin_amd64.tar.gz"
+      sha256 "bbfa1101e3032f9cd36fcb89acb41a672bc88d908bde8cef7649c46cc6281452"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/lcajigasm/omega/releases/download/v0.47.3/omega_0.47.3_linux_arm64.tar.gz"
-      sha256 "a761b1d9051f736ad663c97c1e36f5d811d53d6424d3ffe74b1b38c051e64950"
+      url "https://github.com/lcajigasm/omega/releases/download/v0.47.4/omega_0.47.4_linux_arm64.tar.gz"
+      sha256 "41d892a1dc5e27be667fb49b1952cf33ef494a537e32a56962598201b8f713a5"
     end
     on_intel do
-      url "https://github.com/lcajigasm/omega/releases/download/v0.47.3/omega_0.47.3_linux_amd64.tar.gz"
-      sha256 "62a23987dc9a811ece82563c239566ff2a42346224e36ff12e4646b033e3af13"
+      url "https://github.com/lcajigasm/omega/releases/download/v0.47.4/omega_0.47.4_linux_amd64.tar.gz"
+      sha256 "7bec094123ac1f3b427627d5546f8f920bd203c55c43261c82e0ab03f003bf3b"
     end
   end
 
   # Windows archives are not installed by Homebrew. The release workflow
   # rewrites these checksums together with the urls above.
-  # omega_0.47.3_windows_amd64.zip sha256 19b11b8f62238085caa4641416db5a543d0970dc0bb489b06d950951f365cafd
-  # omega_0.47.3_windows_arm64.zip sha256 616e4decebed013ada2adf130125e23ec99ae6e804a042a852526fa4c908a896
+  # omega_0.47.4_windows_amd64.zip sha256 92fc17880a3c781e15ff23f383a71e510b546415fc6fb5fca862a3d720b821aa
+  # omega_0.47.4_windows_arm64.zip sha256 90e3d8ab11c7d710a59979a71091ee4fa84f14213ebbb2cb0634ed04db6fd2d0
 
   def install
     bin.install "omega"
