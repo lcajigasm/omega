@@ -510,18 +510,17 @@ jobs:
           echo "::error::could not push the formula for ${ver} to main"
           exit 1
       - name: update the tap
-        # brew install reads lcajigasm/homebrew-tap, which rewrites its own
-        # Formula/omega.rb and Casks/omega-app.rb from this repository's
-        # latest release (script/update_tap.py there). Its schedule asks for
-        # a run every 15 minutes, but GitHub delays and drops those events:
-        # on 2026-11-11 a whole day had six. So when HOMEBREW_TAP_TOKEN is
-        # set (a fine-grained token on lcajigasm/homebrew-tap with Actions
-        # and Contents read and write), the release starts that update now,
-        # waits for it, and checks that brew sees this version. The release
-        # then ends with the tap up to date, a minute or two after the tag.
+        # brew install reads lcajigasm/homebrew-tap. Push Formula/omega.rb and
+        # Casks/omega-app.rb there as soon as this release is published (same
+        # checksums as the in-repo formula step), so brew sees the tag within
+        # a minute. That needs HOMEBREW_TAP_TOKEN: a fine-grained PAT with
+        # Contents read and write on lcajigasm/homebrew-tap only (Actions is
+        # not required). The tap's own schedule still runs for other formulae
+        # and as a backstop; GitHub often delays those cron events.
         #
-        # Without the token the release is still complete: the tap follows
-        # on a scheduled run, and verify-taps (started below) waits for it.
+        # A missing token leaves the release complete and starts verify-taps.
+        # A present but rejected token fails this step so the secret is fixed
+        # instead of shipping a lag that looks like "the tap is broken".
         env:
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
@@ -530,35 +529,38 @@ jobs:
             echo "::warning::HOMEBREW_TAP_TOKEN is not set: lcajigasm/homebrew-tap picks ${TAG} up on its next scheduled run, which GitHub may delay by an hour or more. verify-taps waits for it."
             exit 0
           fi
-          export GH_TOKEN="$HOMEBREW_TAP_TOKEN"
+          ver="${TAG#v}"
           tap=lcajigasm/homebrew-tap
-          since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          # Bad/expired tokens must not fail the release: CLI/GUI archives and
-          # the formula on main are already published; the image job needs this
-          # step to succeed. verify-taps (below) or the tap schedule catches up.
-          if ! gh workflow run update.yml --repo "$tap" --ref main; then
-            echo "::warning::HOMEBREW_TAP_TOKEN could not start ${tap} update (check the secret). verify-taps waits for the schedule."
-            exit 0
+          code="$(curl -sS -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer ${HOMEBREW_TAP_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${tap}")"
+          if [ "$code" != "200" ]; then
+            echo "::error::HOMEBREW_TAP_TOKEN cannot read ${tap} (HTTP ${code}). Update the secret with a fine-grained PAT that has Contents: Read and write on lcajigasm/homebrew-tap (https://github.com/settings/personal-access-tokens)."
+            exit 1
           fi
-          run=""
-          for _ in $(seq 30); do
-            run="$(gh run list --repo "$tap" --workflow update.yml --event workflow_dispatch --limit 5 \
-              --json databaseId,createdAt --jq "[.[] | select(.createdAt >= \"$since\")][-1].databaseId // empty")"
-            [ -n "$run" ] && break
-            sleep 2
-          done
-          if [ -z "$run" ]; then
-            echo "::warning::the update on ${tap} did not start; verify-taps waits for the schedule."
-            exit 0
+          dir="$RUNNER_TEMP/homebrew-tap"
+          rm -rf "$dir"
+          git clone --depth 1 "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${tap}.git" "$dir"
+          go build -o "$RUNNER_TEMP/formula" ./internal/formula/cmd
+          "$RUNNER_TEMP/formula" -version "$ver" -sums dist/SHA256SUMS -file "$dir/Formula/omega.rb" -tap
+          "$RUNNER_TEMP/formula" -version "$ver" -sums dist/SHA256SUMS -file "$dir/Casks/omega-app.rb" -cask
+          git -C "$dir" config user.name "github-actions[bot]"
+          git -C "$dir" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$dir" add Formula/omega.rb Casks/omega-app.rb
+          if git -C "$dir" diff --cached --quiet; then
+            echo "tap already at ${ver}"
+          else
+            git -C "$dir" commit -m "omega ${ver}"
+            if ! git -C "$dir" push origin HEAD:main; then
+              echo "::error::could not push omega ${ver} to ${tap}. Check that HOMEBREW_TAP_TOKEN has Contents: Read and write (not only metadata)."
+              exit 1
+            fi
           fi
-          echo "waiting for https://github.com/${tap}/actions/runs/${run}"
-          # The tap updates other programs too: one of them failing turns
-          # its run red without touching omega. What counts is what brew
-          # reads, checked right after.
-          gh run watch "$run" --repo "$tap" --interval 5 || true
           # The contents API may answer from a cache for a minute or so.
-          python3 scripts/verify_taps.py "$TAG" --interval 15 --deadline 180
-          echo "brew install lcajigasm/tap/omega installs ${TAG#v}" >> "$GITHUB_STEP_SUMMARY"
+          python3 scripts/verify_taps.py "$TAG" --interval 10 --deadline 180
+          echo "brew install lcajigasm/tap/omega installs ${ver}" >> "$GITHUB_STEP_SUMMARY"
           echo "tap_done=true" >> "$GITHUB_ENV"
       - name: start the captures
         # The captures workflow records the README media on a pushed tag. A
