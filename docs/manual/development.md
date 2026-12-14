@@ -275,16 +275,19 @@ builds and runs the same image on every pull request. To build it here:
 docker build --build-arg VERSION=$(git describe --tags --always) -t omega .
 ```
 
-`brew install` reads [`lcajigasm/homebrew-tap`](https://github.com/lcajigasm/homebrew-tap),
-and the tap follows a release by itself: its `update` workflow reads this
-repository's latest release four times an hour and rewrites
-`Formula/omega.rb` (the command) and `Casks/omega-app.rb` (the desktop app)
-with the version and the checksums from `SHA256SUMS`. There is no pull request
-to merge. GitHub can deliver that schedule late, so when the
-`HOMEBREW_TAP_TOKEN` secret exists here (a fine-grained token with Actions
-read and write on the tap) the release starts the tap's update at once;
-without it the release is just as complete and the tap catches up on its next
-run.
+`brew install` reads [`lcajigasm/homebrew-tap`](https://github.com/lcajigasm/homebrew-tap).
+When `HOMEBREW_TAP_TOKEN` is set here, the release **pushes** that tap's
+`Formula/omega.rb` and `Casks/omega-app.rb` as soon as the archives are
+published (same checksums as the formula commit on this repo), so brew sees
+the new tag within a minute. The token is a fine-grained PAT with
+**Contents: Read and write** on `lcajigasm/homebrew-tap` only (Actions is not
+required). A rejected or expired token fails the release's tap step so it is
+fixed instead of leaving brew on the previous version.
+
+The tap's own `update` workflow still runs on a schedule (and for other
+formulae). GitHub often delays those cron events; treat it as a backstop, not
+the primary path. Without the secret the release is still complete and
+`verify-taps` waits for the schedule.
 
 `verify-taps` reads `Formula/omega.rb` and `Casks/omega-app.rb` from the tap
 on the public GitHub API (no token) and compares their version with the tag.
