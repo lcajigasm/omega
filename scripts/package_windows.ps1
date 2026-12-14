@@ -25,6 +25,7 @@ try {
     $env:CGO_ENABLED = "0"
     go build -trimpath -ldflags "-s -w -X main.version=v$ver -H windowsgui" `
         -o (Join-Path $stage "omega-gui-bridge.exe") ./cmd/omega-gui-bridge
+    if ($LASTEXITCODE -ne 0) { throw "go build omega-gui-bridge failed ($LASTEXITCODE)" }
 
     # 2. Publish native WinUI 3 app (unpackaged, self-contained Windows App SDK)
     dotnet publish windows/OmegaApp/OmegaApp.csproj `
@@ -34,6 +35,7 @@ try {
         -p:SelfContained=true `
         -p:WindowsAppSDKSelfContained=true `
         -o $stage
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish OmegaApp failed ($LASTEXITCODE)" }
 
     Copy-Item LICENSE (Join-Path $stage "LICENSE")
     Write-Output $stage

@@ -372,14 +372,16 @@ internal sealed class OmegaViews
             var card = new StackPanel { Spacing = 8, Padding = new Thickness(12) };
             card.Children.Add(new TextBlock { Text = msg.Command ?? msg.Reason ?? msg.Text ?? "Confirm", FontFamily = new FontFamily("Cascadia Mono, Consolas"), TextWrapping = TextWrapping.Wrap });
             var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            var created = new List<Button>();
             void AddBtn(string label, string dec)
             {
                 var b = new Button { Content = label };
                 b.Click += async (_, _) =>
                 {
-                    btns.IsEnabled = false;
+                    foreach (var x in created) x.IsEnabled = false;
                     if (_win.Bridge is not null) await _win.Bridge.CallVoidAsync("Confirm", id, dec);
                 };
+                created.Add(b);
                 btns.Children.Add(b);
             }
             AddBtn("Approve", "approve");
@@ -397,17 +399,21 @@ internal sealed class OmegaViews
             var pw = new PasswordBox();
             var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             var ok = new Button { Content = "Submit" };
+            var sk = new Button { Content = "Skip" };
             ok.Click += async (_, _) =>
             {
-                card.IsEnabled = false;
+                pw.IsEnabled = false;
+                ok.IsEnabled = false;
+                sk.IsEnabled = false;
                 var sec = pw.Password;
                 pw.Password = "";
                 if (_win.Bridge is not null) await _win.Bridge.CallVoidAsync("Password", id, sec);
             };
-            var sk = new Button { Content = "Skip" };
             sk.Click += async (_, _) =>
             {
-                card.IsEnabled = false;
+                pw.IsEnabled = false;
+                ok.IsEnabled = false;
+                sk.IsEnabled = false;
                 if (_win.Bridge is not null) await _win.Bridge.CallVoidAsync("Password", id, "");
             };
             btns.Children.Add(ok);
