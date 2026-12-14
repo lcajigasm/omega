@@ -34,6 +34,8 @@ jobs:
         run: shellcheck scripts/*.sh
       - name: next version
         run: scripts/next_version_test.sh
+      - name: QA reports
+        run: python3 scripts/qa_reports_test.py
       - name: tap check
         run: python3 scripts/verify_taps_test.py
       - name: workflows parse
@@ -124,6 +126,13 @@ jobs:
           else
             python3 scripts/package_smoke.py
           fi
+      - name: isolated recovery and manager failures
+        if: runner.os != 'Windows'
+        env:
+          GOMAXPROCS: "2"
+        run: |
+          python3 scripts/qa_fixture.py ./omega
+          OMEGA_BIN=./omega OMEGA_BENCH_FILES=100 scripts/benchmark_dirty.sh "$RUNNER_TEMP/bench"
       - name: interactive terminal
         if: runner.os != 'Windows'
         run: |

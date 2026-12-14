@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lcajigasm.github.io/omega/schemas/report.v1.json",
+  "title": "omega run report (--no-ai --json)",
+  "type": "object",
+  "required": ["schema", "schema_version", "task", "timestamp", "dry_run", "steps_run", "total_duration", "total_duration_ms", "summary"],
+  "properties": {
+    "schema": { "const": "omega.report" },
+    "schema_version": { "const": 1 },
+    "task": { "type": "string" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "dry_run": { "type": "boolean" },
+    "steps_run": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "category", "command", "success", "exit_code", "duration", "duration_ms", "output"],
+        "properties": {
+          "status": { "$ref": "#/$defs/status" },
+          "verified": { "type": "boolean", "description": "a measurement after the step backs status" },
+          "status_reason": { "type": "string" }
+        }
+      }
+    },
+    "would_run": { "type": "array" },
+    "skipped": { "type": "array", "items": { "$ref": "#/$defs/planned" } },
+    "settled": { "type": "array", "items": { "$ref": "#/$defs/planned" }, "description": "not run: an earlier verified result still holds" },
+    "outcomes": { "type": "object", "propertyNames": { "$ref": "#/$defs/status" }, "additionalProperties": { "type": "integer" } },
+    "interrupted": { "type": "boolean", "description": "cancelled or a step timed out; no new step started" },
+    "freed_mb": { "type": "integer" },
+    "outdated_count": { "type": "integer" },
+    "app_updates": { "type": "array" },
+    "warning_count": { "type": "integer" },
+    "total_duration": { "type": "integer", "description": "nanoseconds" },
+    "total_duration_ms": { "type": "integer" },
+    "summary": { "type": "string" }
+  },
+  "$defs": {
+    "status": { "enum": ["unchanged", "applied", "reboot_pending", "skipped", "partial", "failed", "unknown"] },
+    "planned": {
+      "type": "object",
+      "required": ["id", "name", "category", "command"],
+      "properties": { "reason": { "type": "string" }, "status": { "$ref": "#/$defs/status" } }
+    }
+  }
+}

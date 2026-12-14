@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -201,7 +203,7 @@ func diskModelsCmd() *cobra.Command {
 					Applied int `json:"applied,omitempty"`
 				}
 				o := out{DedupReport: rep}
-				if yes && rep.Wasted > 0 {
+				if yes && !dryRun && rep.Wasted > 0 {
 					o.Applied, err = agentdisk.ApplyDedup(ctx, rep, false)
 					if err != nil {
 						return err
@@ -225,14 +227,14 @@ func diskModelsCmd() *cobra.Command {
 				return nil
 			}
 			for i, g := range rep.Groups {
-				r.Section(i18n.T("disk.models_set", i+1, ui.Bytes(g.Size), ui.Bytes(g.SaveBytes)), len(g.Remove)+1)
+				r.Section(fmt.Sprintf("%d · %s × %d", i+1, ui.Bytes(g.Size), 1+len(g.Remove)), len(g.Remove)+1)
 				r.Line(i18n.T("disk.models_keep", tildePath(g.Keep)))
 				for _, p := range g.Remove {
 					r.Line(tildePath(p))
 				}
 			}
 			r.Blank()
-			r.Line(i18n.T("disk.models_total", len(rep.Groups), ui.Bytes(rep.Wasted)))
+			r.Line(fmt.Sprintf("%s logical · physical savings unknown (clones / snapshots)", ui.Bytes(rep.Wasted)))
 			if rep.Wasted == 0 {
 				return nil
 			}
@@ -563,6 +565,14 @@ func writeTree(w io.Writer, rep treeReport) {
 	r.Title("omega disk tree", i18n.T("disk.tree_detail", tildePath(rep.Folder), ui.Bytes(rep.Tree.Size)))
 	r.Blank()
 	writeScanNotes(r, rep.Stats)
+	for _, key := range slices.Sorted(maps.Keys(rep.Tree.Volumes)) {
+		v := rep.Tree.Volumes[key]
+		allocated := "?"
+		if v.Allocated != nil {
+			allocated = ui.Bytes(*v.Allocated)
+		}
+		r.Line(fmt.Sprintf("Volume %s · logical %s · allocated %s · reclaimable ?", key, ui.Bytes(v.Logical), allocated))
+	}
 	if rep.Tree.Size == 0 {
 		r.Check(ui.MarkOK, i18n.T("disk.tree_empty"), 0, "")
 		return
@@ -638,7 +648,10 @@ type artifactsReport struct {
 	Days      int                   `json:"days"`
 	Roots     []string              `json:"roots"`
 	Artifacts []cleaner.ArtifactDir `json:"artifacts"`
-	Total     int64                 `json:"total"` // bytes
+	Total     int64                 `json:"total"` // bytes, each inode once
+	// Volumes split Total by volume: logical, allocated and, where the
+	// file system cannot share extents, reclaimable.
+	Volumes map[string]*cleaner.VolumeUsage `json:"volumes,omitempty"`
 }
 
 func diskArtifactsCmd() *cobra.Command {
@@ -661,14 +674,14 @@ func diskArtifactsCmd() *cobra.Command {
 			roots := gitops.DefaultRoots()
 			p := newProgress(cmd.ErrOrStderr())
 			p.Force(i18n.T("disk.artifacts_scanning"))
-			found := cleaner.FindArtifacts(roots, days)
+			found, volumes := cleaner.FindArtifactsUsage(roots, days)
 			p.Clear()
-			rep := artifactsReport{Days: days, Roots: roots, Artifacts: found}
+			rep := artifactsReport{Days: days, Roots: roots, Artifacts: found, Volumes: volumes}
 			if rep.Artifacts == nil {
 				rep.Artifacts = []cleaner.ArtifactDir{}
 			}
-			for _, a := range found {
-				rep.Total += a.Size
+			for _, v := range volumes {
+				rep.Total += v.Logical
 			}
 			if asJSON {
 				return writeJSON(cmd.OutOrStdout(), rep)
@@ -680,6 +693,10 @@ func diskArtifactsCmd() *cobra.Command {
 			}
 			// The desktop app only lists; deleting is asked for at a
 			// terminal, or given with --yes.
+			found = slices.DeleteFunc(found, func(a cleaner.ArtifactDir) bool { return a.Protected })
+			if len(found) == 0 {
+				return nil
+			}
 			chosen := found
 			if !yes {
 				if w != io.Writer(os.Stdout) || !stdinIsTerminal() {
@@ -723,6 +740,12 @@ func writeArtifacts(w io.Writer, rep artifactsReport) {
 	}
 	var rows [][]string
 	for _, a := range rep.Artifacts {
+		if a.Version != "" {
+			a.Type += " " + a.Version
+		}
+		if a.Protected {
+			a.Type += " (protected)"
+		}
 		rows = append(rows, []string{ui.Bytes(a.Size), a.Type, i18n.T("disk.days_idle", a.DaysOld), tildePath(a.Path)})
 	}
 	r.Table([]ui.Column{{Title: i18n.T("disk.col_size"), Right: true}, {Title: i18n.T("disk.col_type")},

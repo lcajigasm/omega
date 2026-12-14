@@ -56,7 +56,6 @@ func TestEachSystemGetsItsOwnSteps(t *testing.T) {
 	// Steps both systems have under one id, each with its own paths.
 	for id, want := range map[string][2]string{
 		"disk":             {"~/Library/Caches", "~/.cache"},
-		"trash":            {"~/.Trash", "~/.local/share/Trash"},
 		"system-logs":      {"launchctl", "journalctl"},
 		"docker-df":        {"Docker.raw", "docker system df"},
 		"docker-start":     {"open -ga Docker", "systemctl start docker"},

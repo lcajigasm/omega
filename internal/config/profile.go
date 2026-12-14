@@ -3,6 +3,7 @@ package config
 // Profile names. Empty means unset: ApplyProfile leaves SkipSteps and
 // command_timeout alone.
 const (
+	ProfileServer = "server"
 	ProfileLaptop = "laptop"
 	ProfileDesk   = "desk"
 	ProfileCI     = "ci"
@@ -23,10 +24,10 @@ const laptopTimeout = "15m"
 // the Trash / Recycle Bin steps a scheduled run already skips.
 var profileStepIDs = []string{"docker-images-all", "docker", "simulators", "trash", "recycle-bin"}
 
-// ValidProfile reports whether name is empty or one of the four profiles.
+// ValidProfile reports whether name is empty or a supported profile.
 func ValidProfile(name string) bool {
 	switch name {
-	case "", ProfileLaptop, ProfileDesk, ProfileCI, ProfileDev:
+	case "", ProfileLaptop, ProfileDesk, ProfileCI, ProfileDev, ProfileServer:
 		return true
 	}
 	return false
@@ -58,6 +59,8 @@ func ApplyProfile(cfg *Config) {
 		if cfg.Timeout == "" || cfg.Timeout == defaultTimeout {
 			cfg.Timeout = laptopTimeout
 		}
+	case ProfileServer:
+		addSkip(cfg, "trash", "recycle-bin", "docker-images-all")
 	case ProfileCI:
 		if !Scheduled() {
 			addSkip(cfg, "trash", "recycle-bin")

@@ -18,6 +18,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/lcajigasm/omega/internal/cleaner"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -93,7 +94,10 @@ type Finding struct {
 	// Ref is the branch, image or container a finding names.
 	Ref string `json:"ref,omitempty"`
 	// Owner is who made it, when it can be told: Claude Code, Codex, Cursor.
-	Owner   string  `json:"owner,omitempty"`
+	Owner string `json:"owner,omitempty"`
+	// Engine is the local container engine a Docker finding belongs to:
+	// Docker, Podman or OrbStack.
+	Engine  string  `json:"engine,omitempty"`
 	Size    int64   `json:"size"`
 	Verdict Verdict `json:"verdict"`
 	// Reasons say why the verdict is what it is, in plain words.
@@ -398,19 +402,7 @@ func within(p, root string) bool {
 }
 
 func dirSize(path string) int64 {
-	var total int64
-	_ = filepath.WalkDir(path, func(_ string, d os.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if d.Type().IsRegular() {
-			if info, err := d.Info(); err == nil {
-				total += info.Size()
-			}
-		}
-		return nil
-	})
-	return total
+	return new(cleaner.Meter).Measure(context.Background(), path)
 }
 
 // processDirs lists the working folders of the running processes, from

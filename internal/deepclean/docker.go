@@ -39,7 +39,22 @@ type dockerDFInfo struct {
 // BuildKit build cache. `docker image prune -a` would take every unused image
 // together, also one built on this machine that no registry can give back;
 // here each says which it is.
+//
+// Every finding names the local engine it came from (Docker, Podman,
+// OrbStack); remote contexts are refused before any daemon is contacted.
 func scanDocker(ctx context.Context, now time.Time) ([]Finding, error) {
+	engine, e := LocalEngine(ctx)
+	if e != nil {
+		return nil, e
+	}
+	found, err := scanEngine(ctx, now)
+	for i := range found {
+		found[i].Engine = engine
+	}
+	return found, err
+}
+
+func scanEngine(ctx context.Context, now time.Time) ([]Finding, error) {
 	if _, err := command(ctx, "", "docker", "info", "--format", "{{.ServerVersion}}"); err != nil {
 		return nil, fmt.Errorf("docker: the daemon does not answer, so its images, containers and volumes were not looked at")
 	}
@@ -80,11 +95,12 @@ func scanDocker(ctx context.Context, now time.Time) ([]Finding, error) {
 
 	var found []Finding
 	used := map[string]bool{}
+	mounted := map[string]bool{}
 
 	// Containers first: the images they use are kept.
 	if ids := strings.Fields(psOut); len(ids) > 0 {
 		info, err := command(ctx, "", "docker", append([]string{"container", "inspect", "--size", "--format",
-			"{{.Id}}\t{{.Image}}\t{{.State.Status}}\t{{.Name}}\t{{.State.FinishedAt}}\t{{.SizeRw}}\t{{.Config.Image}}\t{{.Created}}"}, ids...)...)
+			"{{.Id}}\t{{.Image}}\t{{.State.Status}}\t{{.Name}}\t{{.State.FinishedAt}}\t{{.SizeRw}}\t{{.Config.Image}}\t{{.Created}}\t{{range .Mounts}}{{if eq .Type \"volume\"}}{{.Name}},{{end}}{{end}}"}, ids...)...)
 		if err != nil {
 			return nil, err
 		}
@@ -94,6 +110,13 @@ func scanDocker(ctx context.Context, now time.Time) ([]Finding, error) {
 				continue
 			}
 			used[p[1]] = true
+			if len(p) > 8 {
+				for _, v := range strings.Split(p[8], ",") {
+					if v != "" {
+						mounted[v] = true
+					}
+				}
+			}
 			status := p[2]
 			if status == "running" || status == "paused" || status == "restarting" {
 				continue
@@ -149,7 +172,7 @@ func scanDocker(ctx context.Context, now time.Time) ([]Finding, error) {
 	ids := uniq(strings.Fields(imgOut))
 	if len(ids) > 0 {
 		info, err := command(ctx, "", "docker", append([]string{"image", "inspect", "--format",
-			"{{.Id}}\t{{.Size}}\t{{len .RepoDigests}}\t{{join .RepoTags \",\"}}\t{{.Created}}"}, ids...)...)
+			"{{.Id}}\t{{.Size}}\t{{len .RepoDigests}}\t{{join .RepoTags \",\"}}\t{{.Created}}\t{{join .RootFS.Layers \",\"}}"}, ids...)...)
 		if err != nil {
 			return found, err
 		}
@@ -174,6 +197,9 @@ func scanDocker(ctx context.Context, now time.Time) ([]Finding, error) {
 				f.LastUsed = t
 				f.Reasons = append(f.Reasons, "created "+ago(now.Sub(t))+"; no container uses it")
 			}
+			if len(p) > 5 {
+				f.Reasons = append(f.Reasons, "layers "+p[5])
+			}
 			switch {
 			case tags == "":
 				f.Verdict = Safe
@@ -195,10 +221,13 @@ func scanDocker(ctx context.Context, now time.Time) ([]Finding, error) {
 	}
 	if vols := volumes; len(vols) > 0 {
 		for _, v := range vols {
+			if mounted[v] {
+				continue
+			}
 			found = append(found, Finding{
 				ID: id(KindDockerVolume, v), Category: CatDocker, Kind: KindDockerVolume,
 				Title: "volume " + v, Ref: v, Size: dfInfo.volumeSizes[v], Verdict: Review,
-				Reasons: []string{"no container mounts it", "a volume can hold a database or the only copy of some data: look before removing"},
+				Reasons: []string{"no container mounts it, running or stopped", "persistent data: a volume can hold a database or the only copy of some data, so it is never removed by default"},
 				Action:  "docker volume rm " + v,
 			})
 		}
@@ -305,6 +334,9 @@ func uniq(in []string) []string {
 
 // UnusedVolumes lists volumes with no references, including stopped containers.
 func UnusedVolumes(ctx context.Context) ([]string, error) {
+	if _, e := LocalEngine(ctx); e != nil {
+		return nil, e
+	}
 	out, err := command(ctx, "", "docker", "volume", "ls", "-q", "--filter", "dangling=true")
 	if err != nil {
 		return nil, err

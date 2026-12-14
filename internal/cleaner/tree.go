@@ -12,12 +12,13 @@ import (
 
 // DirNode is one folder in a disk tree: its total size and its children.
 type DirNode struct {
-	Path     string     `json:"path"`
-	Name     string     `json:"name"`
-	Size     int64      `json:"size"` // subtree total
-	Own      int64      `json:"own,omitempty"`
-	Files    int        `json:"files,omitempty"`
-	Children []*DirNode `json:"children,omitempty"`
+	Volumes  map[string]*VolumeUsage `json:"volumes,omitempty"`
+	Path     string                  `json:"path"`
+	Name     string                  `json:"name"`
+	Size     int64                   `json:"size"` // subtree total
+	Own      int64                   `json:"own,omitempty"`
+	Files    int                     `json:"files,omitempty"`
+	Children []*DirNode              `json:"children,omitempty"`
 }
 
 // BuildDirTree walks dir and returns a tree of folder sizes. Depth 0 keeps
@@ -36,14 +37,11 @@ func BuildDirTree(ctx context.Context, dir string, opts ScanOptions, depth int) 
 	}
 	root := &DirNode{Path: rootAbs, Name: displayName(rootAbs)}
 	nodes := map[string]*DirNode{rootAbs: root}
-	seen := map[fileID]struct{}{}
+	var meter Meter
 
 	st, err := walk(ctx, dir, opts, func(path string, info fs.FileInfo) {
-		if id, ok := fileIDFrom(path, info); ok {
-			if _, dup := seen[id]; dup {
-				return
-			}
-			seen[id] = struct{}{}
+		if !meter.count(path, info) {
+			return
 		}
 		parent := filepath.Dir(path)
 		abs, aerr := filepath.Abs(parent)
@@ -61,6 +59,7 @@ func BuildDirTree(ctx context.Context, dir string, opts ScanOptions, depth int) 
 	if err != nil {
 		return nil, st, err
 	}
+	root.Volumes = meter.Volumes
 	rollUp(root)
 	if depth >= 0 {
 		trimDepth(root, depth)

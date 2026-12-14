@@ -73,7 +73,7 @@ func TestFreeSpacePreflight(t *testing.T) {
 		}
 	}
 	mac := ids(For("darwin"))
-	for _, id := range []string{"brew", "brew-greedy", "topgrade", "mas", "macos"} {
+	for _, id := range []string{"brew", "brew-greedy", "topgrade", "mas"} {
 		if !strings.Contains(mac[id].Command, "omega_space") {
 			t.Errorf("%s has no free-space check: %s", id, mac[id].Command)
 		}

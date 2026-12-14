@@ -53,6 +53,7 @@ const DefaultApplyTTL = time.Hour
 
 // Plan is a content-addressed list of mutations with a digest.
 type Plan struct {
+	Native *NativeAction `json:"native,omitempty"`
 	// Version of the plan schema.
 	Version int `json:"version"`
 	// WrittenAt is when the plan was generated.
@@ -159,6 +160,9 @@ func (p *Plan) save(path string, replace bool) error {
 
 // Valid checks whether the plan's digest matches and whether it has expired.
 func (p *Plan) Valid() error {
+	if p.Native != nil && (p.Version != 2 || len(p.Mutations) != 0 || p.ExpiresAt == nil || p.WrittenAt.After(time.Now()) || p.ExpiresAt.Sub(p.WrittenAt) > DefaultApplyTTL) {
+		return errors.New("invalid native plan")
+	}
 	if p.Digest == "" {
 		return errors.New("plan has no digest")
 	}
@@ -277,6 +281,9 @@ func (p *Plan) Precondition() error { return p.PreconditionContext(context.Backg
 func (p *Plan) PreconditionContext(ctx context.Context) error {
 	if err := p.Valid(); err != nil {
 		return err
+	}
+	if p.Native != nil {
+		return errors.New("native plan requires a manager")
 	}
 	if err := p.worldOK(ctx); err != nil {
 		return err

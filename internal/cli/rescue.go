@@ -19,13 +19,26 @@ var rescueSnapshot = customsteps.CreateSnapshot
 
 func rescueCmd() *cobra.Command {
 	var logPath string
-	var snapshot bool
+	var snapshot, space, apply bool
 	c := &cobra.Command{
 		Use:   "rescue",
 		Short: i18n.T("cmd.rescue"),
 		Long:  i18n.T("cmd.rescue_long"),
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if apply && !space {
+				return fmt.Errorf("--apply requires --space")
+			}
+			if space {
+				if snapshot || logPath != "" {
+					return fmt.Errorf("--space conflicts with --log and --snapshot")
+				}
+				rep, e := rescue.Space(cmd.Context(), apply)
+				if err := writeJSON(cmd.OutOrStdout(), rep); err != nil {
+					return err
+				}
+				return e
+			}
 			if logPath == "" {
 				logs, err := agent.ListRunLogs()
 				if err != nil {
@@ -69,5 +82,8 @@ func rescueCmd() *cobra.Command {
 	}
 	c.Flags().StringVar(&logPath, "log", "", i18n.T("flag.rescue_log"))
 	c.Flags().BoolVar(&snapshot, "snapshot", false, i18n.T("flag.rescue_snapshot"))
+	c.Flags().BoolVar(&space, "space", false, "Report stale Go and pip cache entries offline as JSON")
+	c.Flags().BoolVar(&apply, "apply", false, "Permanently remove listed stale cache entries after journaling")
+
 	return c
 }

@@ -287,6 +287,12 @@ A run with `--no-ai` follows the same confirmation rules as the agent: a dangero
 
 The run without AI speaks your language, its summary included. The JSON report keeps its field names in every language. It has `task`, `timestamp`, `dry_run`, `steps_run` (always a list; each step with `id`, `name`, `category`, `command`, `success`, `exit_code`, `duration` in nanoseconds, `duration_ms` and `output`), `would_run` (under `--dry-run`: the steps that would have run), `skipped` (the steps nobody could confirm, with a `reason`), `outdated_count`, `warning_count`, `total_duration` (nanoseconds), `total_duration_ms` and `summary`.
 
+### JSON for scripts
+
+`--json` writes one document to stdout and nothing else: progress, questions and warnings go to stderr or are left out. The run report (`--no-ai --json`), `omega plan create|show --json` and `omega history --json` are objects with `schema` (`omega.report`, `omega.plan`, `omega.history`) and `schema_version` (now `1`). The published schemas are [report.v1](../schemas/report.v1.json), [plan.v1](../schemas/plan.v1.json) and [history.v1](../schemas/history.v1.json). `schema_version` only grows when a field is removed, renamed or changes meaning; new optional fields keep it, so read the fields you need and ignore the rest. A plan's own `version` is its file format (1 paths, 2 native action), not the JSON contract. Lists keep their shape: `omega restore --json` is a bare array (`[]` when nothing is in quarantine), as are `history --compare` and `history --anonymous`. Check the version before you read, for example `jq -e '.schema_version == 1'` or `(omega history --json | ConvertFrom-Json).schema_version -eq 1` in PowerShell.
+
+When several outcomes apply, the exit status follows this order: a command line omega cannot use exits with `64` before anything runs (even before the configuration or the provider is read); a cancelled run (Ctrl-C) or a failed step exits with `1`, and its report is still written with what did run; only a run that worked can exit with `2` for `--fail-on-warning` or `--fail-on-outdated`.
+
 | Subcommand | Description |
 |---|---|
 | `omega setup` | setup wizard |
@@ -322,7 +328,7 @@ The run without AI speaks your language, its summary included. The JSON report k
 | `omega logs view [n\|file] [--tools]` | print one transcript (the latest if omitted); `--tools` keeps only the tool calls and what they returned |
 | `omega doctor [--json]` | check config, key shape, provider, the configured model, your own steps and installed steps, and on macOS the permissions of the app running omega; no chat, no tokens |
 | `omega completion zsh\|bash\|fish\|powershell\|install` | completion script, with a description for every command, and automatic installer (`install` reads `$SHELL`; on Windows it writes the PowerShell script and prints the line for your profile). Values complete too: `--provider`, `--effort`, `--format`, `--model` (from the stored catalogue, never the network), `schedule install --task/--interval`, the ids of `pending`, `steps run`, `steps show` and `custom`, and the numbers of `logs view` |
-| `omega quick` | the short safe round: with `--no-ai` or no API key it empties the Trash and two caches (asking first), shows the battery and the free disk space and counts pending updates |
+| `omega quick` | the short safe round: with `--no-ai` or no API key it preserves the Trash and clears temporary caches (asking first), shows the battery and the free disk space and counts pending updates |
 | `omega net flush\|ping\|ports\|kill\|audit` | network, DNS cache flush, registry ping, port conflict hunter and hosts audit |
 | `omega git status\|clean\|gc\|worktrees\|graveyard` | git hygiene across dev folders: pending work, merged branches, agent worktrees (owner + safe-to-drop), idle repos, `git gc` |
 | `omega skills [list\|audit]` | the skills of your AI coding agents, who sees each one and what is wrong with them; `--json` for the inventory |

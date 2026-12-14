@@ -13,7 +13,7 @@ import (
 // including AlwaysConfirm (volume prune, worktree remove…). The plan review
 // is the live answer; the pilot that carries the plan out cannot ask again.
 func TestPreapprovedCoversAlwaysConfirm(t *testing.T) {
-	a := New(&scriptedProvider{}, Options{Preapproved: true, Config: config.Default()})
+	a := NewExecutor(Options{Config: config.Default()})
 	t.Cleanup(a.closeLog)
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -38,7 +38,7 @@ func TestPreapprovedCoversAlwaysConfirm(t *testing.T) {
 		t.Fatalf("Preapproved should cover AlwaysConfirm (%s)", why)
 	}
 
-	a2 := New(&scriptedProvider{}, Options{Preapproved: true, Config: config.Default()})
+	a2 := NewExecutor(Options{Config: config.Default()})
 	t.Cleanup(a2.closeLog)
 	ok, _ = a2.authorize(context.Background(), "run_step", "brew upgrade", "plan", safety.Dangerous, false)
 	if !ok {

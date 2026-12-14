@@ -157,18 +157,19 @@ func Install(interval, task string, hour, minute int) error {
 		omegaPath = "omega"
 	}
 	omegaPath = stablePath(omegaPath)
+	installed := Installation{task, interval, hour, minute, time.Now()}
 	switch goos {
 	case "darwin":
-		return installMacLaunchAgent(omegaPath, interval, task, hour, minute)
+		err = installMacLaunchAgent(omegaPath, interval, task, hour, minute)
 	case "windows":
-		installed := Installation{task, interval, hour, minute, time.Now()}
-		if err = installWindowsTask(omegaPath, interval, task, hour, minute); err != nil {
-			return err
-		}
-		return saveState("schedule-install.json", installed)
+		err = installWindowsTask(omegaPath, interval, task, hour, minute)
 	default:
-		return installLinuxSystemd(omegaPath, interval, task, hour, minute)
+		err = installLinuxSystemd(omegaPath, interval, task, hour, minute)
 	}
+	if err != nil {
+		return err
+	}
+	return saveState("schedule-install.json", installed)
 }
 
 // macCalendar is the StartCalendarInterval of the schedule: every day,
@@ -435,6 +436,19 @@ func installWindowsTask(omegaPath, interval, task string, hour, minute int) erro
 	return nil
 }
 
+// JobFile returns the calendar file for an older Unix installation.
+func JobFile() string {
+	switch goos {
+	case "darwin":
+		return macPlistPath()
+	case "windows":
+		return ""
+	default:
+		_, timer := systemdUnitPaths()
+		return timer
+	}
+}
+
 // Status checks whether the scheduled maintenance task is active. A job
 // file that the system has not loaded does not count as installed: it will
 // never run.
@@ -479,6 +493,12 @@ func Status() (*ScheduleStatus, error) {
 
 // Uninstall removes the background daemon/timer.
 func Uninstall() error {
+	if err := uninstallJob(); err != nil {
+		return err
+	}
+	return clearInstallation()
+}
+func uninstallJob() error {
 	ctx := context.Background()
 	remove := func(path string) error {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {

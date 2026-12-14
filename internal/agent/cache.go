@@ -2,10 +2,13 @@ package agent
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/lcajigasm/omega/internal/display"
+	"github.com/lcajigasm/omega/internal/llm"
 	"github.com/lcajigasm/omega/internal/safety"
 )
 
@@ -108,3 +111,31 @@ func (a *Agent) remember(tool, command, out string) {
 }
 
 func (a *Agent) forget() { a.cache.Clear() }
+
+// localInventory reports only still-current observations. It never schedules
+// commands or feeds the output back as a user message.
+func (a *Agent) localInventory() {
+	c := a.cache
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	var rows []string
+	for key, r := range c.results {
+		if time.Since(r.at) > cacheFor {
+			continue
+		}
+		tool, _, _ := strings.Cut(key, "\x00")
+		rows = append(rows, tool+" — "+display.SafeText(llm.ExportText(r.out)))
+	}
+	c.mu.Unlock()
+	if len(rows) == 0 {
+		return
+	}
+	sort.Strings(rows)
+	text := "Local inventory (cached tool data, no actions repeated)\n" + strings.Join(rows, "\n")
+	a.mu.Lock()
+	a.conclusion = text
+	a.mu.Unlock()
+	a.emit(Event{Kind: EvAssistant, Text: text})
+}

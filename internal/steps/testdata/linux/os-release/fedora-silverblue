@@ -1,0 +1,6 @@
+NAME="Fedora Linux"
+VERSION="41 (Silverblue)"
+ID=fedora
+VARIANT="Silverblue"
+VARIANT_ID=silverblue
+OSTREE_VERSION='41.20241201.0'

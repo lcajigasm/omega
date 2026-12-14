@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -60,6 +61,14 @@ func printAppUpdateReport(w io.Writer, rep appupdate.Report) {
 			r.Check(ui.MarkOff, e.Name, 0, e.Note)
 		}
 		r.Blank()
+	}
+	for _, o := range rep.Apps {
+		if o.Owner == "choose manually" {
+			r.Check(ui.MarkWarn, tildePath(o.Path), 0, i18n.T("appupdate.owner_choice", strings.Join(o.Candidates, ", ")))
+		}
+	}
+	if rep.MixedBrew {
+		r.Hint(i18n.T("appupdate.mixed_brew"))
 	}
 	if len(rep.Outdated) == 0 && len(rep.Unverified) == 0 {
 		r.Check(ui.MarkOK, i18n.T("appupdate.none"), 0, i18n.T("appupdate.none_detail", rep.Scanned, rep.Feeds))

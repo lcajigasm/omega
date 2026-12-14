@@ -13,6 +13,7 @@ import (
 
 	"github.com/lcajigasm/omega/internal/runner"
 	"github.com/lcajigasm/omega/internal/safety"
+	"github.com/lcajigasm/omega/internal/trash"
 )
 
 // Categories.
@@ -45,6 +46,8 @@ type Step struct {
 	// an id when each belongs to a different system (disk, trash).
 	OS string
 }
+
+func manualTrashOnly() bool { return false }
 
 // Available reports whether the step can run on this machine.
 func (s Step) Available() bool {
@@ -84,22 +87,6 @@ const (
 		"'== Application crashes in the last 7 days'; " +
 		"Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error'; StartTime=(Get-Date).AddDays(-7)} -MaxEvents 200 -ErrorAction SilentlyContinue | " +
 		"ForEach-Object { $_.Properties[0].Value } | Group-Object | Sort-Object Count -Descending | Select-Object -First 10 Count, Name | Format-Table -AutoSize | Out-String -Width 120"
-	winUpdates = "$s = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher(); " +
-		"$r = $s.Search('IsInstalled=0 and IsHidden=0'); '{0} update(s) pending' -f $r.Updates.Count; $r.Updates | ForEach-Object { '  ' + $_.Title }"
-	// Install pending Windows Updates without forcing a reboot: RebootRequired
-	// is reported so the user (or omega ultra) can decide, like topgrade's
-	// updates_auto_reboot=ask.
-	winUpdatesInstall = "$s = New-Object -ComObject Microsoft.Update.Session; $searcher = $s.CreateUpdateSearcher(); " +
-		"$r = $searcher.Search('IsInstalled=0 and IsHidden=0'); " +
-		"if ($r.Updates.Count -eq 0) { 'No updates pending'; exit 0 }; " +
-		"$toInstall = New-Object -ComObject Microsoft.Update.UpdateColl; foreach ($u in $r.Updates) { if ($u.EulaAccepted -eq $false) { $u.AcceptEula() }; [void]$toInstall.Add($u) }; " +
-		"'Downloading {0} update(s)…' -f $toInstall.Count; $dl = $s.CreateUpdateDownloader(); $dl.Updates = $toInstall; $dl.Download() | Out-Null; " +
-		"$ready = New-Object -ComObject Microsoft.Update.UpdateColl; foreach ($u in $toInstall) { if ($u.IsDownloaded) { [void]$ready.Add($u) } }; " +
-		"if ($ready.Count -eq 0) { 'Download failed'; exit 1 }; " +
-		"'Installing {0} update(s)…' -f $ready.Count; $inst = $s.CreateUpdateInstaller(); $inst.Updates = $ready; $res = $inst.Install(); " +
-		"'ResultCode={0} RebootRequired={1}' -f $res.ResultCode, $res.RebootRequired; " +
-		"if ($res.RebootRequired) { 'A restart is required to finish installing Windows updates (not forced by omega).' }; " +
-		"if ($res.ResultCode -gt 2) { exit 1 }"
 	winHealth = "'== Last start'; (Get-CimInstance Win32_OperatingSystem).LastBootUpTime; " +
 		"'== Restart pending'; " +
 		"(Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending') -or " +
@@ -117,10 +104,7 @@ const (
 	// Only when TEMP names a folder: with the variable unset Get-ChildItem
 	// would list the folder the command runs in, and that would be emptied.
 	// Links to other folders are removed as links, not followed.
-	winTemp = "if ($env:TEMP -and (Test-Path -LiteralPath $env:TEMP -PathType Container)) { " +
-		"Get-ChildItem -LiteralPath $env:TEMP -Force -ErrorAction SilentlyContinue | ForEach-Object { " +
-		"if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { $_.Delete() } " +
-		"else { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue } } }"
+	winTemp = trash.WindowsTemp
 )
 
 // Seams the tests replace.
@@ -146,7 +130,7 @@ const backupTools = `echo '== Backups (restic, borg)'; command -v restic >/dev/n
 // upgraded with `zypper dup`; the other SUSE systems use `zypper update`.
 func rollingSUSE() bool {
 	rel := strings.ToLower(osRelease())
-	return strings.Contains(rel, "tumbleweed") || strings.Contains(rel, "microos") || strings.Contains(rel, "slowroll")
+	return strings.Contains(rel, "tumbleweed") || strings.Contains(rel, "slowroll")
 }
 
 func notRollingSUSE() bool { return !rollingSUSE() }
@@ -196,6 +180,7 @@ func For(goos string) []Step {
 			continue
 		}
 		if goos == linux {
+			s = linuxPolicy(s)
 			if cmd, ok := linuxInstall[s.ID]; ok {
 				s.Install = cmd
 			}
@@ -266,16 +251,29 @@ var catalog = []Step{
 		Command: `brew doctor; rc=$?; if [ $rc -eq 1 ]; then echo "(brew doctor found warnings: they are advice, not a failure)"; rc=0; fi; (exit $rc)`},
 	{OS: mac, ID: "macos-check", Name: "macOS updates", Category: Check, Command: "softwareupdate --list", Risk: safety.Safe},
 
+	{OS: linux, ID: "linux-health", Name: "Linux session, filesystems and services", Category: Check, Risk: safety.Dangerous, Command: linuxHealth},
+	{OS: linux, ID: "apt-plan", Name: "APT readiness, holds and simulation", Category: Check, Risk: safety.Dangerous, Requires: "apt-get", Command: aptPlan},
+	{OS: linux, ID: "dnf-plan", Name: "DNF repositories, security and kernels", Category: Check, Risk: safety.Dangerous, Requires: "dnf", Command: dnfPlan},
+	{OS: linux, ID: "arch-review", Name: "Arch news and pending configuration", Category: Check, Risk: safety.Dangerous, Requires: "pacman", Command: archReview},
+	{OS: linux, ID: "suse-review", Name: "SUSE repositories and snapshots", Category: Check, Risk: safety.Dangerous, Requires: "zypper", Command: suseReview},
+	{OS: linux, ID: "deployment", Name: "Current and staged deployment", Category: Check, Risk: safety.Dangerous, Detect: hasDeployment, Command: deploymentStatus},
+	{OS: linux, ID: "transactional-update", Name: "Stage MicroOS update", Category: Update, Risk: safety.Dangerous, Requires: "transactional-update", Command: "sudo transactional-update --non-interactive dup",
+		Description: "Needs sudo. Builds a new snapshot; it becomes active at the next reboot. Return with transactional-update rollback"},
+	{OS: linux, ID: "apk-outdated", Name: "Alpine upgrade simulation", Category: Check, Risk: safety.Dangerous, Requires: "apk", Command: "apk --simulate upgrade"},
+	{OS: linux, ID: "nix-review", Name: "Nix profiles and generations", Category: Check, Risk: safety.Dangerous, Requires: "nix-env", Command: nixReview},
+	{OS: linux, ID: "flatpak-system-outdated", Name: "System Flatpak apps and runtimes", Category: Check, Risk: safety.Dangerous, Requires: "flatpak", Command: flatpakSystem},
+	{OS: linux, ID: "flatpak-system", Name: "System Flatpak apps", Category: Update, Risk: safety.Dangerous, Requires: "flatpak", Command: "flatpak --system update --noninteractive"},
 	{OS: linux, ID: "disk", Name: "Disk space", Category: Check, Risk: safety.Safe,
 		Command:     "df -h / && du -sh ~/.cache ~/.local/share/Trash /var/cache /var/log 2>/dev/null; true",
 		Description: "Free space and size of caches, logs and Trash"},
 	{OS: linux, ID: "apt-outdated", Name: "Outdated apt packages", Category: Check, Command: "apt list --upgradable 2>/dev/null", Risk: safety.Safe, Requires: "apt-get",
 		Description: "From the package lists as last refreshed; the apt step refreshes them"},
-	{OS: linux, ID: "dnf-outdated", Name: "Outdated dnf packages", Category: Check, Command: "dnf check-update; test $? -ne 1", Risk: safety.Safe, Requires: "dnf"},
-	{OS: linux, ID: "pacman-outdated", Name: "Outdated pacman packages", Category: Check, Command: "pacman -Qu; test $? -le 1", Risk: safety.Safe, Requires: "pacman",
+	{OS: linux, ID: "dnf-outdated", Name: "Outdated dnf packages", Category: Check, Command: dnfQuery, Risk: safety.Dangerous, Requires: "dnf"},
+	{OS: linux, ID: "pacman-outdated", Name: "Outdated pacman packages", Category: Check, Command: pacmanQuery, Risk: safety.Dangerous, Requires: "pacman",
 		Description: "From the package database as last synchronised; the pacman step synchronises it"},
 	{OS: linux, ID: "zypper-outdated", Name: "Outdated zypper packages", Category: Check, Command: "zypper --non-interactive list-updates", Risk: safety.Safe, Requires: "zypper"},
-	{OS: linux, ID: "flatpak-outdated", Name: "Outdated Flatpak apps", Category: Check, Command: "flatpak remote-ls --updates", Risk: safety.Safe, Requires: "flatpak"},
+	{OS: linux, ID: "flatpak-outdated", Name: "Outdated Flatpak apps", Category: Check, Command: flatpakUser, Risk: safety.Dangerous, Requires: "flatpak"},
+	{OS: linux, ID: "snap-space", Name: "Recoverable Snap space", Category: Check, Command: snapPreview, Risk: safety.Dangerous, Requires: "snap"},
 	{OS: linux, ID: "snap-outdated", Name: "Outdated snaps", Category: Check, Command: "snap refresh --list", Risk: safety.Safe, Requires: "snap"},
 	{OS: linux, ID: "emerge-outdated", Name: "Outdated Portage packages", Category: Check, Command: "emerge -puDN @world", Risk: safety.Safe, Requires: "emerge",
 		Description: "Pretend merge of @world; sync the Portage tree before trusting the list"},
@@ -321,7 +319,7 @@ var catalog = []Step{
 			`echo '== Encrypted volumes'; lsblk -o NAME,TYPE,FSTYPE 2>/dev/null | grep -i crypt; true`},
 	{OS: linux, ID: "firmware-check", Name: "Firmware updates", Category: Check, Risk: safety.Safe, Requires: "fwupdmgr",
 		Description: "What fwupd would update on this hardware, from the metadata as last refreshed",
-		Command:     "fwupdmgr get-updates --no-reboot-check 2>&1; test $? -ne 1"},
+		Command:     "fwupdmgr get-devices && fwupdmgr get-updates"},
 	{OS: mac, ID: "health", Name: "Hardware health", Category: Check, Risk: safety.Safe,
 		Description: "Uptime and load, SMART, battery cycles/condition, memory pressure, swap, thermals (ioreg when available), Time Machine, restic and borg",
 		Command: `echo '== Uptime and load'; uptime; ` +
@@ -397,67 +395,68 @@ var catalog = []Step{
 		Detect: dirExists(".local/share/nvim/lazy")},
 	{ID: "omz", Name: "Oh My Zsh", Category: Update, Command: "sh ~/.oh-my-zsh/tools/upgrade.sh", Risk: safety.Dangerous, Detect: dirExists(".oh-my-zsh")},
 	{OS: linux, ID: "apt", Name: "apt packages", Category: Update, Risk: safety.Dangerous, Requires: "apt-get",
-		Command:     "sudo apt-get update && " + aptGet + " upgrade",
+		Command:     aptPreflight + " && sudo apt-get -o APT::Update::Error-Mode=any update && apt-get -s upgrade && " + aptGet + " --no-remove upgrade",
 		Description: "Needs sudo. Refreshes the package lists and upgrades what is installed; never removes a package and keeps your edited configuration files"},
 	{OS: linux, ID: "dnf", Name: "dnf packages", Category: Update, Command: "sudo dnf upgrade --refresh -y", Risk: safety.Dangerous, Requires: "dnf",
 		Description: "Needs sudo; a new kernel takes effect after a restart"},
-	{OS: linux, ID: "pacman", Name: "pacman packages", Category: Update, Command: "sudo pacman -Syu --noconfirm", Risk: safety.Dangerous, Requires: "pacman",
+	{OS: linux, ID: "pacman", Name: "pacman packages", Category: Update, Command: "sudo pacman -Syu", Risk: safety.Dangerous, Requires: "pacman",
 		Description: "Needs sudo. Full system upgrade; read the Arch news first when it has been a while"},
 	{OS: linux, ID: "zypper", Name: "zypper packages", Category: Update, Risk: safety.Dangerous, Requires: "zypper", Detect: notRollingSUSE,
-		Command:     "sudo zypper --non-interactive refresh && sudo zypper --non-interactive update",
+		Command:     suseUpdate,
 		Description: "Needs sudo"},
 	{OS: linux, ID: "zypper-dup", Name: "zypper distribution upgrade", Category: Update, Risk: safety.Dangerous, Requires: "zypper", Detect: rollingSUSE,
-		Command:     "sudo zypper --non-interactive refresh && sudo zypper --non-interactive dist-upgrade",
+		Command:     suseDup,
 		Description: "Needs sudo. How openSUSE Tumbleweed is kept up to date"},
-	{OS: linux, ID: "flatpak", Name: "Flatpak apps", Category: Update, Command: "flatpak update -y --noninteractive", Risk: safety.Normal, Requires: "flatpak"},
-	{OS: linux, ID: "snap", Name: "snaps", Category: Update, Command: "sudo snap refresh", Risk: safety.Dangerous, Requires: "snap",
-		Description: "Needs sudo; snapd also refreshes on its own several times a day"},
+	{OS: linux, ID: "flatpak", Name: "Flatpak apps", Category: Update, Command: "flatpak --user update --noninteractive", Risk: safety.Dangerous, Requires: "flatpak"},
+	{OS: linux, ID: "snap", Name: "snaps", Category: Update, Command: "snap refresh --time && snap list && snap refresh --list", Risk: safety.Dangerous, Requires: "snap",
+		Description: "Review refresh holds and tracking channels. snapd manages refreshes"},
 	{OS: linux, ID: "firmware", Name: "Firmware (fwupd)", Category: Update, Risk: safety.Dangerous, Requires: "fwupdmgr",
-		Command:     "fwupdmgr refresh --force && fwupdmgr update -y --no-reboot-check",
-		Description: "Firmware for the devices fwupd supports; some updates are applied on the next restart"},
+		Command:     firmwareReview,
+		Description: "Review only. Select the device and verify power in the native updater"},
 	{ID: "nix", Name: "Nix profile packages", Category: Update, Risk: safety.Dangerous, Requires: "nix-env",
 		Command:     "nix-channel --update && nix-env -u",
-		Description: "Updates channels and every package in the user profile (imperative nix-env style)"},
+		Description: "Updates channels and every package in an imperative nix-env profile; flake profiles are left for native review. Partial support"},
 	{ID: "home-manager", Name: "home-manager switch", Category: Update, Risk: safety.Dangerous, Requires: "home-manager",
 		Command:     "home-manager switch",
-		Description: "Rebuilds the home-manager generation from the current flake/configuration"},
+		Description: "Rebuilds the home-manager generation from the current flake/configuration. Partial support"},
 	{OS: linux, ID: "apk", Name: "apk packages (Alpine)", Category: Update, Risk: safety.Dangerous, Requires: "apk",
 		Command:     "sudo apk update && sudo apk upgrade",
-		Description: "Needs sudo. Alpine / postmarketOS package upgrade"},
+		Description: "Needs sudo. Alpine / postmarketOS package upgrade. Partial support until the Linux matrix passes"},
 	{OS: linux, ID: "yay", Name: "yay (AUR helper)", Category: Update, Risk: safety.Dangerous, Requires: "yay",
-		Command:     "yay -Syu --noconfirm",
-		Description: "Arch user repository helper; review PKGBUILDs you have not seen before"},
+		Command:     yayReview,
+		Description: "Preview only. Lists AUR updates, new dependencies, provider changes and PKGBUILDs to read; stops on the running kernel or a changed transaction"},
 	{OS: linux, ID: "paru", Name: "paru (AUR helper)", Category: Update, Risk: safety.Dangerous, Requires: "paru",
-		Command:     "paru -Syu --noconfirm",
-		Description: "Arch user repository helper; review PKGBUILDs you have not seen before"},
+		Command:     paruReview,
+		Description: "Preview only. Lists AUR updates, new dependencies, provider changes and PKGBUILDs to read; stops on the running kernel or a changed transaction"},
 	{OS: linux, ID: "pamac", Name: "pamac (Manjaro)", Category: Update, Risk: safety.Dangerous, Requires: "pamac",
-		Command:     "sudo pamac upgrade -a --no-confirm",
-		Description: "Needs sudo. Official repos and AUR; review PKGBUILDs you have not seen before"},
+		Command:     pamacReview,
+		Description: "Preview only. Lists repository and AUR updates, new dependencies, provider changes and build files to read; stops on the running kernel or a changed transaction"},
 	{OS: linux, ID: "emerge", Name: "Portage (Gentoo)", Category: Update, Risk: safety.Dangerous, Requires: "emerge",
 		Command:     "sudo emerge --update --deep --newuse @world",
-		Description: "Needs sudo. Full @world update; read news items when Portage prints them"},
+		Description: "Needs sudo. Full @world update; read news items when Portage prints them. Partial support until the Linux matrix passes"},
 	{OS: linux, ID: "xbps", Name: "XBPS (Void)", Category: Update, Risk: safety.Dangerous, Requires: "xbps-install",
 		Command:     "sudo xbps-install -Su",
-		Description: "Needs sudo. Syncs the Void repository index and upgrades installed packages"},
+		Description: "Needs sudo. Syncs the Void repository index and upgrades installed packages. Partial support until the Linux matrix passes"},
 	{OS: linux, ID: "bootc", Name: "bootc upgrade (image-based)", Category: Update, Risk: safety.Dangerous, Requires: "bootc",
 		Command:     "sudo bootc upgrade",
-		Description: "Needs sudo. Fetches the next image for Fedora Atomic / bootc systems; reboot to apply"},
+		Description: "Needs sudo. Stages the next image for Fedora Atomic / bootc systems; reboot to apply. Return with bootc rollback"},
 	{OS: linux, ID: "rpm-ostree", Name: "rpm-ostree upgrade", Category: Update, Risk: safety.Dangerous, Requires: "rpm-ostree",
 		Command:     "sudo rpm-ostree upgrade",
-		Description: "Needs sudo. Immutable Fedora/Silverblue style; reboot to apply"},
+		Description: "Needs sudo. Stages the next deployment on Fedora Atomic; reboot to apply. Return with rpm-ostree rollback"},
 	{ID: "macports", Name: "MacPorts packages", Category: Update, Risk: safety.Dangerous, Requires: "port",
 		Command:     "sudo port selfupdate && sudo port upgrade outdated",
 		Description: "Needs sudo. MacPorts selfupdate and upgrade of outdated ports"},
 	{ID: "tlmgr", Name: "TeX Live packages (tlmgr)", Category: Update, Risk: safety.Normal, Requires: "tlmgr",
 		Command:     "tlmgr update --self --all",
 		Description: "Updates tlmgr itself and every installed TeX Live package"},
-	{OS: mac, ID: "macos", Name: "macOS (softwareupdate)", Category: Update, Command: withSpace("macOS", "sudo softwareupdate --install --all"), Risk: safety.Dangerous,
-		Description: "Needs sudo and 10 GB free; may require a restart"},
+	{OS: mac, ID: "macos", Name: "macOS (softwareupdate)", Category: Check, Command: MacReviewCommand("macos"), Risk: safety.Safe,
+		Description: "Review available updates without installing or restarting"},
 
 	// Cleaning (Mole equivalents).
 	{ID: "brew-cleanup", Name: "Homebrew cleanup", Category: Clean, Command: "brew cleanup --prune=all", Risk: safety.Dangerous, Requires: "brew",
 		Description: "Removes old versions and the download cache"},
-	{ID: "brew-autoremove", Name: "Orphaned Homebrew dependencies", Category: Clean, Command: "brew autoremove", Risk: safety.Dangerous, Requires: "brew"},
+	{ID: "brew-autoremove", Name: "Orphaned Homebrew dependencies", Category: Check, Command: brewAutoremove, Risk: safety.Dangerous, Requires: "brew",
+		Description: "Preview only. Lists the formulae autoremove would uninstall and their tap; stops on an unknown format or a changed transaction"},
 	{ID: "npm-cache", Name: "npm cache", Category: Clean, Command: "npm cache clean --force", Risk: safety.Dangerous, Requires: "npm"},
 	{ID: "pnpm-store", Name: "pnpm store", Category: Clean, Command: "pnpm store prune", Risk: safety.Dangerous, Requires: "pnpm"},
 	{ID: "pip-cache", Name: "pip cache", Category: Clean, Command: "pip3 cache purge", Risk: safety.Dangerous, Requires: "pip3"},
@@ -488,11 +487,11 @@ var catalog = []Step{
 		Description: "Hook environments no repository uses any more"},
 	{OS: mac, ID: "playwright-cache", Name: "Playwright browsers", Category: Clean, Command: "rm -rf ~/Library/Caches/ms-playwright/*", Risk: safety.Dangerous,
 		Detect: dirExists("Library/Caches/ms-playwright"), Description: "Downloaded browsers; `npx playwright install` brings them back"},
-	{OS: mac, ID: "ios-device-support", Name: "Xcode device support files", Category: Clean, Command: `rm -rf ~/Library/Developer/Xcode/iOS\ DeviceSupport/*`, Risk: safety.Dangerous,
-		Detect: dirExists("Library/Developer/Xcode/iOS DeviceSupport"), Description: "Symbols copied from every device once connected; Xcode copies them again when needed"},
-	{OS: mac, ID: "xcode-derived", Name: "Xcode DerivedData", Category: Clean, Command: "rm -rf ~/Library/Developer/Xcode/DerivedData/*", Risk: safety.Dangerous,
+	{OS: mac, ID: "ios-device-support", Name: "Xcode device support files", Category: Check, Command: MacReviewCommand("ios-device-support"), Risk: safety.Safe,
+		Detect: dirExists("Library/Developer/Xcode/iOS DeviceSupport"), Description: "Review device support files without deleting symbols"},
+	{OS: mac, ID: "xcode-derived", Name: "Xcode DerivedData", Category: Check, Command: MacReviewCommand("xcode-derived"), Risk: safety.Safe,
 		Detect: dirExists("Library/Developer/Xcode/DerivedData")},
-	{OS: mac, ID: "simulators", Name: "Unavailable simulators", Category: Clean, Command: "xcrun simctl delete unavailable", Risk: safety.Dangerous, Requires: "xcrun",
+	{OS: mac, ID: "simulators", Name: "Unavailable simulators", Category: Check, Command: MacReviewCommand("simulators"), Risk: safety.Safe, Requires: "xcrun",
 		Detect: dirExists("Library/Developer/CoreSimulator")},
 	{OS: mac, ID: "docker-df", Name: "Docker disk usage", Category: Check, Risk: safety.Safe, Requires: "docker", Install: "brew install --cask docker",
 		Command: "docker system df 2>/dev/null || echo 'Docker is not running; measured the disk image without starting it'; " +
@@ -531,33 +530,34 @@ var catalog = []Step{
 		Description: "Needed before any Docker cleanup when the daemon is not running; needs sudo"},
 	{OS: linux, ID: "apt-clean", Name: "apt package cache", Category: Clean, Command: "sudo apt-get clean", Risk: safety.Dangerous, Requires: "apt-get",
 		Description: "Needs sudo. Downloaded .deb files; apt downloads them again when needed"},
-	{OS: linux, ID: "apt-autoremove", Name: "Orphaned apt packages", Category: Clean, Command: aptGet + " autoremove", Risk: safety.Dangerous, Requires: "apt-get",
-		Description: "Needs sudo. Packages installed as dependencies that nothing needs any more, old kernels included"},
+	{OS: linux, ID: "apt-autoremove", Name: "Orphaned apt packages", Category: Clean, Command: aptAutoremoveReview, Risk: safety.Dangerous, Requires: "apt-get",
+		Description: "Preview only. Lists removals and their maintainer scripts; stops on the running kernel, an unknown format or a changed transaction"},
 	{OS: linux, ID: "dnf-clean", Name: "dnf cache", Category: Clean, Command: "sudo dnf clean all", Risk: safety.Dangerous, Requires: "dnf",
 		Description: "Needs sudo. Downloaded packages and repository metadata"},
-	{OS: linux, ID: "dnf-autoremove", Name: "Orphaned dnf packages", Category: Clean, Command: "sudo dnf autoremove -y", Risk: safety.Dangerous, Requires: "dnf",
-		Description: "Needs sudo. Packages installed as dependencies that nothing needs any more"},
+	{OS: linux, ID: "dnf-autoremove", Name: "Orphaned dnf packages", Category: Clean, Command: dnfAutoremoveReview, Risk: safety.Dangerous, Requires: "dnf",
+		Description: "Preview only. Lists removals and their scriptlets; stops on the running kernel, an unknown format or a changed transaction"},
 	{OS: linux, ID: "pacman-cache", Name: "pacman package cache", Category: Clean, Risk: safety.Dangerous, Requires: "pacman",
 		Command: "if command -v paccache >/dev/null; then sudo paccache -rk2; else sudo pacman -Sc --noconfirm; fi",
 		Description: "Needs sudo. With paccache (pacman-contrib) keeps the two newest versions of each package; without it, " +
 			"removes the cached packages that are no longer installed"},
 	{OS: linux, ID: "pacman-orphans", Name: "Orphaned pacman packages", Category: Clean, Risk: safety.Dangerous, Requires: "pacman",
-		Command:     "pacman -Qdtq | xargs -r sudo pacman -Rns --noconfirm",
-		Description: "Needs sudo. Packages installed as dependencies that nothing needs any more, with their configuration"},
+		Command:     "uname -r && pacman -Qdt",
+		Description: "List orphan candidates for manual dependency review"},
 	{OS: linux, ID: "zypper-clean", Name: "zypper cache", Category: Clean, Command: "sudo zypper --non-interactive clean --all", Risk: safety.Dangerous, Requires: "zypper",
 		Description: "Needs sudo. Downloaded packages and repository metadata"},
-	{OS: linux, ID: "flatpak-unused", Name: "Unused Flatpak runtimes", Category: Clean, Command: "flatpak uninstall --unused -y --noninteractive", Risk: safety.Dangerous, Requires: "flatpak",
+	{OS: linux, ID: "flatpak-unused", Name: "Unused Flatpak runtimes", Category: Clean, Command: "flatpak --user uninstall --unused --noninteractive", Risk: safety.Dangerous, Requires: "flatpak",
 		Description: "Runtimes no installed app uses any more"},
 	{OS: linux, ID: "snap-old", Name: "Old snap revisions", Category: Clean, Risk: safety.Dangerous, Requires: "snap",
-		Command:     `LANG=C snap list --all | awk '/disabled/{print $1, $3}' | while read -r name rev; do sudo snap remove "$name" --revision="$rev"; done`,
+		Command:     snapPrune,
 		Description: "Needs sudo. The earlier revisions snapd keeps of every snap after an update"},
-	{OS: linux, ID: "journal-vacuum", Name: "Old journal entries", Category: Clean, Command: "sudo journalctl --vacuum-time=2weeks", Risk: safety.Dangerous, Requires: "journalctl",
-		Description: "Needs sudo. Deletes systemd journal entries older than two weeks"},
+	{OS: linux, ID: "journal-vacuum", Name: "Old journal entries", Category: Clean, Command: journalVacuum, Risk: safety.Dangerous, Requires: "journalctl",
+		Description: "Needs sudo. Saves the last month's errors to omega's state folder, then deletes journal entries older than two weeks"},
 	{OS: linux, ID: "thumbnail-cache", Name: "Thumbnail cache", Category: Clean, Command: "find ~/.cache/thumbnails -mindepth 1 -delete", Risk: safety.Dangerous,
 		Detect: dirExists(".cache/thumbnails"), Description: "Previews the file manager made; it makes them again when a folder is opened"},
-	{OS: linux, ID: "trash", Name: "Trash", Category: Clean, Command: "find ~/.local/share/Trash -mindepth 2 -delete", Risk: safety.Dangerous,
-		Detect: dirExists(".local/share/Trash")},
-	{OS: mac, ID: "trash", Name: "Trash", Category: Clean, Command: "rm -rf ~/.Trash/*", Risk: safety.Dangerous, Detect: dirExists(".Trash")},
+	{OS: linux, ID: "trash", Name: "Trash", Category: Clean, Command: "omega trash", Risk: safety.Dangerous, AlwaysConfirm: true,
+		Description: "Use omega trash to review individual items. Bulk emptying is disabled.", Detect: manualTrashOnly},
+	{OS: mac, ID: "trash", Name: "Trash", Category: Clean, Command: "omega trash", Risk: safety.Dangerous, AlwaysConfirm: true,
+		Description: "Use omega trash to review individual items. Bulk emptying is disabled.", Detect: manualTrashOnly},
 	{OS: mac, ID: "mac-permissions", Name: "Stale privacy permissions", Category: Clean, Command: "omega mac op perm-prune", Risk: safety.Dangerous, Requires: "sqlite3",
 		Description: "Removes privacy entries left behind by removed binary versions (such as updated Homebrew/nvm/Claude node copies) and flags SIP-protected ones for `omega mac permissions`"},
 
@@ -592,7 +592,7 @@ var catalog = []Step{
 	{OS: windows, ID: "disk", Name: "Disk space", Category: Check, Command: winDisk, Risk: safety.Safe,
 		Description: "Free space per drive and the size of the temporary folders"},
 	{OS: windows, ID: "winget-outdated", Name: "Outdated winget packages", Category: Check, Risk: safety.Safe, Requires: "winget",
-		Command: "winget upgrade --include-unknown --accept-source-agreements --disable-interactivity"},
+		Command: winWingetCheck},
 	{OS: windows, ID: "scoop-outdated", Name: "Outdated Scoop apps", Category: Check, Command: "scoop status", Risk: safety.Safe, Requires: "scoop"},
 	{OS: windows, ID: "choco-outdated", Name: "Outdated Chocolatey packages", Category: Check, Command: "choco outdated", Risk: safety.Safe, Requires: "choco"},
 	{OS: windows, ID: "windows-update-check", Name: "Windows updates", Category: Check, Command: winUpdates, Risk: safety.Safe,
@@ -616,16 +616,16 @@ var catalog = []Step{
 		Description: "Microsoft Defender, the firewall profiles, drive encryption and User Account Control"},
 	{OS: windows, ID: "docker-df", Name: "Docker disk usage", Category: Check, Command: "docker system df", Risk: safety.Safe, Requires: "docker"},
 	{OS: windows, ID: "winget", Name: "winget packages", Category: Update, Risk: safety.Dangerous, Requires: "winget",
-		Command:     "winget upgrade --all --include-unknown --accept-source-agreements --accept-package-agreements --disable-interactivity",
+		Command:     winWingetUpgrade,
 		Description: "Installers may ask for administrator rights in their own window"},
-	{OS: windows, ID: "scoop", Name: "Scoop apps", Category: Update, Command: "scoop update; scoop update *", Risk: safety.Normal, Requires: "scoop"},
+	{OS: windows, ID: "scoop", Name: "Scoop apps", Category: Update, Command: winScoopUpdate, Risk: safety.Normal, Requires: "scoop"},
 	{OS: windows, ID: "choco", Name: "Chocolatey packages", Category: Update, Command: "choco upgrade all -y", Risk: safety.Dangerous, Requires: "choco",
 		Description: "Needs a terminal opened as administrator"},
 	{OS: windows, ID: "wsl", Name: "Windows Subsystem for Linux", Category: Update, Command: "wsl --update", Risk: safety.Dangerous, Requires: "wsl",
 		Description: "Updates the WSL kernel and tools, not the distributions inside it"},
 	{OS: windows, ID: "defender-signatures", Name: "Microsoft Defender definitions", Category: Update, Command: "Update-MpSignature", Risk: safety.Normal,
 		Description: "Downloads the newest antivirus definitions"},
-	{OS: windows, ID: "scoop-cleanup", Name: "Old Scoop versions and cache", Category: Clean, Command: "scoop cleanup *; scoop cache rm *", Risk: safety.Dangerous, Requires: "scoop"},
+	{OS: windows, ID: "scoop-cleanup", Name: "Old Scoop versions and cache", Category: Clean, Command: winScoopCleanup, Risk: safety.Dangerous, Requires: "scoop"},
 	{OS: windows, ID: "temp-files", Name: "Temporary files", Category: Clean, Command: winTemp, Risk: safety.Dangerous,
 		Description: "Empties your temporary folder; files in use are skipped"},
 	{OS: windows, ID: "gradle-cache", Name: "Gradle caches", Category: Clean, Risk: safety.Dangerous, Detect: dirExists(".gradle/caches"),
@@ -633,7 +633,8 @@ var catalog = []Step{
 	{OS: windows, ID: "component-store", Name: "Windows component store", Category: Clean, Risk: safety.Dangerous, Requires: "dism",
 		Command:     "Dism.exe /Online /Cleanup-Image /StartComponentCleanup",
 		Description: "Removes superseded Windows components. Needs a terminal opened as administrator"},
-	{OS: windows, ID: "recycle-bin", Name: "Recycle Bin", Category: Clean, Command: "Clear-RecycleBin -Force -ErrorAction SilentlyContinue", Risk: safety.Dangerous},
+	{OS: windows, ID: "recycle-bin", Name: "Recycle Bin", Category: Clean, Command: "omega trash", Risk: safety.Dangerous, AlwaysConfirm: true,
+		Description: "Use omega trash to review individual items. Bulk emptying is disabled.", Detect: manualTrashOnly},
 }
 
 // builtin are the IDs of omega's own steps, on every system.

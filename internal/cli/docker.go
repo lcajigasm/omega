@@ -118,6 +118,7 @@ func dockerDiskImage() string {
 
 // dockerReport is what docker --list --json prints.
 type dockerReport struct {
+	Engine    string      `json:"engine,omitempty"`
 	Rows      []dockerRow `json:"rows"`
 	Total     int64       `json:"total"`       // bytes
 	Reclaim   int64       `json:"reclaimable"` // bytes
@@ -151,6 +152,9 @@ func newDockerReport(rows []dockerDF) dockerReport {
 func writeDockerUsage(w io.Writer, rep dockerReport) {
 	r := ui.NewReport(w)
 	r.Title("omega docker", i18n.T("docker.usage"))
+	if rep.Engine != "" {
+		r.Line(rep.Engine)
+	}
 	r.Blank()
 	var rows [][]string
 	for _, row := range rep.Rows {
@@ -186,6 +190,10 @@ func dockerCmd() *cobra.Command {
 				return errors.New(i18n.T("docker.not_installed"))
 			}
 			tty := stdinIsTerminal() && w == io.Writer(os.Stdout)
+			engine, err := deepclean.LocalEngine(cmd.Context())
+			if err != nil {
+				return err
+			}
 			if !dockerRunning() {
 				// Without a terminal nobody can say yes to starting it: say
 				// what is wrong and fail, so a script sees it.
@@ -207,6 +215,7 @@ func dockerCmd() *cobra.Command {
 				return fmt.Errorf("docker system df: %w", err)
 			}
 			rep := newDockerReport(rows)
+			rep.Engine = engine
 			rep.DiskImage = dockerDiskImage()
 			if asJSON {
 				return writeJSON(w, rep)
@@ -274,6 +283,9 @@ func dockerCmd() *cobra.Command {
 			r := ui.NewReport(w)
 			failed := 0
 			for _, id := range ids {
+				if current, e := deepclean.LocalEngine(cmd.Context()); e != nil || current != engine {
+					return errors.New("container endpoint changed")
+				}
 				s, _ := steps.Find(id)
 				r.Blank()
 				if id == "docker-volumes" {

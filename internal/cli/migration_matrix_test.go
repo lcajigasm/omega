@@ -64,8 +64,10 @@ func testManagerInventory(t *testing.T) {
 	ran = nil
 	d.f.dryRun = true
 	d.quick(ctx)
-	if !slices.Equal(ran, []string{"echo list"}) || d.report.OutdatedCount != 1 {
-		t.Fatalf("ran %v outdated %d", ran, d.report.OutdatedCount)
+	// No parser knows the fixture's format: it is reported as unknown, never
+	// counted as zero or guessed from its lines (CLI-05).
+	if !slices.Equal(ran, []string{"echo list"}) || d.report.OutdatedCount != 0 || !slices.Equal(d.report.OutdatedUnknown, []string{"fixture-outdated"}) {
+		t.Fatalf("ran %v outdated %d unknown %v", ran, d.report.OutdatedCount, d.report.OutdatedUnknown)
 	}
 }
 

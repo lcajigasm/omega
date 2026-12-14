@@ -241,6 +241,11 @@ var cliMessages = map[string][]string{
 	"det.cleanups_failed.one": {
 		"%d cleanup step failed", "falló %d paso de limpieza", "%d étape de nettoyage a échoué", "%d Aufräumschritt fehlgeschlagen", "falhou %d passo de limpeza",
 	},
+	"det.outdated_unknown": {
+		"%s: the list of updates could not be read, so it is not counted", "%s: no se pudo leer la lista de actualizaciones, así que no se cuenta",
+		"%s : la liste des mises à jour est illisible, elle n'est donc pas comptée", "%s: die Update-Liste war nicht lesbar und wird nicht mitgezählt",
+		"%s: não foi possível ler a lista de atualizações, por isso não é contada",
+	},
 	"det.checks_failed": {
 		"%d checks could not be run", "%d comprobaciones no se pudieron hacer", "%d vérifications n'ont pas pu être faites", "%d Prüfungen konnten nicht laufen", "%d verificações não puderam ser feitas",
 	},

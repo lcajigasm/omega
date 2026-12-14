@@ -171,7 +171,7 @@ func (d *Dock) SettingChange(key, value string) (Change, error) {
 	} else {
 		c.Undo = fmt.Sprintf("defaults delete com.apple.dock %s && killall Dock", key)
 	}
-	return c, nil
+	return preference(c, "com.apple.dock", key), nil
 }
 
 // EditDock applies an edit to the Dock's persistent apps, writes the domain

@@ -20,7 +20,8 @@ import (
 	"github.com/lcajigasm/omega/internal/assist"
 	"github.com/lcajigasm/omega/internal/display"
 	"github.com/lcajigasm/omega/internal/i18n"
-	"github.com/lcajigasm/omega/internal/secrets"
+	"github.com/lcajigasm/omega/internal/llm"
+	"github.com/lcajigasm/omega/internal/policy"
 )
 
 // omega mcp is a Model Context Protocol server on stdin and stdout, so AI
@@ -159,7 +160,7 @@ func mcpTools() []mcpTool {
 				if err != nil {
 					return "", err
 				}
-				if v == "now" {
+				if policy.TrashStep(id) || v == "now" {
 					return "", fmt.Errorf("use omega_free_space for cleanup")
 				}
 				return runOmega(ctx, "disk", "limits", "set", id, v)
@@ -178,6 +179,9 @@ func mcpTools() []mcpTool {
 				v, err := word(args, "value", false)
 				if err != nil {
 					return "", err
+				}
+				if policy.TrashStep(id) {
+					return "", fmt.Errorf("trash requires separate local confirmation")
 				}
 				c, ok := assistScan().Check(id)
 				if !ok {
@@ -500,7 +504,7 @@ func mcpReply(ctx context.Context, req rpcRequest, tools []mcpTool, byName map[s
 		}
 		t, ok := byName[p.Name]
 		if !ok {
-			resp.Error = &rpcError{-32602, "unknown tool " + secrets.Scrub(display.SafeText(p.Name))}
+			resp.Error = &rpcError{-32602, "unknown tool " + llm.ExportText(display.SafeText(p.Name))}
 			break
 		}
 		if string(params["arguments"]) == "null" || !t.validArguments(p.Arguments) {
@@ -513,10 +517,10 @@ func mcpReply(ctx context.Context, req rpcRequest, tools []mcpTool, byName map[s
 			text = err.Error()
 		}
 		// Sanitize agent-visible output to prevent escape injection.
-		text = secrets.Scrub(display.SafeText(text))
+		text = llm.ExportText(display.SafeText(text))
 		resp.Result = map[string]any{"content": []map[string]any{{"type": "text", "text": text}}, "isError": isErr}
 	default:
-		resp.Error = &rpcError{-32601, "method not found: " + secrets.Scrub(display.SafeText(req.Method))}
+		resp.Error = &rpcError{-32601, "method not found: " + llm.ExportText(display.SafeText(req.Method))}
 	}
 
 	return resp

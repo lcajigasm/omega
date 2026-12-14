@@ -32,6 +32,7 @@ func toolReadFile(_ context.Context, a *Agent, in map[string]any) (string, error
 		return "", explained(err)
 	}
 	a.emit(Event{Kind: EvToolEnd, Tool: "read_file", Command: path})
+	a.markTainted()
 	// A startup file is readable, the keys exported in it are not.
 	text := maskPersonal("read "+path, runner.Scrub(string(data)))
 	if truncated {

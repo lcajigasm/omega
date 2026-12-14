@@ -588,6 +588,13 @@ func SetUnattended(on bool) { unattended.Store(on) }
 // the interface. onLine receives each line of output.
 func Run(ctx context.Context, command string, timeout time.Duration, onLine func(string)) Result {
 	start := time.Now()
+	lock, err := reserve(command)
+	if err != nil {
+		return Result{ExitCode: 75, Output: err.Error(), Duration: time.Since(start)}
+	}
+	if lock != nil {
+		defer lock.Close()
+	}
 	// The login environment is read once, by the first command; its time
 	// does not count against that command's timeout.
 	envOnce.Do(func() {
@@ -675,8 +682,9 @@ func Run(ctx context.Context, command string, timeout time.Duration, onLine func
 		}
 	}()
 
-	err := cmd.Start()
+	err = cmd.Start()
 	if err == nil {
+		startHook(ctx, cmd.Process.Pid)
 		err = cmd.Wait()
 	}
 	pw.Close()

@@ -180,7 +180,12 @@ func Init(v string) {
 
 // Execute runs the root command.
 func Execute(v string) error {
-	Init(v)
+	if len(os.Args) > 1 && os.Args[1] == "local" {
+		version = v
+		i18n.Init("")
+	} else {
+		Init(v)
+	}
 	var f runFlags
 	root := newRoot(&f)
 	// A unique start of a command is enough: omega doc, omega mac perm.
@@ -195,6 +200,9 @@ func Execute(v string) error {
 	err = usageOf(err)
 	if ctx.Err() != nil {
 		err = exitCode(agent.ExitCancelled)
+	}
+	if cmd != nil && cmd.Name() != "local" {
+		recordLocalHistory(cmd.Name(), started, err)
 	}
 	if config.Scheduled() && cmd != nil && scheduler.ValidTask(cmd.Name()) {
 		if saveErr := recordScheduledRun(cmd.Name(), started, err); saveErr != nil {
@@ -224,6 +232,7 @@ func newRoot(f *runFlags) *cobra.Command {
 	root := &cobra.Command{
 		Use:           "omega [" + i18n.T("help.task_word") + "]",
 		Short:         i18n.T("cli.short"),
+		Example:       "  omega local\n  omega analyze --no-ai\n  omega quick --dry-run --no-ai\n  omega full --help\n  omega ultra --help",
 		Long:          i18n.T("cli.long") + "\n\n" + i18n.T("cli.exit_codes"),
 		Version:       version,
 		Args:          cobra.ArbitraryArgs,
@@ -233,6 +242,12 @@ func newRoot(f *runFlags) *cobra.Command {
 		// as commands, once, with their help line.
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			f.ctx = cmd.Context()
+			if cmd.CommandPath() == "omega local" {
+				return nil
+			}
+			if err := validateMaintenanceConfig(cmd); err != nil {
+				return err
+			}
 			// --scheduled is what the job `omega schedule install` writes
 			// says it is: the same as OMEGA_SCHEDULED=1, which a Windows
 			// task cannot set.
@@ -249,6 +264,9 @@ func newRoot(f *runFlags) *cobra.Command {
 			if scheduled {
 				config.SetScheduled(true)
 				// The job's own log grows every week: it is cut here.
+				if err := scheduledAdmission(cmd.Context(), cmd.Name(), time.Now()); err != nil {
+					return err
+				}
 				scheduler.RotateLogs()
 			}
 			// --debug enables debug-level logging to stderr.
@@ -280,7 +298,7 @@ func newRoot(f *runFlags) *cobra.Command {
 		updateCmd, taskCmd(f, agent.TaskClean), taskCmd(f, agent.TaskAnalyze),
 		taskCmd(f, agent.TaskHealth), taskCmd(f, agent.TaskTune), historyCmd(),
 		dockerCmd(), macCmd(), devCmd(), menuCmd(), group(configCmd()), group(policyCmd()), stepsCmd(), teachingCmd(), group(costCmd()), notesCmd(), pendingCmd(),
-		logsCmd(), doctorCmd(), group(netCmd()), group(auditCmd()), privacyCmd(), group(gitCmd()), group(diskCmd()),
+		localCmd(), diagnosticCmd(), trashCmd(), logsCmd(), doctorCmd(), group(netCmd()), group(auditCmd()), privacyCmd(), group(gitCmd()), group(diskCmd()),
 		optimizeCmd(), uninstallCmd(), skillsCmd(), agentsCmd(), assistCmd(), mcpCmd(), docsCmd(root), group(scheduleCmd()), rollbackCmd(), exportCmd(), bootstrapCmd(), shellCmd(), telemetryCmd(), rescueCmd(),
 		completionGroup(completionCmd(root)), manCmd(root), restoreCmd(), purgeCmd(), planCmd(), migrateCmd(),
 	)
@@ -298,7 +316,7 @@ var commandGroups = []struct {
 }{
 	{"run", "help.g.run", []string{"full", "ultra", "magic", "care", "quick", "update", "clean", "analyze", "health", "tune", "custom", "fix", "menu", "shell", "schedule", "rollback", "restore", "purge", "plan"}},
 	{"tools", "help.g.tools", []string{"assist", "agents", "skills", "dev", "docker", "mac", "uninstall", "optimize"}},
-	{"system", "help.g.system", []string{"disk", "net", "git", "audit", "privacy"}},
+	{"system", "help.g.system", []string{"local", "diagnostic", "trash", "disk", "net", "git", "audit", "privacy"}},
 	{"setup", "help.g.setup", []string{"setup", "auth", "model", "models", "config", "policy", "steps", "history", "notes", "pending", "logs", "doctor", "export", "bootstrap", "migrate"}},
 	{"help", "help.g.help", []string{"docs", "man", "mcp", "completion", "help", "teaching", "cost", "telemetry", "rescue"}},
 }

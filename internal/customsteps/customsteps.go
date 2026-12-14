@@ -20,7 +20,6 @@ import (
 	"github.com/lcajigasm/omega/internal/runner"
 	"github.com/lcajigasm/omega/internal/safety"
 	"github.com/lcajigasm/omega/internal/steps"
-	"github.com/lcajigasm/omega/internal/stepsign"
 )
 
 var goos = runtime.GOOS
@@ -47,11 +46,14 @@ func hookNameOK(name string) bool {
 
 // CustomStepDef matches the TOML schema for user-defined steps.
 type CustomStepDef struct {
-	ID          string `toml:"id"`
-	Name        string `toml:"name"`
-	Category    string `toml:"category"` // "update", "clean", "check", "backend"
-	Description string `toml:"description"`
-	Command     string `toml:"command"`
+	Version      int      `toml:"version,omitempty"`
+	Capabilities []string `toml:"capabilities,omitempty"`
+	Permissions  []string `toml:"permissions,omitempty"`
+	ID           string   `toml:"id"`
+	Name         string   `toml:"name"`
+	Category     string   `toml:"category"` // "update", "clean", "check", "backend"
+	Description  string   `toml:"description"`
+	Command      string   `toml:"command"`
 	// Signature is the hex HMAC-SHA256 of the id and the command. It is
 	// required only when ~/.config/omega/steps.key exists.
 	Signature string `toml:"signature,omitempty"`
@@ -78,14 +80,20 @@ func files() []string {
 // risk omega does not know. A step left out without a word would look
 // installed to its author and never run.
 func Load() (loaded []steps.Step, problems []string) {
+	seen := map[string]bool{}
 	for _, file := range files() {
 		if why := untrusted(file); why != "" {
 			problems = append(problems, i18n.T("custom.untrusted", file, why))
 			continue
 		}
 		var csf CustomStepsFile
-		if _, err := toml.DecodeFile(file, &csf); err != nil {
-			problems = append(problems, i18n.T("custom.parse", file, err))
+		md, err := toml.DecodeFile(file, &csf)
+		if err != nil || len(md.Undecoded()) > 0 {
+			problems = append(problems, i18n.T("custom.parse", file, "invalid TOML or unknown field"))
+			continue
+		}
+		if len(csf.Hooks) > 0 && signingRequired() {
+			problems = append(problems, file+": unsigned hooks disabled with steps.key")
 			continue
 		}
 		for name, cmd := range csf.Hooks {
@@ -104,6 +112,10 @@ func Load() (loaded []steps.Step, problems []string) {
 		for _, def := range csf.Steps {
 			if def.ID == "" || def.Command == "" {
 				problems = append(problems, i18n.T("custom.incomplete", file))
+				continue
+			}
+			if err := def.ValidateContract(); err != nil {
+				problems = append(problems, fmt.Sprintf("%s: %v", file, err))
 				continue
 			}
 			if why := signatureProblem(file, def); why != "" {
@@ -142,6 +154,12 @@ func Load() (loaded []steps.Step, problems []string) {
 			if r := safety.Classify(def.Command); r > risk {
 				risk = r
 			}
+			if slices.Contains(def.Permissions, "admin") {
+				risk = safety.Dangerous
+			}
+			if slices.Contains(def.Permissions, "write") && risk < safety.Normal {
+				risk = safety.Normal
+			}
 			category := def.Category
 			if category == "" {
 				category = steps.Clean
@@ -150,19 +168,30 @@ func Load() (loaded []steps.Step, problems []string) {
 				problems = append(problems, i18n.T("custom.bad_category", file, def.ID, def.Category, strings.Join(steps.Categories, ", ")))
 				continue
 			}
+			if seen[def.ID] {
+				problems = append(problems, "duplicate step: "+def.ID)
+				continue
+			}
+			seen[def.ID] = true
 			loaded = append(loaded, steps.Step{
-				ID:          def.ID,
-				Name:        def.Name,
-				Category:    category,
-				Description: def.Description,
-				Command:     def.Command,
-				Risk:        risk,
-				Requires:    def.Requires,
-				OS:          def.OS,
+				ID:            def.ID,
+				Name:          def.Name,
+				Category:      category,
+				Description:   def.Description,
+				Command:       def.Command,
+				Risk:          risk,
+				Requires:      def.Requires,
+				AlwaysConfirm: slices.Contains(def.Permissions, "admin"),
+				OS:            def.OS,
 			})
 		}
 	}
 	return loaded, problems
+}
+
+func signingRequired() bool {
+	_, err := os.Lstat(filepath.Join(config.Dir(), "steps.key"))
+	return !os.IsNotExist(err)
 }
 
 // signatureProblem rejects a step when steps.key is present and the
@@ -170,18 +199,18 @@ func Load() (loaded []steps.Step, problems []string) {
 // unsigned: the key is how a community step earns trust.
 func signatureProblem(file string, def CustomStepDef) string {
 	key, err := os.ReadFile(filepath.Join(config.Dir(), "steps.key"))
-	if err != nil {
+	if os.IsNotExist(err) && !signingRequired() && def.Version == 0 && def.Signature == "" {
 		return ""
 	}
 	key = bytesTrim(key)
-	if len(key) == 0 {
-		return ""
+	if err != nil || len(key) == 0 {
+		return fmt.Sprintf("%s: %s: missing or unreadable steps.key", file, def.ID)
 	}
 	if strings.TrimSpace(def.Signature) == "" {
 		return i18n.T("custom.unsigned", file, def.ID)
 	}
-	if !stepsign.Verify(key, def.ID, def.Command, def.Signature) {
-		return i18n.T("custom.bad_sig", file, def.ID)
+	if err := def.Verify(key); err != nil {
+		return i18n.T("custom.bad_sig", file, def.ID) + " (" + err.Error() + ")"
 	}
 	return ""
 }
@@ -223,13 +252,17 @@ type Hook struct {
 // on_error…), in file order. A file that does not parse has none; Load
 // reports it.
 func Hooks(name string) []Hook {
+	if signingRequired() {
+		return nil
+	}
 	var out []Hook
 	for _, file := range files() {
 		if untrusted(file) != "" {
 			continue
 		}
 		var csf CustomStepsFile
-		if _, err := toml.DecodeFile(file, &csf); err != nil {
+		md, err := toml.DecodeFile(file, &csf)
+		if err != nil || len(md.Undecoded()) > 0 {
 			continue
 		}
 		// A hook the safety policy blocks is reported by Load, not run.

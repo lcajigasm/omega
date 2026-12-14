@@ -80,3 +80,26 @@ func TestSyntheticCredentialExcludedFromEventAndError(t *testing.T) {
 		t.Fatalf("event %q: %v", b, err)
 	}
 }
+
+func TestRetentionAndErase(t *testing.T) {
+	isolate(t)
+	if err := Record(On, "crash", "dev"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(Path(), MaxBytes); err != nil {
+		t.Fatal(err)
+	}
+	if err := Record(On, "cli.telemetry", "dev"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(Path())
+	if err != nil || !json.Valid(b) || strings.Contains(string(b), "crash") {
+		t.Fatalf("rotation failed: %d bytes, %v", len(b), err)
+	}
+	if err := Erase(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(Path()); !os.IsNotExist(err) {
+		t.Fatal("log survived erase")
+	}
+}

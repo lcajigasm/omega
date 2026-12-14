@@ -550,6 +550,7 @@ func configCmd() *cobra.Command {
 			},
 		},
 	)
+	c.AddCommand(configDiagnosticsCmds()...)
 	if show, _, err := c.Find([]string{"show"}); err == nil {
 		show.Flags().Bool("json", false, i18n.T("flag.json"))
 	}
@@ -566,6 +567,15 @@ func stepsCmd() *cobra.Command {
 		Example: "  omega steps\n  omega steps --installed --category clean\n  omega steps show brew\n" +
 			"  omega steps run brew-cleanup --dry-run",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if sf.risk != "" && !slices.Contains([]string{"read-only", "normal", "dangerous", "blocked"}, sf.risk) {
+				return usageErr(cmd, "--risk: read-only, normal, dangerous, blocked")
+			}
+			if sf.source != "" && sf.source != "builtin" && sf.source != "custom" {
+				return usageErr(cmd, "--source: builtin, custom")
+			}
+			if sf.reboot != "" && !slices.Contains([]string{"no", "possible", "unknown"}, sf.reboot) {
+				return usageErr(cmd, "--reboot: no, possible, unknown")
+			}
 			if sf.category != "" && !slices.Contains(steps.Categories, sf.category) {
 				return usageErr(cmd, i18n.T("steps.bad_category", sf.category, strings.Join(steps.Categories, ", ")))
 			}
@@ -576,7 +586,7 @@ func stepsCmd() *cobra.Command {
 				}
 				keep := []StepInfo{}
 				for _, s := range list {
-					if sf.keep(s.CategoryID, s.Installed) {
+					if sf.keep(s.CategoryID, s.Installed) && sf.matches(s.RiskID, s.StepFacts) {
 						keep = append(keep, s)
 					}
 				}
@@ -591,6 +601,9 @@ func stepsCmd() *cobra.Command {
 		},
 	}
 	c.Flags().BoolVar(&asJSON, "json", false, i18n.T("flag.steps_json"))
+	c.Flags().StringVar(&sf.risk, "risk", "", "read-only, normal, dangerous, blocked")
+	c.Flags().StringVar(&sf.source, "source", "", "builtin, custom")
+	c.Flags().StringVar(&sf.reboot, "reboot", "", "no, possible, unknown")
 	c.Flags().BoolVar(&sf.installed, "installed", false, i18n.T("flag.steps_installed"))
 	c.Flags().StringVar(&sf.category, "category", "", i18n.T("flag.steps_category"))
 	_ = c.RegisterFlagCompletionFunc("category", func(*cobra.Command, []string, string) ([]cobra.Completion, cobra.ShellCompDirective) {
@@ -627,9 +640,14 @@ func stepsCmd() *cobra.Command {
 }
 
 // stepFilter narrows `omega steps`.
+func (f stepFilter) matches(risk string, facts StepFacts) bool {
+	return (f.risk == "" || f.risk == risk) && (f.source == "" || f.source == facts.Source) && (f.reboot == "" || f.reboot == facts.Reboot)
+}
+
 type stepFilter struct {
-	installed bool
-	category  string
+	risk, source, reboot string
+	installed            bool
+	category             string
 }
 
 func (f stepFilter) keep(category string, installed bool) bool {
@@ -651,7 +669,8 @@ func writeSteps(w io.Writer, cfg *config.Config, sf stepFilter) {
 	byCat := map[string][]steps.Step{}
 	var cats []string
 	for _, s := range steps.Grouped(steps.All) {
-		if !sf.keep(s.Category, s.Available()) {
+		available := s.Available()
+		if !sf.keep(s.Category, available) || !sf.matches(s.Risk.String(), stepFacts(cfg, s, available)) {
 			continue
 		}
 		if _, ok := byCat[s.Category]; !ok {

@@ -1,0 +1,2 @@
+rootfs / rootfs rw 0 0
+/dev/sda2 / ext4 ro,relatime 0 0

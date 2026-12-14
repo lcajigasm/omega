@@ -15,12 +15,15 @@ import (
 
 func restoreCmd() *cobra.Command {
 	var asJSON, all, expired bool
-	var id string
+	var id, run string
 	c := &cobra.Command{
 		Use: "restore [path]", Short: i18n.T("cmd.restore"), Long: i18n.T("cmd.restore_long"),
 		Example: "  omega restore\n  omega restore --json\n  omega restore --id <id>\n  omega restore --all",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("run") && (run == "" || all || asJSON || id != "" || len(args) > 0) {
+				return usageErr(cmd, i18n.T("restore.conflict"))
+			}
 			if expired {
 				return usageErr(cmd, i18n.T("restore.migration"))
 			}
@@ -36,6 +39,17 @@ func restoreCmd() *cobra.Command {
 			}
 			w := cmd.OutOrStdout()
 			switch {
+			case run != "":
+				var selected []quarantine.Entry
+				for _, e := range j.Entries() {
+					if e.RunID == run {
+						selected = append(selected, e)
+					}
+				}
+				if len(selected) == 0 {
+					return errors.New(i18n.T("restore.not_found", run))
+				}
+				return runEntries(w, j, selected, false)
 			case asJSON:
 				return runRestoreJSON(w, j)
 			case all:
@@ -65,6 +79,7 @@ func restoreCmd() *cobra.Command {
 	c.Flags().BoolVar(&all, "all", false, i18n.T("restore.all"))
 	c.Flags().BoolVar(&expired, "expired", false, i18n.T("restore.migration"))
 	_ = c.Flags().MarkHidden("expired")
+	c.Flags().StringVar(&run, "run", "", "Restore entries from a plan digest")
 	c.Flags().StringVar(&id, "id", "", i18n.T("restore.id"))
 	return c
 }
@@ -142,6 +157,7 @@ func runEntries(w io.Writer, j *quarantine.Journal, entries []quarantine.Entry, 
 }
 
 type restoreEntry struct {
+	RunID          string `json:"run_id,omitempty"`
 	ID             string `json:"id"`
 	Original       string `json:"original"`
 	Moved          string `json:"moved"`
@@ -158,7 +174,7 @@ func runRestoreJSON(w io.Writer, j *quarantine.Journal) error {
 	out := make([]restoreEntry, 0, len(entries))
 	now := time.Now()
 	for _, e := range entries {
-		out = append(out, restoreEntry{ID: e.ID, Original: e.Original, Moved: e.Moved, Size: e.Size, SizeIncomplete: e.SizeIncomplete, MovedAt: e.MovedAt.Format(time.RFC3339Nano), Category: e.Category, Expired: e.ExpiredAt(now), ExpiresAt: e.ExpiresAt().Format(time.RFC3339Nano)})
+		out = append(out, restoreEntry{RunID: e.RunID, ID: e.ID, Original: e.Original, Moved: e.Moved, Size: e.Size, SizeIncomplete: e.SizeIncomplete, MovedAt: e.MovedAt.Format(time.RFC3339Nano), Category: e.Category, Expired: e.ExpiredAt(now), ExpiresAt: e.ExpiresAt().Format(time.RFC3339Nano)})
 	}
 	return writeJSON(w, out)
 }
@@ -175,6 +191,9 @@ func listEntries(w io.Writer, j *quarantine.Journal) error {
 	for _, e := range entries {
 		r.Check(ui.MarkInfo, e.ID, 0, ui.Bytes(e.Size))
 		r.Line(fmt.Sprintf("%q → %q", e.Original, e.Moved))
+		if e.RunID != "" {
+			r.Line(fmt.Sprintf("run %q", e.RunID))
+		}
 		when := e.ExpiresAt().Local().Format(time.RFC3339)
 		if e.ExpiredAt(now) {
 			r.Line(i18n.T("restore.expired_at", when))

@@ -591,9 +591,9 @@ func (h Hotkey) DisableChange() Change {
 	title := i18n.T("mac.act.hotkey_off", h.Combo.String(), h.Owner, h.Action)
 	switch {
 	case h.sysID != 0:
-		return Change{ID: "hotkey-off:" + h.ID(), Section: "shortcuts", Title: title, Command: h.sysWrite(false, h.Combo), Undo: h.undoSys()}
+		return h.guarded(Change{ID: "hotkey-off:" + h.ID(), Section: "shortcuts", Title: title, Command: h.sysWrite(false, h.Combo), Undo: h.undoSys()})
 	case h.format == "ks":
-		return Change{ID: "hotkey-off:" + h.ID(), Section: "shortcuts", Title: title, Command: h.appWrite(h.appValue(h.Combo, false)), Undo: h.undoApp()}
+		return h.guarded(Change{ID: "hotkey-off:" + h.ID(), Section: "shortcuts", Title: title, Command: h.appWrite(h.appValue(h.Combo, false)), Undo: h.undoApp()})
 	}
 	return h.manual(title)
 }
@@ -604,9 +604,9 @@ func (h Hotkey) SetChange(c Combo) Change {
 	id := "hotkey-set:" + h.ID() + "=" + c.Config()
 	switch {
 	case h.sysID != 0:
-		return Change{ID: id, Section: "shortcuts", Title: title, Command: h.sysWrite(true, c), Undo: h.undoSys()}
+		return h.guarded(Change{ID: id, Section: "shortcuts", Title: title, Command: h.sysWrite(true, c), Undo: h.undoSys()})
 	case h.format != "":
-		return Change{ID: id, Section: "shortcuts", Title: title, Command: h.appWrite(h.appValue(c, true)), Undo: h.undoApp()}
+		return h.guarded(Change{ID: id, Section: "shortcuts", Title: title, Command: h.appWrite(h.appValue(c, true)), Undo: h.undoApp()})
 	}
 	ch := h.manual(title)
 	ch.Manual = i18n.T("mac.manual.hotkey_to", h.Owner, h.Where, c.String())

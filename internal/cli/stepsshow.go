@@ -63,6 +63,7 @@ func detailOf(cfg *config.Config, s steps.Step) stepDetail {
 		Description: s.Description, Requires: s.Requires, Install: s.Install,
 		AlwaysConfirm: s.AlwaysConfirm || safety.AlwaysConfirm(s.Command), Builtin: steps.Builtin(s.ID),
 	}
+	d.StepFacts = stepFacts(cfg, s, d.Available)
 	d.LastRuns = loadCustomHistory().runs(s.ID)
 	return d
 }
@@ -81,6 +82,8 @@ func writeStepDetail(w io.Writer, d stepDetail) {
 	}
 	r.Check(ui.MarkNone, i18n.T("steps.f_risk"), label, risk)
 	switch {
+	case d.Reason == "manual_only":
+		r.Check(ui.MarkSkip, i18n.T("steps.f_state"), label, "omega trash")
 	case d.Skipped:
 		r.Check(ui.MarkSkip, i18n.T("steps.f_state"), label, i18n.T("doctor.skipped"))
 	case d.Installed:

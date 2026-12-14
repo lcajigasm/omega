@@ -10,10 +10,16 @@ import (
 
 	"github.com/lcajigasm/omega/internal/cleaner"
 	"github.com/lcajigasm/omega/internal/i18n"
+	"github.com/lcajigasm/omega/internal/quarantine"
+	"github.com/lcajigasm/omega/internal/scheduler"
 	"github.com/lcajigasm/omega/internal/ui"
 )
 
 func uninstallCmd() *cobra.Command {
+	return uninstallWithStatus(scheduler.Status)
+}
+
+func uninstallWithStatus(status func() (*scheduler.ScheduleStatus, error)) *cobra.Command {
 	var yes bool
 	c := &cobra.Command{
 		Use:     "uninstall <app-name>",
@@ -24,6 +30,24 @@ func uninstallCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			w := cmd.OutOrStdout()
 			appName := args[0]
+			// Self-removal must never send Omega's recovery data through the
+			// generic app cleaner, even when --yes is passed.
+			if strings.EqualFold(strings.TrimSpace(appName), "omega") || strings.EqualFold(strings.TrimSpace(appName), "omega.exe") {
+				fmt.Fprintln(w, "Omega CLI removal checklist (nothing deleted)")
+				if st, err := status(); err != nil || st == nil {
+					fmt.Fprintln(w, "Schedule unknown. Check omega schedule status.")
+				} else if st.Installed || st.Target != "" {
+					fmt.Fprintln(w, "Scheduled task remains. Run omega schedule uninstall first.")
+				}
+				if j, err := quarantine.OpenDefault(); err == nil {
+					fmt.Fprintf(w, "%d pending copies. Run omega restore --json and omega restore --id <id> before removal.\n", len(j.Pending()))
+				} else {
+					fmt.Fprintln(w, "Quarantine unavailable. Check omega restore before removal.")
+				}
+				fmt.Fprintln(w, "Configuration, logs, quarantine and keys remain. Review omega auth status and omega auth remove <provider>. Remove environment keys at their source.")
+				fmt.Fprintln(w, "Remove the CLI through its package manager or delete only the standalone executable. Reinstall Omega under the same account to restore pending copies.")
+				return nil
+			}
 			app, err := cleaner.FindAppArtifacts(appName)
 			if err != nil {
 				return err

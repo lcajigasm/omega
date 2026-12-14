@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"github.com/lcajigasm/omega/internal/config"
 	"regexp"
 
 	"github.com/lcajigasm/omega/internal/runner"
@@ -16,6 +17,10 @@ type sudoSession struct{ bridge *sudo.Bridge }
 
 // need prepares sudo when the command uses it.
 func (s *sudoSession) need(command string) error {
+	if config.Scheduled() && sudoWord.MatchString(command) {
+		deferElevation()
+		return scheduleDelay("elevation_required")
+	}
 	if s.bridge != nil || !usesSudo.MatchString(command) {
 		return nil
 	}

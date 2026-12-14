@@ -40,6 +40,8 @@ func uid() string { return strconv.Itoa(os.Getuid()) }
 
 // Change is one reversible action on the system.
 type Change struct {
+	Domain  string `json:"preference_domain,omitempty"`
+	Key     string `json:"preference_key,omitempty"`
 	ID      string `json:"id"`               // stable id the agent and the cards use, e.g. "disable:com.google.keystone.agent"
 	Section string `json:"section"`          // login, background, menubar, dock, shortcuts
 	Title   string `json:"title"`            // what it does, in the interface language
@@ -71,6 +73,10 @@ func JournalPath() string { return filepath.Join(config.StateDir(), "mac-journal
 
 // Record appends an applied change to the journal.
 func Record(c Change) error {
+	c, err := protectUndo(c)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(config.StateDir(), 0o755); err != nil {
 		return err
 	}
@@ -220,14 +226,23 @@ func ReadApp(path string) (App, bool) {
 // level of subfolders included), keyed by bundle id.
 func InstalledApps() map[string]App {
 	apps := map[string]App{}
+	for _, a := range AppCopies() {
+		if _, seen := apps[a.Bundle]; !seen {
+			apps[a.Bundle] = a
+		}
+	}
+	return apps
+}
+
+// AppCopies preserves duplicate bundle identifiers for ownership decisions.
+func AppCopies() []App {
+	var apps []App
 	for _, dir := range []string{"/Applications", filepath.Join(Home, "Applications"), "/System/Applications"} {
 		matches, _ := filepath.Glob(filepath.Join(dir, "*.app"))
 		sub, _ := filepath.Glob(filepath.Join(dir, "*", "*.app"))
 		for _, p := range append(matches, sub...) {
 			if a, ok := ReadApp(p); ok && a.Bundle != "" {
-				if _, seen := apps[a.Bundle]; !seen {
-					apps[a.Bundle] = a
-				}
+				apps = append(apps, a)
 			}
 		}
 	}

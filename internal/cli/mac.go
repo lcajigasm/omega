@@ -55,7 +55,7 @@ func macCmd() *cobra.Command {
 		macPermissionsCmd(),
 		section("apps", "cmd.mac_apps", macApps, "apps"),
 		macAccessCmd(),
-		macPolicyCmd(), macUndoCmd(), macOpCmd(),
+		macReviewCmd(), macPolicyCmd(), macUndoCmd(), macOpCmd(),
 	)
 	macOnly(c)
 	return c

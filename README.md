@@ -54,12 +54,14 @@ release page.
 
 <br>
 
-Take the zip for amd64 or arm64 from the
-[latest release](https://github.com/lcajigasm/omega/releases/latest), then in
-PowerShell:
+For releases with an attested checksum list, use Python 3 and an authenticated
+GitHub CLI from a trusted checkout. The installer checks the release workflow,
+SHA-256 and executable architecture before replacing the CLI.
 
 ```powershell
-Expand-Archive omega_*_windows_amd64.zip -DestinationPath "$env:LOCALAPPDATA\Programs\omega"
+$version = gh release view --repo lcajigasm/omega --json tagName --jq .tagName
+python scripts/omega_install.py install $version.TrimStart("v") --path "$env:LOCALAPPDATA\Programs\omega\omega.exe"
+if ($LASTEXITCODE) { throw "Installation failed" }
 $dir = "$env:LOCALAPPDATA\Programs\omega"
 [Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$dir", "User")
 ```
@@ -74,10 +76,16 @@ Open a new terminal and run `omega setup`. Windows Terminal is recommended.
 <br>
 
 ```bash
-tar -xzf omega_*_linux_amd64.tar.gz        # or linux_arm64
-sha256sum -c SHA256SUMS --ignore-missing   # with SHA256SUMS downloaded next to it
-sudo install -m 755 omega /usr/local/bin/omega
+# From a trusted checkout with Python 3 and an authenticated GitHub CLI.
+# Verify the signed checksum list and archive, then check the ELF architecture.
+tag=$(gh release view --repo lcajigasm/omega --json tagName --jq .tagName) &&
+python3 scripts/omega_install.py install "${tag#v}" --path "$HOME/.local/bin/omega"
 ```
+
+Add `~/.local/bin` to PATH. Older releases without an attested checksum list
+will fail verification. Use the qualified Homebrew tap for those installations.
+See [distribution and recovery](packaging/README.md) for native packages,
+Windows recipes, migration, rollback and running without AI.
 
 </details>
 

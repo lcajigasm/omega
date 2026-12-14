@@ -409,7 +409,7 @@ func TestScanAndApplyStaleTempFiles(t *testing.T) {
 	}
 
 	res, err := Apply(context.Background(), f)
-	if err != nil || res.Freed != int64(len(big)) {
+	if err != nil || res.Freed != 0 || res.RemovedLogical != int64(len(big)) {
 		t.Fatalf("Apply temp files: res=%+v err=%v", res, err)
 	}
 	if _, err := os.Stat(staleFile); !os.IsNotExist(err) {

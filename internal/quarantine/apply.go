@@ -87,13 +87,19 @@ func ApplyPlanContext(ctx context.Context, j *Journal, p *plan.Plan) ([]Mutation
 		}
 		err := ctx.Err()
 		if err == nil {
+			err = CheckPlan(ctx, j.Path(), p.Pending(map[string]bool{m.ID: true}))
+		}
+		if err == nil {
+			err = p.Valid()
+		}
+		if err == nil {
 			switch m.Action {
 			case "quarantine", "delete":
 				cat := m.Category
 				if cat == "" {
 					cat = "plan"
 				}
-				_, err = Move(j, m.Original, cat)
+				_, err = moveForRun(j, m.Original, cat, DefaultTTL, p.Digest)
 			case "restore":
 				err = RestoreID(j, m.ID)
 			case "purge":

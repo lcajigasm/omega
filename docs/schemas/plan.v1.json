@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lcajigasm.github.io/omega/schemas/plan.v1.json",
+  "title": "omega plan (plan create|show --json)",
+  "description": "schema_version versions this JSON contract; the plan's own `version` is the file format (1 paths, 2 native action).",
+  "type": "object",
+  "required": ["schema", "schema_version", "version", "written_at", "digest", "mutations"],
+  "properties": {
+    "schema": { "const": "omega.plan" },
+    "schema_version": { "const": 1 },
+    "version": { "type": "integer", "enum": [1, 2] },
+    "written_at": { "type": "string", "format": "date-time" },
+    "expires_at": { "type": "string", "format": "date-time" },
+    "digest": { "type": "string" },
+    "native": { "type": "object" },
+    "mutations": { "type": ["array", "null"] }
+  }
+}

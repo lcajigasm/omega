@@ -62,6 +62,20 @@ func Path() string {
 	return filepath.Join(config.StateDir(), "telemetry.jsonl")
 }
 
+// MaxBytes bounds local retention. Start a fresh log at the limit.
+const MaxBytes = 1 << 20
+
+// Erase verifies that the local event log is absent.
+func Erase() error {
+	if err := os.Remove(Path()); err != nil && !os.IsNotExist(err) {
+		return secrets.ScrubError(err)
+	}
+	if _, err := os.Lstat(Path()); !os.IsNotExist(err) {
+		return fmt.Errorf("could not verify telemetry deletion")
+	}
+	return nil
+}
+
 // Record appends one event when consent is on. With consent off it
 // returns nil and writes nothing, including for a name it would reject.
 func Record(consent, name, version string) error {
@@ -87,6 +101,16 @@ func Record(consent, name, version string) error {
 	}
 	if err := os.MkdirAll(config.StateDir(), 0o700); err != nil {
 		return secrets.ScrubError(err)
+	}
+	if info, err := os.Lstat(Path()); err == nil {
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("telemetry log must be a regular file")
+		}
+		if info.Size()+int64(len(line))+1 > MaxBytes {
+			if err := Erase(); err != nil {
+				return err
+			}
+		}
 	}
 	f, err := os.OpenFile(Path(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {

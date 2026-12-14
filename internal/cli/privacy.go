@@ -7,10 +7,13 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/lcajigasm/omega/internal/agent"
 	"github.com/lcajigasm/omega/internal/cleaner"
 	"github.com/lcajigasm/omega/internal/i18n"
+	"github.com/lcajigasm/omega/internal/llm"
 	"github.com/lcajigasm/omega/internal/quarantine"
 	"github.com/lcajigasm/omega/internal/secscan"
+	"github.com/lcajigasm/omega/internal/telemetry"
 	"github.com/lcajigasm/omega/internal/ui"
 )
 
@@ -29,7 +32,7 @@ func privacyClearCache(journal *quarantine.Journal, path string) error {
 }
 
 func privacyCmd() *cobra.Command {
-	var clean, yes, asJSON bool
+	var clean, yes, asJSON, erase bool
 	c := &cobra.Command{
 		Use:     "privacy",
 		Short:   i18n.T("cmd.privacy"),
@@ -37,23 +40,63 @@ func privacyCmd() *cobra.Command {
 		Example: "  omega privacy\n  omega privacy --json\n  omega privacy --clean",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if erase {
+				if !yes {
+					return errors.New("--erase-history requires --yes")
+				}
+				if info, err := os.Lstat(agent.RunsDir()); err == nil && !info.IsDir() {
+					return errors.New("refusing to erase history through a linked runs directory")
+				}
+				logs, err := agent.ListRunLogs()
+				if err != nil {
+					return err
+				}
+				for _, log := range logs {
+					if err := os.Remove(log.Path); err != nil {
+						return errors.New(llm.ExportText(err.Error()))
+					}
+				}
+				if err := telemetry.Erase(); err != nil {
+					return err
+				}
+				remaining, err := agent.ListRunLogs()
+				if err != nil || len(remaining) != 0 {
+					return errors.New("could not verify transcript deletion")
+				}
+				if asJSON {
+					return writeJSON(cmd.OutOrStdout(), map[string]int{"remaining_logs": 0, "remaining_telemetry": 0})
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), "Verified deletion of local agent transcripts and telemetry.")
+				return nil
+			}
 			audit, err := secscan.AuditPrivacy()
 			if err != nil {
 				return err
 			}
 			w := cmd.OutOrStdout()
+			notice := fmt.Sprintf("Models receive tasks, notes, system context and tool results. MCP clients receive requested reports. Support exports may contain diagnostics. Local retention: %d transcripts, %d bytes of telemetry (event, OS, architecture, version, time). Delete with omega privacy --erase-history --yes.", agent.MaxRunLogs, telemetry.MaxBytes)
+			for i, t := range audit.TelemetryFindings {
+				audit.TelemetryFindings[i] = llm.ExportText(t)
+			}
 			if asJSON {
+				for i, b := range audit.BrowserCaches {
+					audit.BrowserCaches[i].Path = llm.ExportText(tildePath(b.Path))
+				}
 				if audit.BrowserCaches == nil {
 					audit.BrowserCaches = []secscan.BrowserCache{}
 				}
 				if audit.TelemetryFindings == nil {
 					audit.TelemetryFindings = []string{}
 				}
-				return writeJSON(w, audit)
+				return writeJSON(w, struct {
+					*secscan.PrivacyAudit
+					Disclosure string `json:"disclosure"`
+				}{audit, notice})
 			}
 
 			r := ui.NewReport(w)
 			r.Title("omega privacy", "")
+			r.Line(notice)
 			if len(audit.TelemetryFindings) > 0 {
 				r.Section(i18n.T("privacy.telemetry"), -1)
 				for _, t := range audit.TelemetryFindings {
@@ -111,5 +154,7 @@ func privacyCmd() *cobra.Command {
 	c.Flags().BoolVar(&clean, "clean", false, i18n.T("flag.privacy_clean"))
 	c.Flags().BoolVarP(&yes, "yes", "y", false, i18n.T("flag.tools_yes"))
 	c.Flags().BoolVar(&asJSON, "json", false, i18n.T("flag.tools_json"))
+	c.Flags().BoolVar(&erase, "erase-history", false, "Delete local agent transcripts and telemetry (requires --yes)")
+	c.MarkFlagsMutuallyExclusive("clean", "erase-history")
 	return c
 }

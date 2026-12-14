@@ -60,11 +60,15 @@ func TestRoutineInventory(t *testing.T) {
 				if d.failed == 0 || strings.Contains(out.String(), commands[1]) {
 					t.Fatalf("denial: %s", out)
 				}
+				expect := commands[:1]
+				if task == agent.TaskQuick {
+					expect = nil
+				}
 				if dry {
-					if len(*ran) != 0 || *asked != 0 || !strings.Contains(out.String(), commands[0]) || !strings.Contains(out.String(), commands[2]) {
+					if len(*ran) != 0 || *asked != 0 || strings.Contains(out.String(), commands[0]) != (len(expect) > 0) || !strings.Contains(out.String(), commands[2]) {
 						t.Fatalf("preview ran %v, asked %d: %s", *ran, *asked, out)
 					}
-				} else if !slices.Equal(*ran, commands[:1]) || *asked != 1 {
+				} else if !slices.Equal(*ran, expect) || *asked != 1 {
 					t.Fatalf("ran %v, asked %d: %s", *ran, *asked, out)
 				}
 			}

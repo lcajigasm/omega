@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lcajigasm.github.io/omega/schemas/history.v1.json",
+  "title": "omega history --json",
+  "type": "object",
+  "required": ["schema", "schema_version", "runs", "pending", "notes"],
+  "properties": {
+    "schema": { "const": "omega.history" },
+    "schema_version": { "const": 1 },
+    "runs": { "type": "array" },
+    "pending": { "type": "array" },
+    "notes": { "type": "array" }
+  }
+}

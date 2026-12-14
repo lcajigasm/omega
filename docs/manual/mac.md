@@ -260,3 +260,53 @@ omega mac apps
 
 Rules in `mac.toml` silence either list: `[permissions] keep = ["node"]`,
 `[apps] keep = ["Xcode"]`.
+
+## Read-only reviews
+
+Run `omega mac review updates` for JSON with the original Software Update
+listing and a decision for each patch, major upgrade and developer tool.
+An empty `Deferred` field means the preliminary checks passed. Install the
+chosen item in System Settings. Omega never requests a restart in this review.
+It defers major upgrades, restart requests, managed or unknown enrollment,
+unconfirmed volume ownership, battery operation and less than 10 GiB of free
+APFS capacity. That threshold cannot guarantee that an installer will fit.
+A volume owner still needs to authorize installation.
+
+Use `omega update apps --json` for stable releases and `omega mac review beta`
+for beta feeds (Sparkle beta channel, GitHub prereleases; never drafts).
+Inspect `ownership` before following a handoff. Each copy gets one `owner`:
+the App Store receipt, a Homebrew cask, MacPorts, an installer receipt or,
+when no manager claims it, its own updater. Duplicate bundle IDs, two managers
+or the same cask in both Homebrew prefixes give `choose manually` with the
+`candidates`; nothing updates that app until you keep one. Casks are read
+from each prefix's Caskroom, so `brew_installations` tells Apple silicon
+(`/opt/homebrew`, arm64) from Intel (`/usr/local`, x86_64, Rosetta) and
+`mixed_homebrew` is true when both exist. `rosetta_installed` and
+`rosetta_receipt` report Rosetta. Receipts can outlive an installation.
+Each update shows `provenance` (feed scheme and host, or the GitHub
+repository), `update_signature` (`ed25519`, `dsa`, `none` or
+`github-release`), the installed Team ID, the feed's `remote_team` and the
+declared minimum OS. Feed declarations cannot authenticate a download: Omega
+reads metadata only and leaves the working app in place. `blocked` names the
+first reason to wait, and always says the installed copy is kept: unreadable
+metadata, a plain-HTTP feed, a changed developer identity, a missing EdDSA
+signature for an app that pins a key, an unverified installed signature, an
+interrupted download (Sparkle cache or `~/Downloads`), a running app, or a
+newer macOS requirement. Use the developer's updater to verify the package.
+
+`omega mac review assets` maps DerivedData to workspaces, simulator devices
+to runtimes and shared containers to app group entitlements. Missing owners
+can mean insufficient access. All entries are protected, including archives,
+symbols, keychains and active simulators. Review projects in Xcode before
+removing anything. The System Data report compares measured bytes with
+available space. Shared volumes, local snapshots and cloned blocks can overlap.
+Purgeable bytes are omitted when unavailable. Permission failures can indicate
+TCC restrictions. The scan skips redirected roots and uses filesystem metadata.
+
+`omega mac review health` shows startup jobs, battery status, the latest
+Time Machine backup and memory pressure. Review individual entries in
+`omega mac login` or `omega mac background`. Use `omega mac undo` to reverse
+recorded changes. New Dock setting and shortcut writes check for managed
+preferences. Their undo commands compare the current value with the recorded
+post-change fingerprint and stop if it changed. System shortcuts share one
+dictionary, so changing another shortcut can also prevent undo.

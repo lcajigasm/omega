@@ -80,7 +80,7 @@ func planCmd() *cobra.Command {
 			return runPlanCheck(cmd.OutOrStdout(), path, asJSON)
 		}}
 	check.Flags().BoolVar(&asJSON, "json", false, i18n.T("flag.tools_json"))
-	c.AddCommand(apply, show, check)
+	c.AddCommand(apply, show, check, nativePlanCmd())
 	return c
 }
 
@@ -112,7 +112,7 @@ func runPlanWrite(w io.Writer, paths []string, outPath, category string, asJSON 
 		return err
 	}
 	if asJSON {
-		return writeJSON(w, p)
+		return writeVersionedJSON(w, schemaPlan, p)
 	}
 	r := ui.NewReport(w)
 	r.Title("omega plan", "")
@@ -138,7 +138,7 @@ func runPlanShow(w io.Writer, path string, asJSON bool) error {
 		return err
 	}
 	if asJSON {
-		return writeJSON(w, p)
+		return writeVersionedJSON(w, schemaPlan, p)
 	}
 	r := ui.NewReport(w)
 	r.Title("omega plan", "")
@@ -146,11 +146,15 @@ func runPlanShow(w io.Writer, path string, asJSON bool) error {
 	status := i18n.T("plan.valid")
 	ctx, cancel := signalContext()
 	defer cancel()
-	if err := quarantine.CheckPlan(ctx, quarantine.DefaultPath(), p); err != nil {
+	if err := checkReviewedPlan(ctx, p); err != nil {
 		status = err.Error()
 		r.Check(ui.MarkWarn, status, 0, "")
 	} else {
 		r.Check(ui.MarkOK, status, 0, "")
+	}
+	if p.Native != nil {
+		printNative(w, p)
+		return nil
 	}
 	r.Check(ui.MarkInfo, "digest", 0, p.Digest)
 	r.Check(ui.MarkInfo, "mutations", 0, fmt.Sprintf("%d · %s", len(p.Mutations), ui.Bytes(p.TotalSize())))
@@ -186,8 +190,12 @@ func runPlanApply(w io.Writer, path string, yes, allowPurge bool) error {
 	r := ui.NewReport(w)
 	r.Title("omega plan apply", "")
 	r.Blank()
-	r.Line(i18n.T("plan.apply_summary", len(p.Mutations), ui.Bytes(p.TotalSize())))
-	fmt.Fprintln(w, "digest", p.Digest)
+	if p.Native != nil {
+		printNative(w, p)
+	} else {
+		r.Line(i18n.T("plan.apply_summary", len(p.Mutations), ui.Bytes(p.TotalSize())))
+		fmt.Fprintln(w, "digest", p.Digest)
+	}
 	purge := false
 	for _, m := range p.Mutations {
 		detail := i18n.T("tools.nothing_done")
@@ -224,6 +232,9 @@ func runPlanApply(w io.Writer, path string, yes, allowPurge bool) error {
 	}
 	ctx, cancel := signalContext()
 	defer cancel()
+	if p.Native != nil {
+		return journal.ApplyNative(ctx, p, nativeManager{})
+	}
 	results, err := quarantine.ApplyPlanContext(ctx, journal, p)
 	n := 0
 	failed := map[string]bool{}
@@ -250,7 +261,7 @@ func runPlanApply(w io.Writer, path string, yes, allowPurge bool) error {
 		return err
 	}
 	if len(p.MutationsForAction("quarantine"))+len(p.MutationsForAction("delete")) > 0 {
-		r.Hint(i18n.T("plan.restore_hint"))
+		r.Hint("omega restore --run " + p.Digest)
 	}
 	return nil
 }
@@ -260,7 +271,7 @@ func runPlanCheck(w io.Writer, path string, asJSON bool) error {
 	defer cancel()
 	p, err := plan.Load(path)
 	if err == nil {
-		err = quarantine.CheckPlan(ctx, quarantine.DefaultPath(), p)
+		err = checkReviewedPlan(ctx, p)
 	}
 	cause := ""
 	if err != nil {

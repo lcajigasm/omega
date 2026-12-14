@@ -4,6 +4,7 @@ package sysdata
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -12,18 +13,24 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"howett.net/plist"
 )
 
 // Report separates measured buckets from the opaque Settings figure.
 type Report struct {
-	OS             string   `json:"os"`
-	VolumeFree     int64    `json:"volume_free_bytes,omitempty"`
-	VolumeTotal    int64    `json:"volume_total_bytes,omitempty"`
-	Measured       []Bucket `json:"measured"`
-	MeasuredTotal  int64    `json:"measured_total_bytes"`
-	LocalSnapshots int      `json:"local_snapshots,omitempty"`
-	SnapshotNote   string   `json:"snapshot_note,omitempty"`
-	Honesty        []string `json:"honesty"`
+	Shared         []SharedVolume `json:"shared_volumes,omitempty"`
+	ContainerFree  *int64         `json:"container_free_bytes,omitempty"`
+	Purgeable      *int64         `json:"purgeable_bytes,omitempty"`
+	Restricted     []string       `json:"restricted_paths,omitempty"`
+	OS             string         `json:"os"`
+	VolumeFree     int64          `json:"volume_free_bytes,omitempty"`
+	VolumeTotal    int64          `json:"volume_total_bytes,omitempty"`
+	Measured       []Bucket       `json:"measured"`
+	MeasuredTotal  int64          `json:"measured_total_bytes"`
+	LocalSnapshots int            `json:"local_snapshots,omitempty"`
+	SnapshotNote   string         `json:"snapshot_note,omitempty"`
+	Honesty        []string       `json:"honesty"`
 }
 
 // Bucket is one measured contributor.
@@ -59,6 +66,11 @@ func Assess(ctx context.Context) Report {
 	}
 	home, _ := userHome()
 	r.VolumeFree, r.VolumeTotal = volume(ctx, "/")
+	r.inspectAPFS(ctx)
+	if home == "" {
+		r.Honesty = append(r.Honesty, "Home unavailable")
+		return r
+	}
 	type cand struct {
 		id, title, path, note string
 	}
@@ -71,13 +83,23 @@ func Assess(ctx context.Context) Report {
 		{"docker-raw", "Docker Desktop disk image", filepath.Join(home, "Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw"), "Sparse image; Settings may attribute it to System Data"},
 		{"orb-img", "OrbStack disk image", filepath.Join(home, "Library/Group Containers/HUAQ24HBR6.dev.orbstack/data/data.img"), ""},
 	} {
-		n := du(ctx, c.path)
+		n, err := du(ctx, c.path)
+		if err != nil {
+			if errors.Is(err, os.ErrPermission) {
+				r.Restricted = append(r.Restricted, c.path)
+				r.Honesty = append(r.Honesty, c.path+": permission denied (possibly TCC)")
+			} else if !errors.Is(err, os.ErrNotExist) {
+				r.Honesty = append(r.Honesty, c.path+": measurement unavailable")
+			}
+			continue
+		}
 		if n <= 0 {
 			continue
 		}
 		r.Measured = append(r.Measured, Bucket{ID: c.id, Title: c.title, Path: c.path, Bytes: n, Note: c.note})
 		r.MeasuredTotal += n
 	}
+	r.Honesty = append(r.Honesty, fmt.Sprintf("Measured %d bytes vs %d available bytes. APFS clones can share blocks. Measured sizes are not reclaimable estimates. Cloud storage roots are excluded.", r.MeasuredTotal, r.VolumeFree))
 	r.LocalSnapshots, r.SnapshotNote = snapshots(ctx)
 	if r.LocalSnapshots > 0 {
 		r.Honesty = append(r.Honesty, fmt.Sprintf("%d local Time Machine snapshots are present; they inflate System Data until macOS purges them (tmutil deletelocalsnapshots)", r.LocalSnapshots))
@@ -103,22 +125,82 @@ func volume(ctx context.Context, path string) (free, total int64) {
 	return av * 1024, tot * 1024
 }
 
-func du(ctx context.Context, path string) int64 {
-	if _, err := os.Stat(path); err != nil {
-		return 0
+func du(ctx context.Context, path string) (int64, error) {
+	// Never follow a redirected ancestor into iCloud Drive. du -P uses
+	// metadata only, does not traverse symlinks and stays on one volume.
+	var ancestors []string
+	for p := path; filepath.Dir(p) != p; p = filepath.Dir(p) {
+		ancestors = append(ancestors, p)
+	}
+	for i := len(ancestors) - 1; i >= 0; i-- {
+		fi, err := os.Lstat(ancestors[i])
+		if err != nil {
+			return 0, err
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return 0, os.ErrInvalid
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	out, err := runCmd(ctx, "du", "-sk", path)
+	out, err := runCmd(ctx, "du", "-skxP", path)
 	if err != nil {
-		return 0
+		if strings.Contains(out, "Operation not permitted") || strings.Contains(out, "Permission denied") {
+			return 0, os.ErrPermission
+		}
+		return 0, err
 	}
-	f := strings.Fields(out)
-	if len(f) == 0 {
-		return 0
+	fields := strings.Fields(out)
+	if len(fields) == 0 {
+		return 0, os.ErrInvalid
 	}
-	kb, _ := strconv.ParseInt(f[0], 10, 64)
-	return kb * 1024
+	kb, err := strconv.ParseInt(fields[0], 10, 64)
+	return kb * 1024, err
+}
+
+type SharedVolume struct {
+	Name          string `json:"name"`
+	CapacityInUse int64  `json:"bytes"`
+}
+
+func (r *Report) inspectAPFS(ctx context.Context) {
+	var info struct {
+		APFSContainerReference string
+		PurgeableSpace         *int64
+	}
+	raw, err := runCmd(ctx, "diskutil", "info", "-plist", "/System/Volumes/Data")
+	if err == nil {
+		_, err = plist.Unmarshal([]byte(raw), &info)
+	}
+	if err != nil || info.APFSContainerReference == "" {
+		r.Honesty = append(r.Honesty, "APFS container unavailable")
+		return
+	}
+	r.Purgeable = info.PurgeableSpace
+	if r.Purgeable == nil {
+		r.Honesty = append(r.Honesty, "Purgeable bytes unavailable, excluded from free space")
+	}
+	var list struct {
+		Containers []struct {
+			ContainerReference string
+			CapacityFree       *int64
+			Volumes            []SharedVolume
+		}
+	}
+	raw, err = runCmd(ctx, "diskutil", "apfs", "list", "-plist")
+	if err == nil {
+		_, err = plist.Unmarshal([]byte(raw), &list)
+	}
+	if err == nil {
+		for _, c := range list.Containers {
+			if c.ContainerReference == info.APFSContainerReference {
+				r.ContainerFree = c.CapacityFree
+				r.Shared = c.Volumes
+				return
+			}
+		}
+	}
+	r.Honesty = append(r.Honesty, "Shared volume inventory unavailable")
 }
 
 func snapshots(ctx context.Context) (int, string) {

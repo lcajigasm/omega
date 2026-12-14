@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"time"
@@ -11,6 +12,7 @@ import (
 
 // Run is written only after a scheduled command returns.
 type Run struct {
+	Deferred   string    `json:"deferred,omitempty"`
 	Task       string    `json:"task"`
 	Started    time.Time `json:"started"`
 	DurationMS int64     `json:"duration_ms"`
@@ -66,4 +68,12 @@ func InstalledSchedule() (Installation, error) {
 		err = json.Unmarshal(b, &i)
 	}
 	return i, err
+}
+
+func clearInstallation() error {
+	err := os.Remove(filepath.Join(config.StateDir(), "schedule-install.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }

@@ -20,13 +20,3 @@ func sameInode(a, b string) bool {
 	sb, okb := ib.Sys().(*syscall.Stat_t)
 	return oka && okb && sa.Dev == sb.Dev && sa.Ino == sb.Ino
 }
-
-func replaceWithLink(src, dst string) error {
-	if err := os.Remove(dst); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	if err := linkClone(src, dst); err == nil {
-		return nil
-	}
-	return os.Link(src, dst)
-}

@@ -222,7 +222,12 @@ func (c *Config) Validate() error {
 	if c.MaxTurns != nil && *c.MaxTurns < 0 {
 		return fmt.Errorf("%s", i18n.T("config.bad_max_turns", *c.MaxTurns))
 	}
+	seen := map[string]bool{}
 	for _, id := range c.SkipSteps {
+		if seen[id] {
+			return fmt.Errorf("duplicate skip_steps id %q", id)
+		}
+		seen[id] = true
 		if !steps.Known(id) {
 			return fmt.Errorf("%s", i18n.T("config.bad_step", id))
 		}

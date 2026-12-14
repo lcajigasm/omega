@@ -29,7 +29,8 @@ type history struct {
 func historyCmd() *cobra.Command {
 	var n int
 	var task, since string
-	var asJSON bool
+	var asJSON, compare, anonymous bool
+	var keep int
 	c := &cobra.Command{
 		Use:         "history",
 		Short:       i18n.T("cmd.history"),
@@ -42,12 +43,44 @@ func historyCmd() *cobra.Command {
 			if err != nil {
 				return usageErr(cmd, err.Error())
 			}
+			if cmd.Flags().Changed("retain") {
+				if keep < 1 || keep > 10000 {
+					return usageErr(cmd, "--retain must be 1..10000")
+				}
+				if err := updateSamples(nil, keep); err != nil {
+					return secrets.ScrubError(err)
+				}
+			}
+			if compare || anonymous || cmd.Flags().Changed("retain") {
+				h, err := readSamples()
+				if err != nil {
+					return secrets.ScrubError(err)
+				}
+				rows := compareSamples(h.Samples, task, from, n, anonymous)
+				if anonymous || asJSON {
+					return writeJSON(cmd.OutOrStdout(), rows)
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "Local history · retain %d runs\n", h.Keep)
+				for _, g := range rows {
+					fmt.Fprintf(cmd.OutOrStdout(), "%s · %s · %s · runs %d · failures %d", g.Machine, g.Profile, g.Task, g.Runs, g.Failures)
+					if g.Recurring {
+						fmt.Fprint(cmd.OutOrStdout(), " (recurring)")
+					}
+					fmt.Fprintln(cmd.OutOrStdout())
+					for _, name := range measuredCaches {
+						if growth := g.Growth[name]; growth > 0 {
+							fmt.Fprintf(cmd.OutOrStdout(), "  %s +%d bytes\n", name, growth)
+						}
+					}
+				}
+				return nil
+			}
 			h, err := loadHistory(n, task, from, time.Now())
 			if err != nil {
 				return secrets.ScrubError(err)
 			}
 			if asJSON {
-				return writeJSON(cmd.OutOrStdout(), h)
+				return writeVersionedJSON(cmd.OutOrStdout(), schemaHistory, h)
 			}
 			writeHistory(cmd.OutOrStdout(), h, time.Now())
 			return nil
@@ -57,6 +90,9 @@ func historyCmd() *cobra.Command {
 	c.Flags().StringVar(&task, "task", "", i18n.T("flag.logs_task"))
 	c.Flags().StringVar(&since, "since", "", i18n.T("flag.history_since"))
 	c.Flags().BoolVar(&asJSON, "json", false, i18n.T("flag.json"))
+	c.Flags().BoolVar(&compare, "compare", false, "compare recent maintenance runs per machine, profile and task (last two cache samples)")
+	c.Flags().BoolVar(&anonymous, "anonymous", false, "export anonymous comparisons as JSON without dates, host IDs, paths or free text")
+	c.Flags().IntVar(&keep, "retain", 0, "set summary retention and trim now (1..10000, default 100)")
 	return c
 }
 

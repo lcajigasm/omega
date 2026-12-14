@@ -85,6 +85,14 @@ jobs:
           go-version-file: go.mod
       - run: make lint
       - run: go test ./...
+        env:
+          OMEGA_GENERATE_DOCS: ${{ runner.temp }}/reference
+      - run: python3 scripts/omega_install_test.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli-reference
+          path: ${{ runner.temp }}/reference
+          if-no-files-found: error
 
   # Every build checks out the commit this run started on (GITHUB_SHA): the
   # pushed tag, or the commit of main that the publish job tags.
@@ -148,6 +156,9 @@ jobs:
             (cd "$stage" && zip -q "${GITHUB_WORKSPACE}/dist/${name}.zip" "omega${ext}" LICENSE)
           else
             tar -C "$stage" -czf "dist/${name}.tar.gz" "omega${ext}" LICENSE
+            sudo apt-get update -qq
+            sudo apt-get install -y rpm cpio
+            scripts/package_cli.sh "$ver" "$GOARCH" "$stage"
           fi
       - uses: actions/upload-artifact@v7
         with:
@@ -189,7 +200,7 @@ jobs:
           rm "$RUNNER_TEMP/cert.p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
           security list-keychains -d user -s "$keychain" login.keychain-db
-          security find-identity -v -p codesigning "$keychain" | grep -q "Developer ID Application"
+          security find-identity -v -p codesigning "$keychain" | grep "Developer ID Application" >/dev/null
           printf '%s\n' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
           {
             echo "MACOS_SIGN_IDENTITY=Developer ID Application"
@@ -287,7 +298,7 @@ jobs:
           rm "$RUNNER_TEMP/cert.p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
           security list-keychains -d user -s "$keychain" login.keychain-db
-          security find-identity -v -p codesigning "$keychain" | grep -q "Developer ID Application"
+          security find-identity -v -p codesigning "$keychain" | grep "Developer ID Application" >/dev/null
           printf '%s\n' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
           {
             echo "MACOS_SIGN_IDENTITY=Developer ID Application"
@@ -400,8 +411,47 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  distribution:
+    needs: [version, build, build-darwin, gui]
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+          pattern: omega-*
+      - name: Validate Windows recipes against upstream schemas
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-jsonschema python3-yaml
+          /usr/bin/python3 scripts/windows_manifests.py "${TAG#v}"
+      - name: Install, run and remove the native Linux packages
+        run: |
+          set -euo pipefail
+          ver="${TAG#v}"
+          docker run --rm --network none -v "$PWD/dist:/dist:ro" -e VER="$ver" debian:stable-slim sh -euc \
+            'dpkg -i "/dist/omega_${VER}_linux_amd64.deb"; omega --version | grep -F "$VER"; dpkg -r omega; ! test -e /usr/bin/omega'
+          docker run --rm --network none -v "$PWD/dist:/dist:ro" -e VER="$ver" fedora:latest sh -euc \
+            'rpm -i "/dist/omega_${VER}_linux_amd64.rpm"; omega --version | grep -F "$VER"; rpm -e omega; ! test -e /usr/bin/omega'
+      - id: syft
+        uses: anchore/sbom-action/download-syft@e22c389904149dbc22b58101806040fa8d37a610 # v0
+      - name: Inventory each release artifact
+        run: |
+          set -euo pipefail
+          for asset in dist/omega*; do
+            "${{ steps.syft.outputs.cmd }}" scan "file:$asset" -o "spdx-json=$asset.spdx.json"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: distribution
+          path: dist/*
+          if-no-files-found: error
+
   publish:
-    needs: [version, test, build, build-darwin, gui]
+    needs: [version, test, distribution]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # Creates the tag and the release, pushes the formula to main and
@@ -423,8 +473,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: dist
-          merge-multiple: true
-          pattern: omega-*
+          name: distribution
       - name: checksums
         run: |
           set -euo pipefail
@@ -434,6 +483,7 @@ jobs:
         uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
         with:
           subject-path: |
+            dist/SHA256SUMS
             dist/omega_*
             dist/omega-*
       - name: publish

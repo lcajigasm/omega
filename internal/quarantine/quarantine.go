@@ -18,6 +18,8 @@ import (
 
 // Entry records one item that was moved away from its original location.
 type Entry struct {
+	ParentID string `json:"parent_id,omitempty"`
+	RunID    string `json:"run_id,omitempty"`
 	// Original is the path the item had before being moved.
 	Original string `json:"original"`
 	// Moved is where it currently lives (Trash or a quarantine dir).
@@ -126,6 +128,7 @@ func (j *Journal) Add(e Entry) error {
 		if j.index(e.ID, true) >= 0 {
 			return fmt.Errorf("duplicate journal ID %s", e.ID)
 		}
+		e.ParentID = parentID(e.Original)
 		j.entries = append(j.entries, e)
 		return j.save()
 	})
@@ -272,6 +275,16 @@ func Move(journal *Journal, original, category string) (Entry, error) {
 
 // MoveTTL is like Move but with an explicit TTL.
 func MoveTTL(journal *Journal, original, category string, ttl time.Duration) (Entry, error) {
+	return moveForRun(journal, original, category, ttl, "")
+}
+func parentID(path string) string {
+	fi, err := os.Stat(filepath.Dir(path))
+	if err != nil {
+		return ""
+	}
+	return moveIdentity(fi)
+}
+func moveForRun(journal *Journal, original, category string, ttl time.Duration, run string) (Entry, error) {
 	trash := trashDir()
 	if trash == "" {
 		return Entry{}, ErrNoRestoreAvailable
@@ -285,7 +298,7 @@ func MoveTTL(journal *Journal, original, category string, ttl time.Duration) (En
 		_ = os.MkdirAll(filepath.Join(filepath.Dir(trash), "info"), 0o700)
 	}
 	size, incomplete := dirSize(original)
-	e := Entry{Original: original, Size: size, SizeIncomplete: incomplete, MovedAt: time.Now(), TTL: ttl, Category: category, ID: newID()}
+	e := Entry{ParentID: parentID(original), RunID: run, Original: original, Size: size, SizeIncomplete: incomplete, MovedAt: time.Now(), TTL: ttl, Category: category, ID: newID()}
 	err := journal.transaction(func() error {
 		return uniqueDestination(original, trash, func(dest string) error {
 			e.Moved = dest
@@ -313,13 +326,19 @@ func MoveMany(journal *Journal, paths []string, category string) []Entry {
 // leaves its prior journal entry intact. A failed commit leaves recoverable intent.
 func (j *Journal) perform(e Entry, i int, op string, run func() error) error {
 	action := "quarantine_" + op
-	j.auditAppend(action+"_attempt", e.Original, e.Category, e.Moved)
+	detail := func(s string) string {
+		if e.RunID != "" {
+			return "run=" + e.RunID + " " + s
+		}
+		return s
+	}
+	j.auditAppend(action+"_attempt", e.Original, e.Category, detail(e.Moved))
 	err := j.commitOperation(e, i, op, run)
 	if err != nil {
-		j.auditAppend(action+"_failed", e.Original, e.Category, err.Error())
+		j.auditAppend(action+"_failed", e.Original, e.Category, detail(err.Error()))
 		return fmt.Errorf("%s %s %q (trash %q): %w", op, e.ID, e.Original, e.Moved, err)
 	}
-	j.auditAppend(action, e.Original, e.Category, e.Moved)
+	j.auditAppend(action, e.Original, e.Category, detail(e.Moved))
 	return nil
 }
 
@@ -367,6 +386,9 @@ func (j *Journal) consume(key string, byID, remove bool) error {
 		if e.Moved == "" {
 			return fmt.Errorf("%s: no moved path recorded", key)
 		}
+		if _, err := os.Lstat(e.Moved); err != nil {
+			return err
+		}
 		if remove {
 			return j.perform(e, i, "delete", func() error { return os.RemoveAll(e.Moved) })
 		}
@@ -374,6 +396,9 @@ func (j *Journal) consume(key string, byID, remove bool) error {
 			return fmt.Errorf("%s: entry expired", key)
 		}
 		return j.perform(e, i, "restore", func() error {
+			if e.ParentID != "" && parentID(e.Original) != e.ParentID {
+				return errors.New("original directory unavailable or replaced")
+			}
 			if err := os.MkdirAll(filepath.Dir(e.Original), 0755); err != nil {
 				return err
 			}

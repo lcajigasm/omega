@@ -10,12 +10,17 @@ import (
 	"github.com/lcajigasm/omega/internal/config"
 )
 
-func tomlEncode(w io.Writer, v any) error { return toml.NewEncoder(w).Encode(v) }
+func tomlEncode(w io.Writer, v any) error {
+	if cfg, ok := v.(*config.Config); ok {
+		v = cfg.DisplayCopy()
+	}
+	return toml.NewEncoder(w).Encode(v)
+}
 
 // configJSON writes the configuration as JSON with the keys of config.toml.
 func configJSON(w io.Writer, cfg *config.Config) error {
 	var b bytes.Buffer
-	if err := toml.NewEncoder(&b).Encode(cfg); err != nil {
+	if err := toml.NewEncoder(&b).Encode(cfg.DisplayCopy()); err != nil {
 		return err
 	}
 	var m map[string]any

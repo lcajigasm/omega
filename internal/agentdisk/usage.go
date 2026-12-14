@@ -4,12 +4,12 @@ package agentdisk
 
 import (
 	"context"
+	"github.com/lcajigasm/omega/internal/cleaner"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/lcajigasm/omega/internal/aiagents"
 	"github.com/lcajigasm/omega/internal/deepclean"
@@ -41,11 +41,12 @@ type Agent struct {
 
 // Report is usage across agents plus shared Playwright cache.
 type Report struct {
-	Agents            []Agent `json:"agents"`
-	SharedBrowsers    int64   `json:"shared_browsers,omitempty"`
-	SharedBrowsersTxt string  `json:"shared_browsers_text,omitempty"`
-	Total             int64   `json:"total"`
-	TotalText         string  `json:"total_text,omitempty"`
+	StorageVolumes    map[string]*cleaner.VolumeUsage `json:"volumes,omitempty"`
+	Agents            []Agent                         `json:"agents"`
+	SharedBrowsers    int64                           `json:"shared_browsers,omitempty"`
+	SharedBrowsersTxt string                          `json:"shared_browsers_text,omitempty"`
+	Total             int64                           `json:"total"`
+	TotalText         string                          `json:"total_text,omitempty"`
 }
 
 func text(b Breakdown) (w, t, br, m, tot string) {
@@ -63,14 +64,15 @@ func Scan(ctx context.Context) Report {
 		return byID[id]
 	}
 
+	var meter cleaner.Meter
 	for _, id := range transcriptAgents(home) {
-		ensure(id.aid).Transcripts += deepclean.TreeBytes(id.root)
+		ensure(id.aid).Transcripts += meter.Measure(ctx, id.root)
 	}
 	for _, id := range modelAgents(home) {
-		ensure(id.aid).Models += deepclean.TreeBytes(id.root)
+		ensure(id.aid).Models += meter.Measure(ctx, id.root)
 	}
 
-	playwright := playwrightCache(home)
+	playwright := playwrightCache(ctx, &meter, home)
 	if playwright > 0 {
 		// Playwright is shared; attribute equally among agents that left browsers running.
 		for aid, n := range browserShare(playwright) {
@@ -78,7 +80,7 @@ func Scan(ctx context.Context) Report {
 		}
 	}
 
-	addWorktrees(ctx, byID, gitops.DefaultRoots())
+	addWorktrees(ctx, &meter, byID, gitops.DefaultRoots())
 
 	var agents []Agent
 	var total int64
@@ -109,7 +111,7 @@ func Scan(ctx context.Context) Report {
 		return 0
 	})
 
-	rep := Report{Agents: agents, Total: total, TotalText: ui.Bytes(total)}
+	rep := Report{StorageVolumes: meter.Volumes, Agents: agents, Total: total, TotalText: ui.Bytes(total)}
 	sharedBrowsers := playwright
 	for _, b := range byID {
 		sharedBrowsers -= b.Browsers
@@ -173,7 +175,7 @@ func modelAgents(home string) []rooted {
 	}
 }
 
-func playwrightCache(home string) int64 {
+func playwrightCache(ctx context.Context, meter *cleaner.Meter, home string) int64 {
 	var paths []string
 	switch runtime.GOOS {
 	case "darwin":
@@ -187,7 +189,7 @@ func playwrightCache(home string) int64 {
 	}
 	var n int64
 	for _, p := range paths {
-		n += deepclean.TreeBytes(p)
+		n += meter.Measure(ctx, p)
 	}
 	return n
 }
@@ -232,7 +234,7 @@ func playwrightProc(parts ...string) bool {
 	return false
 }
 
-func addWorktrees(ctx context.Context, byID map[string]*Breakdown, roots []string) {
+func addWorktrees(ctx context.Context, meter *cleaner.Meter, byID map[string]*Breakdown, roots []string) {
 	repos := gitops.FindRepos(roots)
 	if len(repos) == 0 {
 		return
@@ -260,29 +262,13 @@ func addWorktrees(ctx context.Context, byID map[string]*Breakdown, roots []strin
 	if len(jobs) == 0 {
 		return
 	}
-	results := make([]int64, len(jobs))
-	workers := min(max(runtime.NumCPU(), 2), 4, len(jobs))
-	ch := make(chan int, len(jobs))
-	for i := range jobs {
-		ch <- i
-	}
-	close(ch)
-	var wg sync.WaitGroup
-	for range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for idx := range ch {
-				if ctx.Err() != nil {
-					return
-				}
-				results[idx] = deepclean.TreeBytes(jobs[idx].wt)
-			}
-		}()
-	}
-	wg.Wait()
-	for i, j := range jobs {
-		if results[i] == 0 {
+	// A stable order gives a shared inode to just one owner.
+	for _, j := range jobs {
+		if ctx.Err() != nil {
+			return
+		}
+		n := meter.Measure(ctx, j.wt)
+		if n == 0 {
 			continue
 		}
 		ensure := func(id string) *Breakdown {
@@ -291,6 +277,6 @@ func addWorktrees(ctx context.Context, byID map[string]*Breakdown, roots []strin
 			}
 			return byID[id]
 		}
-		ensure(j.aid).Worktrees += results[i]
+		ensure(j.aid).Worktrees += n
 	}
 }

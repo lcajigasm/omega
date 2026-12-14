@@ -189,6 +189,9 @@ func (o customOpts) run(cmd *cobra.Command, args []string) error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
+	if err := validateRoutineIDs(rt); err != nil {
+		return err
+	}
 	var su sudoSession
 	defer su.close()
 	ctx, stop := signalContext()
@@ -202,10 +205,17 @@ func (o customOpts) run(cmd *cobra.Command, args []string) error {
 	return cr.run(ctx, rt.Steps)
 }
 
-// signalContext is cancelled by ctrl+c, so a running step is stopped rather
-// than left behind.
+// signalContext is cancelled by ctrl+c, a termination request or the
+// session closing (SIGHUP; on Windows the console closing arrives as
+// SIGTERM), so a running step is stopped rather than left behind and no
+// new one starts.
 func signalContext() (context.Context, context.CancelFunc) {
-	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	sigs := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	// Under nohup SIGHUP is ignored on purpose: Notify would undo that.
+	if !signal.Ignored(syscall.SIGHUP) {
+		sigs = append(sigs, syscall.SIGHUP)
+	}
+	return signal.NotifyContext(context.Background(), sigs...)
 }
 
 // setRoutine saves a routine from the ids given, changes only its options
@@ -253,6 +263,9 @@ func (o customOpts) setRoutine(out io.Writer, cmd *cobra.Command, rs config.Rout
 		}
 		rt := withOptions(old)
 		rt.Steps = ids
+		if err := validateRoutineIDs(rt); err != nil {
+			return err
+		}
 		if err := config.SaveNamedRoutine(name, rt); err != nil {
 			return err
 		}
@@ -261,6 +274,9 @@ func (o customOpts) setRoutine(out io.Writer, cmd *cobra.Command, rs config.Rout
 	case optionsOnly:
 		if len(old.Steps) == 0 {
 			return usageErr(cmd, i18n.T("custom.no_routine", name, strings.Join(rs.Names(), ", ")))
+		}
+		if err := validateRoutineIDs(withOptions(old)); err != nil {
+			return err
 		}
 		if err := config.SaveNamedRoutine(name, withOptions(old)); err != nil {
 			return err
@@ -790,4 +806,18 @@ func parseRecommendation(text string, installed map[string]bool) (ui.Recommendat
 		return ui.Recommendation{}, errors.New(i18n.T("custom.ai_bad"))
 	}
 	return rec, nil
+}
+
+func validateRoutineIDs(rt config.Routine) error {
+	for _, id := range rt.Steps {
+		if !steps.Known(id) {
+			return fmt.Errorf("%s", i18n.T("custom.unknown", id))
+		}
+	}
+	for _, id := range rt.StopOnFail {
+		if !slices.Contains(rt.Steps, id) {
+			return fmt.Errorf("stop_on_fail references absent step %q", id)
+		}
+	}
+	return nil
 }

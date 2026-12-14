@@ -17,6 +17,7 @@ import (
 	"github.com/lcajigasm/omega/internal/devtools"
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/llm"
+	"github.com/lcajigasm/omega/internal/policy"
 	"github.com/lcajigasm/omega/internal/runner"
 	"github.com/lcajigasm/omega/internal/safety"
 	"github.com/lcajigasm/omega/internal/steps"
@@ -508,6 +509,9 @@ func (a *Agent) checkStep(tool string, in map[string]any) (string, safety.Risk, 
 	switch tool {
 	case "run_step":
 		id := getString(in, "id")
+		if policy.TrashStep(id) {
+			return "", 0, nil, fmt.Errorf("local confirmation required for %s", id)
+		}
 		s, ok := steps.Find(id)
 		if !ok {
 			return "", 0, nil, fmt.Errorf("no step %q; use list_steps", id)
@@ -519,7 +523,7 @@ func (a *Agent) checkStep(tool string, in map[string]any) (string, safety.Risk, 
 			return "", 0, nil, fmt.Errorf("step %q is not available on this machine", id)
 		}
 		risk := safety.Classify(s.Command)
-		if risk == safety.Blocked {
+		if risk == safety.Blocked || a.opts.Config.CommandDenied(s.Command) {
 			return "", 0, nil, fmt.Errorf("step %q is blocked by omega's safety policy", id)
 		}
 		if risk == safety.Safe {
@@ -542,7 +546,7 @@ func (a *Agent) checkStep(tool string, in map[string]any) (string, safety.Risk, 
 			in["reason"] = "omega ultra plan"
 		}
 		risk := safety.Classify(cmd)
-		if risk == safety.Blocked {
+		if risk == safety.Blocked || policy.TrashCommand(cmd) || a.opts.Config.CommandDenied(cmd) {
 			return "", 0, nil, fmt.Errorf("blocked by omega's safety policy; it can never run")
 		}
 		if safety.AlwaysConfirm(cmd) {

@@ -85,6 +85,7 @@ func SetModel(choice string) error {
 
 // StepInfo is one maintenance step of this machine's catalogue.
 type StepInfo struct {
+	StepFacts
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	Category  string `json:"category"` // heading, translated
@@ -108,10 +109,11 @@ func StepList() ([]StepInfo, error) {
 	}
 	out := []StepInfo{}
 	for _, s := range steps.Grouped(steps.All) {
-		out = append(out, StepInfo{ID: s.ID, Name: i18n.TOr("step."+s.ID, s.Name), Category: i18n.T("cat." + s.Category),
+		available := s.Available()
+		out = append(out, StepInfo{StepFacts: stepFacts(cfg, s, available), ID: s.ID, Name: i18n.TOr("step."+s.ID, s.Name), Category: i18n.T("cat." + s.Category),
 			Risk: ui.RiskName(s.Risk), Dangerous: ui.RiskName(s.Risk) == i18n.T("risk.dangerous"),
-			Installed: s.Available(), Skipped: cfg.Skipped(s.ID),
-			CategoryID: s.Category, RiskID: s.Risk.String(), Command: s.Command, Available: s.Available()})
+			Installed: available, Skipped: cfg.Skipped(s.ID),
+			CategoryID: s.Category, RiskID: s.Risk.String(), Command: s.Command, Available: available})
 	}
 	return out, nil
 }

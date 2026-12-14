@@ -3,12 +3,12 @@ package agentdisk
 import (
 	"context"
 	"fmt"
-	"io"
+	"github.com/lcajigasm/omega/internal/cleaner"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"time"
+	"strings"
 )
 
 // AgentDB is a bloated SQLite database a coding editor keeps.
@@ -48,7 +48,7 @@ func ListAgentDBs() []AgentDB {
 		if err != nil || fi.IsDir() {
 			continue
 		}
-		out = append(out, AgentDB{Tool: e.tool, Path: p, Bytes: fi.Size()})
+		out = append(out, AgentDB{Tool: e.tool, Path: p, Bytes: fi.Size(), Open: databaseIdle(context.Background(), p) != nil})
 	}
 	return out
 }
@@ -64,6 +64,14 @@ func fiSize(p string) int64 {
 // VacuumDB copies path into backupDir then runs sqlite3 VACUUM. Returns bytes
 // freed (size before minus after).
 func VacuumDB(ctx context.Context, path, backupDir string) (int64, error) {
+	path, e := filepath.Abs(path)
+	if e != nil {
+		return 0, e
+	}
+	original, e := os.Lstat(path)
+	if e != nil {
+		return 0, e
+	}
 	before := fiSize(path)
 	if before == 0 {
 		return 0, fmt.Errorf("database not found: %s", path)
@@ -71,37 +79,47 @@ func VacuumDB(ctx context.Context, path, backupDir string) (int64, error) {
 	if err := os.MkdirAll(backupDir, 0o700); err != nil {
 		return 0, err
 	}
-	backup := filepath.Join(backupDir, filepath.Base(path)+"."+time.Now().Format("20060102-150405")+".bak")
-	if err := copyFile(path, backup); err != nil {
-		return 0, fmt.Errorf("backup: %w", err)
+
+	if err := databaseIdle(ctx, path); err != nil {
+		return 0, err
 	}
 	sqlite, err := exec.LookPath("sqlite3")
 	if err != nil {
-		return 0, fmt.Errorf("sqlite3 not installed")
+		return 0, err
 	}
-	cmd := exec.CommandContext(ctx, sqlite, path, "VACUUM;")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return 0, fmt.Errorf("VACUUM: %w: %s", err, out)
+	dir, err := os.MkdirTemp(backupDir, "omega-db-*")
+	if err != nil {
+		return 0, err
 	}
-	after := fiSize(path)
-	freed := before - after
-	if freed < 0 {
-		freed = 0
+	backup := filepath.Join(dir, filepath.Base(path)+".bak")
+	run := func(db, sql string) error { return sqliteOK(ctx, sqlite, db, sql) }
+	if err = run(path, "PRAGMA integrity_check; VACUUM INTO '"+strings.ReplaceAll(backup, "'", "''")+"';"); err != nil {
+		return 0, err
 	}
-	return freed, nil
+	if err = run(backup, "PRAGMA integrity_check;"); err != nil {
+		return 0, err
+	}
+	if err = databaseIdle(ctx, path); err != nil {
+		return 0, err
+	}
+	current, e := os.Lstat(path)
+	if e != nil || !os.SameFile(original, current) || !current.ModTime().Equal(original.ModTime()) || current.Size() != before {
+		return 0, fmt.Errorf("database changed while backing up")
+	}
+	if err = run(path, "VACUUM; PRAGMA integrity_check;"); err != nil {
+		return 0, err
+	}
+	return max(0, before-fiSize(path)), nil
 }
-
-func copyFile(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
+func databaseIdle(ctx context.Context, path string) error {
+	i, e := os.Lstat(path)
+	if e != nil || !i.Mode().IsRegular() {
+		return fmt.Errorf("unsafe database path: %s", path)
 	}
-	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		if _, e := os.Lstat(path + suffix); !os.IsNotExist(e) {
+			return fmt.Errorf("database has sidecar %s", suffix)
+		}
 	}
-	defer out.Close()
-	_, err = io.Copy(out, in)
-	return err
+	return cleaner.CheckIdle(ctx, path, false)
 }

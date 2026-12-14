@@ -6,9 +6,4 @@ import "os"
 
 func sameInode(a, b string) bool { return false }
 
-func replaceWithLink(src, dst string) error {
-	if err := os.Remove(dst); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return os.Link(src, dst)
-}
+func linkClone(src, dst string) (shared bool, err error) { return true, os.Link(src, dst) }

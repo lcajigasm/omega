@@ -32,11 +32,19 @@ var goos = runtime.GOOS
 
 // ArtifactDir represents an identified build or dependency artifact folder.
 type ArtifactDir struct {
+	Project   string `json:"project"`
+	Version   string `json:"version,omitempty"`
+	Protected bool   `json:"protected,omitempty"`
+
 	Path    string    `json:"path"`
 	Type    string    `json:"type"` // "node_modules", "target", ".venv", etc.
 	Size    int64     `json:"size"` // bytes
 	ModTime time.Time `json:"mod_time"`
 	DaysOld int       `json:"days_old"`
+	// Usage is the allocated and reclaimable size of this folder alone:
+	// files hard-linked from elsewhere (a pnpm store, another checkout)
+	// are not reclaimable by removing it.
+	Usage *VolumeUsage `json:"usage,omitempty"`
 }
 
 // DuplicateGroup represents a group of identical files sharing the same SHA-256 hash.
@@ -80,6 +88,8 @@ type artifactRule struct {
 }
 
 var artifactRules = map[string]artifactRule{
+	".gocache":      {kind: "Go", beside: []string{"go.mod"}},
+	"obj":           {kind: ".NET", inside: []string{"project.assets.json"}},
 	"node_modules":  {kind: "Node.js", beside: []string{"package.json"}},
 	"target":        {kind: "Rust/Java", beside: []string{"Cargo.toml", "pom.xml", "build.sbt"}},
 	".venv":         {kind: "Python", inside: []string{"pyvenv.cfg"}},
@@ -236,6 +246,13 @@ func lastActivity(artifact string, info os.FileInfo) time.Time {
 // only when its project is recognisable (see artifactRules), git does not
 // track its files, and it is not inside a .git folder.
 func FindArtifacts(roots []string, daysOld int) []ArtifactDir {
+	found, _ := FindArtifactsUsage(roots, daysOld)
+	return found
+}
+
+// FindArtifactsUsage is FindArtifacts with the per-volume usage of every
+// artifact together, each inode counted once.
+func FindArtifactsUsage(roots []string, daysOld int) ([]ArtifactDir, map[string]*VolumeUsage) {
 	cutoff := time.Now().AddDate(0, 0, -daysOld)
 	type candidate struct {
 		path    string
@@ -293,10 +310,11 @@ func FindArtifacts(roots []string, daysOld int) []ArtifactDir {
 	}
 
 	if len(cands) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	// Measure matched artifact folders concurrently.
+	var shared Meter
 	results := make([]ArtifactDir, len(cands))
 	workers := min(max(runtime.NumCPU(), 2), 6, len(cands))
 	jobs := make(chan int, len(cands))
@@ -311,12 +329,17 @@ func FindArtifacts(roots []string, daysOld int) []ArtifactDir {
 			defer wg.Done()
 			for idx := range jobs {
 				c := cands[idx]
+				var own Meter
+				size := own.MeasureAlso(context.Background(), c.path, &shared)
+				usage := own.Combined()
 				results[idx] = ArtifactDir{
+					Project: filepath.Dir(c.shown), Version: projectVersion(filepath.Dir(c.path)), Protected: protectedArtifact(c.path),
 					Path:    c.shown,
 					Type:    c.kind,
-					Size:    dirSize(c.path),
+					Size:    size,
 					ModTime: c.modTime,
 					DaysOld: int(time.Since(c.modTime).Hours() / 24),
+					Usage:   &usage,
 				}
 			}
 		}()
@@ -328,11 +351,14 @@ func FindArtifacts(roots []string, daysOld int) []ArtifactDir {
 		return results[i].Size > results[j].Size
 	})
 
-	return results
+	return results, shared.Volumes
 }
 
 // PruneArtifact removes the specified artifact directory.
 func PruneArtifact(path string) error {
+	if e := checkArtifact(path); e != nil {
+		return e
+	}
 	return os.RemoveAll(path)
 }
 
@@ -400,6 +426,9 @@ func RemoveJournaled(journal *quarantine.Journal, path, category string) (string
 
 // PruneArtifactQuarantine uses the same safeguards as uninstall.
 func PruneArtifactQuarantine(journal *quarantine.Journal, path string) error {
+	if e := checkArtifact(path); e != nil {
+		return e
+	}
 	_, err := RemoveJournaled(journal, path, "disk")
 	return err
 }
@@ -987,14 +1016,7 @@ func moveUnique(path, dir string) (string, error) {
 }
 
 func dirSize(path string) int64 {
-	var total int64
-	_ = filepath.Walk(path, func(_ string, info os.FileInfo, err error) error {
-		if err == nil && info != nil && !info.IsDir() {
-			total += info.Size()
-		}
-		return nil
-	})
-	return total
+	return new(Meter).Measure(context.Background(), path)
 }
 
 func dirSizeMB(path string) int64 { return dirSize(path) / (1024 * 1024) }

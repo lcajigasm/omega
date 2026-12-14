@@ -10,3 +10,6 @@ linux/build/
 windows/*/bin/
 windows/*/obj/
 .build/
+
+__pycache__/
+*.py[cod]

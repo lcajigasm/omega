@@ -39,6 +39,14 @@ type StepRunRecord struct {
 	Duration   time.Duration `json:"duration"`
 	DurationMS int64         `json:"duration_ms"`
 	Output     string        `json:"output,omitempty"`
+	// Status is what became of the step: unchanged, applied,
+	// reboot_pending, skipped, partial, failed or unknown. Verified is set
+	// when a measurement after the step backs it (the manager's list of
+	// outdated packages, free space, the restart flag); StatusReason says
+	// what was measured or why it is unknown.
+	Status       runner.Status `json:"status"`
+	Verified     bool          `json:"verified,omitempty"`
+	StatusReason string        `json:"status_reason,omitempty"`
 }
 
 // PlannedStep is a step a run did not carry out: one --dry-run would have
@@ -49,6 +57,10 @@ type PlannedStep struct {
 	Category string `json:"category"`
 	Command  string `json:"command"`
 	Reason   string `json:"reason,omitempty"`
+	// Status is skipped for a step that was not run, unknown for one an
+	// interrupted earlier run left unverified, and unchanged or
+	// reboot_pending for one an earlier verified result still covers.
+	Status runner.Status `json:"status,omitempty"`
 }
 
 // DeterministicReport contains the full results of an offline or deterministic run.
@@ -56,17 +68,27 @@ type DeterministicReport struct {
 	Task      string    `json:"task"`
 	Timestamp time.Time `json:"timestamp"`
 	// TotalDuration is in nanoseconds; TotalDurationMS in milliseconds.
-	TotalDuration   time.Duration     `json:"total_duration"`
-	TotalDurationMS int64             `json:"total_duration_ms"`
-	DryRun          bool              `json:"dry_run"`
-	StepsRun        []StepRunRecord   `json:"steps_run"`
-	WouldRun        []PlannedStep     `json:"would_run,omitempty"` // under --dry-run
-	Skipped         []PlannedStep     `json:"skipped,omitempty"`   // nobody was there to confirm them
-	FreedMB         int64             `json:"freed_mb,omitempty"`
-	OutdatedCount   int               `json:"outdated_count,omitempty"`
+	TotalDuration   time.Duration   `json:"total_duration"`
+	TotalDurationMS int64           `json:"total_duration_ms"`
+	DryRun          bool            `json:"dry_run"`
+	StepsRun        []StepRunRecord `json:"steps_run"`
+	WouldRun        []PlannedStep   `json:"would_run,omitempty"` // under --dry-run
+	Skipped         []PlannedStep   `json:"skipped,omitempty"`   // nobody was there to confirm them
+	FreedMB         int64           `json:"freed_mb,omitempty"`
+	OutdatedCount   int             `json:"outdated_count,omitempty"`
+	// OutdatedUnknown are the outdated checks whose list could not be read:
+	// OutdatedCount leaves them out and is a lower bound when this is set.
+	OutdatedUnknown []string          `json:"outdated_unknown,omitempty"`
 	AppUpdates      []appupdate.Entry `json:"app_updates,omitempty"`
 	WarningCount    int               `json:"warning_count,omitempty"`
-	Summary         string            `json:"summary"`
+	// Settled are the steps not run because an earlier run's verified
+	// result still holds (nothing left to update; a restart pending).
+	Settled []PlannedStep `json:"settled,omitempty"`
+	// Outcomes counts the steps by status; Interrupted is set when the
+	// run was cancelled or a step timed out, and no new step started.
+	Outcomes    map[runner.Status]int `json:"outcomes,omitempty"`
+	Interrupted bool                  `json:"interrupted,omitempty"`
+	Summary     string                `json:"summary"`
 	// Energy fields are set only when the provider is local or a caller
 	// marks the token cost as known. They stay nil otherwise so existing
 	// JSON documents do not grow a new key. See agent.EstimateEnergy.
@@ -117,6 +139,11 @@ type detRun struct {
 	confirm func(question string) bool
 	exec    func(ctx context.Context, command string, timeout time.Duration, onLine func(string)) runner.Result
 	failed  int // steps that change something and did not work
+	// acts is the action journal and what results are verified with; nil
+	// runs every step unrecorded. halted is set once the run was
+	// interrupted: no step that changes something starts after it.
+	acts   *actions
+	halted bool
 }
 
 // wantsJSON reports whether stdout has to hold one JSON document only.
@@ -222,6 +249,9 @@ func detTask(task string, f runFlags) error {
 		confirm: askYesNo,
 		exec:    runner.Run,
 	}
+	if !f.dryRun {
+		d.acts = openActions()
+	}
 	d.sudo = d.su.need
 	defer d.su.close()
 	if f.quiet || f.wantsJSON() {
@@ -233,7 +263,7 @@ func detTask(task string, f runFlags) error {
 	}
 	err = d.run(f.context(), task)
 	if f.wantsJSON() {
-		if encErr := writeJSON(os.Stdout, d.report); encErr != nil {
+		if encErr := writeVersionedJSON(os.Stdout, schemaReport, d.report); encErr != nil {
 			return encErr
 		}
 	}
@@ -252,6 +282,7 @@ func (d *detRun) run(ctx context.Context, task string) error {
 		// A deterministic run has no token bill. A local provider still
 		// gets the labeled estimate (zero tokens until a cost is known).
 		fillReportEnergy(d.report, d.cfg, 0, false)
+		d.tally()
 	}()
 	if task != taskCustom {
 		// The routine opens with its own title.
@@ -318,7 +349,7 @@ func (d *detRun) exit() error {
 			}
 		}
 	}
-	if d.f.failOnOutdated && d.report.OutdatedCount > 0 {
+	if d.f.failOnOutdated && (d.report.OutdatedCount > 0 || len(d.report.OutdatedUnknown) > 0) {
 		return exitCode(2)
 	}
 	if d.f.failOnWarning && d.report.WarningCount > 0 {
@@ -373,7 +404,11 @@ func onlySudoAsks(command string) bool {
 
 // planned is a step as the report lists the ones that did not run.
 func planned(s steps.Step, reason string) PlannedStep {
-	return PlannedStep{ID: s.ID, Name: s.Name, Category: s.Category, Command: s.Command, Reason: reason}
+	p := PlannedStep{ID: s.ID, Name: s.Name, Category: s.Category, Command: s.Command, Reason: reason}
+	if reason != "" {
+		p.Status = runner.StatusSkipped
+	}
+	return p
 }
 
 // stepName is a step's name in the user's language.
@@ -405,6 +440,7 @@ func (d *detRun) record(s steps.Step, res runner.Result, dur time.Duration, outp
 	d.report.StepsRun = append(d.report.StepsRun, StepRunRecord{
 		ID: s.ID, Name: s.Name, Category: s.Category, Command: s.Command,
 		Success: res.ExitCode == 0, ExitCode: res.ExitCode, Duration: dur, DurationMS: dur.Milliseconds(), Output: output,
+		Status: defaultStatus(s, res),
 	})
 }
 
@@ -426,6 +462,19 @@ func (d *detRun) change(ctx context.Context, s steps.Step, timeout time.Duration
 		d.report.WouldRun = append(d.report.WouldRun, planned(s, ""))
 		return
 	}
+	// After a cancel or a timeout nothing new starts.
+	if d.halted || ctx.Err() != nil {
+		d.halted = true
+		d.halt(s)
+		return
+	}
+	// A step an earlier run left unfinished is reconciled first; one an
+	// earlier verified result still covers is not repeated.
+	g := d.gate(ctx, s)
+	if !g.run {
+		d.refuse(s, g)
+		return
+	}
 	if !d.allowed(s) {
 		return
 	}
@@ -435,6 +484,12 @@ func (d *detRun) change(ctx context.Context, s steps.Step, timeout time.Duration
 	fmt.Fprint(d.out, "  "+r.Faint("●")+" "+stepName(s)+r.Faint(" … "))
 	// Without the password the command would stop at sudo's own prompt,
 	// which nobody can answer: the step fails here instead.
+	if config.Scheduled() && sudoWord.MatchString(s.Command) {
+		deferElevation()
+		d.report.Skipped = append(d.report.Skipped, planned(s, "elevation_required"))
+		fmt.Fprintln(d.out, r.Glyph(ui.MarkSkip)+" elevation_required")
+		return
+	}
 	if err := d.sudo(s.Command); err != nil {
 		d.failed++
 		d.record(s, runner.Result{ExitCode: 1}, 0, "sudo: "+err.Error())
@@ -447,15 +502,29 @@ func (d *detRun) change(ctx context.Context, s steps.Step, timeout time.Duration
 		fmt.Fprintln(d.out)
 		logFn = func(l string) { fmt.Fprintln(d.out, "    "+r.Faint("│")+" "+l) }
 	}
+	b := d.measure(s)
+	act, runCtx := d.begin(ctx, s)
 	stepStart := time.Now()
-	res := d.exec(ctx, s.Command, timeout, logFn)
+	res := d.exec(runCtx, s.Command, timeout, logFn)
 	dur := time.Since(stepStart)
+	// A command that ended by itself with 0 is not interrupted, even if
+	// the cancel came just after.
+	interrupted := res.TimedOut || (ctx.Err() != nil && res.ExitCode != 0)
 	d.record(s, res, dur, res.Output)
+	o := d.verify(ctx, s, res, interrupted, b)
+	d.finish(act, interrupted, res, o, g.note)
+	if interrupted {
+		d.halted = true
+	}
 	if d.f.verbose {
 		fmt.Fprint(d.out, "    ")
 	}
 	if res.ExitCode == 0 {
-		fmt.Fprintln(d.out, r.Glyph(ui.MarkOK)+r.Faint(" "+ui.Duration(dur)))
+		mark := ui.MarkOK
+		if o.status == runner.StatusPartial || o.status == runner.StatusRebootPending {
+			mark = ui.MarkWarn
+		}
+		fmt.Fprintln(d.out, r.Glyph(mark)+r.Faint(" "+ui.Duration(dur)))
 		return
 	}
 	d.failed++
@@ -566,13 +635,39 @@ func (d *detRun) custom(ctx context.Context) error {
 			if d.cfg.CommandDenied(command) {
 				return runner.Result{ExitCode: 1, Output: i18n.T("policy.blocked")}
 			}
-			start := time.Now()
-			res := d.exec(ctx, command, timeout, onLine)
+			var step steps.Step
+			found := false
 			for _, id := range rt.Steps {
 				if s, ok := steps.Find(id); ok && s.Command == command {
-					d.record(s, res, time.Since(start), res.Output)
+					step, found = s, true
 					break
 				}
+			}
+			// The routine's steps go through the journal as well: one an
+			// interrupted run left unverified is not run again on faith.
+			if found && step.Risk != safety.Safe {
+				if g := d.gate(ctx, step); !g.run {
+					p := planned(step, g.reason)
+					p.Status = g.status
+					if g.settled {
+						d.report.Settled = append(d.report.Settled, p)
+						return runner.Result{Output: g.reason}
+					}
+					d.report.Skipped = append(d.report.Skipped, p)
+					return runner.Result{ExitCode: 75, Output: g.reason}
+				}
+			}
+			start := time.Now()
+			var act *runner.Action
+			runCtx := ctx
+			if found {
+				act, runCtx = d.begin(ctx, step)
+			}
+			res := d.exec(runCtx, command, timeout, onLine)
+			if found {
+				interrupted := res.TimedOut || (ctx.Err() != nil && res.ExitCode != 0)
+				d.record(step, res, time.Since(start), res.Output)
+				d.finish(act, interrupted, res, d.verify(ctx, step, res, interrupted, before{}), "")
 			}
 			return res
 		},
@@ -594,45 +689,29 @@ var outdatedNoise = []string{"warning", "error", "==>", "note:", "npm warn", "li
 	"last metadata", "no updates", "no installed package", "all snaps", "everything is ok", "scoop is up to date",
 	"chocolatey ", "outdated packages", "output is package", "name ", "obsoleting", "wsl:"}
 
-// outdatedCount counts the packages a "what is outdated" check lists. Only
-// the lines that name a package count: a warning is not something to update.
+// outdatedCount is parseOutdated for callers that only want a number. An
+// output it cannot read gives 0 here, so such a caller must tell that zero
+// apart (nothingListed); the runs below use countOutdated instead.
 func outdatedCount(id, output string) int {
-	n := 0
-lines:
-	for _, line := range strings.Split(output, "\n") {
-		l := strings.TrimSpace(line)
-		if strings.Trim(l, "-+=|\\/ ") == "" {
-			continue // empty, a rule under a header or a spinner
-		}
-		lower := strings.ToLower(l)
-		for _, p := range outdatedNoise {
-			if strings.HasPrefix(lower, p) {
-				continue lines
-			}
-		}
-		fields := len(strings.Fields(l))
-		ok := true
-		switch id {
-		case "brew-outdated": // "git (2.44.0) < 2.45.0", or the bare name
-			ok = strings.Contains(l, " < ") || strings.Contains(l, " != ") || fields == 1
-		case "apt-outdated": // "git/stable 1:2.45 amd64 [upgradable from: 1:2.44]"
-			ok = strings.Contains(l, "/") && strings.Contains(l, "[")
-		case "dnf-outdated": // "git.x86_64  2.45.0-1.fc40  updates"
-			ok = fields == 3
-		case "pacman-outdated": // "git 2.44.0-1 -> 2.45.0-1"
-			ok = strings.Contains(l, " -> ")
-		case "zypper-outdated": // "v | repo | git | 2.44 | 2.45 | x86_64"
-			ok = strings.HasPrefix(l, "v ") || strings.HasPrefix(l, "v|")
-		case "choco-outdated": // "git|2.44.0|2.45.0|false"
-			ok = strings.Count(l, "|") >= 3
-		case "winget-outdated": // "Git  Git.Git  2.44.0  2.45.0  winget"; "3 upgrades available."
-			ok = fields >= 4 && !strings.HasSuffix(l, ".")
-		}
-		if ok {
-			n++
-		}
-	}
+	n, _ := parseOutdated(id, output)
 	return n
+}
+
+// countOutdated adds what an outdated check lists to the report. A check
+// that failed or printed a format no parser knows is not a zero: it is named
+// in OutdatedUnknown and said in the output.
+func (d *detRun) countOutdated(s steps.Step, res runner.Result) bool {
+	n, ok := parseOutdated(s.ID, res.Output)
+	if res.ExitCode != 0 || res.TimedOut {
+		ok = false
+	}
+	if !ok {
+		d.report.OutdatedUnknown = append(d.report.OutdatedUnknown, s.ID)
+		d.rep().Check(ui.MarkWarn, i18n.T("det.outdated_unknown", stepName(s)), 0, "")
+		return false
+	}
+	d.report.OutdatedCount += n
+	return true
 }
 
 func (d *detRun) analyze(ctx context.Context) {
@@ -654,7 +733,7 @@ func (d *detRun) analyze(ctx context.Context) {
 		}
 		checks++
 		if strings.Contains(s.ID, "outdated") {
-			d.report.OutdatedCount += outdatedCount(s.ID, res.Output)
+			d.countOutdated(s, res)
 		}
 		d.checkOutput(s, res)
 	}
@@ -721,10 +800,8 @@ func (d *detRun) quick(ctx context.Context) {
 	// The battery and the disk line up with each other.
 	lw := max(lipgloss.Width(i18n.T("det.battery_health")), lipgloss.Width(i18n.T("det.disk")))
 
-	// 1. Cleanups. Emptying the Trash deletes for good, so it follows the
-	// same rules as every other step: --dry-run shows it, --yes or an
-	// answer at the terminal allows it.
-	for _, id := range []string{"trash", "thumbnail-cache", "temp-files"} {
+	// Recovery items are never disposable caches, even with --yes.
+	for _, id := range []string{"thumbnail-cache", "temp-files"} {
 		if ctx.Err() != nil {
 			return
 		}
@@ -766,7 +843,9 @@ func (d *detRun) quick(ctx context.Context) {
 			r.Check(ui.MarkWarn, i18n.T("det.check_failed", stepName(s), res.ExitCode), 0, "")
 		case outdated:
 			outdatedChecks++
-			d.report.OutdatedCount += outdatedCount(s.ID, res.Output)
+			if !d.countOutdated(s, res) {
+				checksFailed++
+			}
 		case d.f.verbose:
 			diskSeen = true
 			d.checkOutput(s, res)

@@ -12,7 +12,19 @@ import (
 	"time"
 
 	"github.com/lcajigasm/omega/internal/config"
+	"github.com/lcajigasm/omega/internal/llm"
 )
+
+type privateLog struct{ file *os.File }
+
+func (l *privateLog) Write(p []byte) (int, error) {
+	_, err := l.file.WriteString(llm.ExportText(string(p)))
+	if err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+func (l *privateLog) Close() error { return l.file.Close() }
 
 // MaxRunLogs is how many transcripts omega keeps under RunsDir.
 const MaxRunLogs = 30
@@ -157,11 +169,11 @@ func (a *Agent) openLog(provider string) {
 	if err != nil {
 		return
 	}
-	a.log = f
+	a.log = &privateLog{f}
 	a.logPath = f.Name()
 	// The first line keeps its old shape: the app reads the title from it.
-	fmt.Fprintf(f, "omega run %s — %s / %s\n", time.Now().Format(time.RFC3339), provider, a.opts.Model)
-	f.WriteString(a.logHeader())
+	fmt.Fprintf(a.log, "omega run %s — %s / %s\n", time.Now().Format(time.RFC3339), provider, a.opts.Model)
+	fmt.Fprint(a.log, a.logHeader())
 	f.WriteString("\n")
 	rotateRunLogs(dir, path, MaxRunLogs)
 }

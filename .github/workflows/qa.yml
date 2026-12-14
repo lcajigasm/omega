@@ -1,0 +1,86 @@
+name: periodic QA
+on:
+  schedule:
+    - cron: "31 4 * * 2"
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  GOMAXPROCS: "2"
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, macos-26, windows-2025, windows-11-arm, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: record actual platform
+        shell: bash
+        run: |
+          echo "$RUNNER_OS $RUNNER_ARCH $ImageOS $ImageVersion" >> "$GITHUB_STEP_SUMMARY"
+          go version
+      - run: go test -count=1 ./internal/steps ./internal/runner ./internal/plan ./internal/quarantine ./internal/cli
+      - name: build
+        shell: bash
+        run: |
+          ext=""
+          if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
+          go build -o "omega$ext" ./cmd/omega
+      - if: runner.os != 'Windows'
+        run: python3 scripts/qa_fixture.py ./omega
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $PSVersionTable
+          if (-not ((./omega.exe steps --json | ConvertFrom-Json).id -contains 'winget')) { throw 'missing winget' }
+          ./scripts/qa_windows.ps1 -Omega ./omega.exe
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $PSVersionTable
+          if (-not ((./omega.exe steps --json | ConvertFrom-Json).id -contains 'winget')) { throw 'missing winget' }
+          ./scripts/qa_windows.ps1 -Omega ./omega.exe
+      - if: matrix.os == 'ubuntu-24.04'
+        timeout-minutes: 20
+        run: OMEGA_BIN=./omega OMEGA_BENCH_FILES=1000000 scripts/benchmark_dirty.sh
+      - if: matrix.os == 'ubuntu-24.04' && always()
+        run: |
+          if test -f bin/benchmark-out/benchmark.json; then
+            cat bin/benchmark-out/benchmark.json >> "$GITHUB_STEP_SUMMARY"
+          fi
+  catalogue:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {row: LIN-01, image: "debian:13", step: apt}
+          - {row: LIN-02, image: "fedora:43", step: dnf}
+          - {row: LIN-03, image: "archlinux:base", step: pacman}
+          - {row: LIN-04, image: "opensuse/tumbleweed:latest", step: zypper}
+          - {row: LIN-05, image: "quay.io/fedora/fedora-bootc:43", step: bootc}
+          - {row: LIN-06, image: "alpine:3.23", step: apk}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: inspect package manager on read-only root
+        env:
+          IMAGE: ${{ matrix.image }}
+          STEP: ${{ matrix.step }}
+          ROW: ${{ matrix.row }}
+        run: |
+          CGO_ENABLED=0 go build -o omega ./cmd/omega
+          docker pull "$IMAGE"
+          echo "$ROW $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$IMAGE")" >> "$GITHUB_STEP_SUMMARY"
+          docker run --rm --network none --read-only --tmpfs /tmp -e HOME=/tmp \
+            -v "$PWD/omega:/omega:ro" --entrypoint /omega "$IMAGE" steps --json > catalogue.json
+          jq -e --arg step "$STEP" 'any(.[]; .id == $step and .available)' catalogue.json

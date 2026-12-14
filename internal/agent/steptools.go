@@ -10,6 +10,7 @@ import (
 
 	"github.com/lcajigasm/omega/internal/config"
 	"github.com/lcajigasm/omega/internal/i18n"
+	"github.com/lcajigasm/omega/internal/policy"
 	"github.com/lcajigasm/omega/internal/safety"
 	"github.com/lcajigasm/omega/internal/steps"
 )
@@ -23,6 +24,9 @@ import (
 func toolListSteps(_ context.Context, a *Agent, in map[string]any) (string, error) {
 	if id := getString(in, "id"); id != "" {
 		s, ok := steps.Find(id)
+		if policy.TrashStep(id) {
+			return "", fmt.Errorf("local confirmation required: %s is excluded from agent execution", id)
+		}
 		if !ok {
 			return "", fmt.Errorf("no step %q; call list_steps without id for the list", id)
 		}
@@ -34,6 +38,9 @@ func toolListSteps(_ context.Context, a *Agent, in map[string]any) (string, erro
 	var b strings.Builder
 	hidden := 0
 	for _, s := range steps.All {
+		if policy.TrashStep(s.ID) {
+			continue
+		}
 		if cat != "" && cat != "all" && s.Category != cat {
 			continue
 		}
@@ -96,6 +103,9 @@ func toolRunStep(ctx context.Context, a *Agent, in map[string]any) (string, erro
 	if whyKey, off := notUpkeepSteps[id]; off && a.opts.Unattended {
 		// Refused whatever the platform: the step may not exist here.
 		return "", a.notUpkeep("run_step:"+id, s.Command, i18n.T(whyKey))
+	}
+	if policy.TrashStep(id) {
+		return "", fmt.Errorf("local confirmation required: %s is excluded from agent execution", id)
 	}
 	if !ok {
 		return "", fmt.Errorf("no step %q; use list_steps", id)

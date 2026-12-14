@@ -38,6 +38,9 @@ var (
 
 // Result is what Apply did.
 type Result struct {
+	RemovedLogical int64  `json:"removed_logical"`
+	FreeDelta      *int64 `json:"observed_free_delta"`
+
 	ID    string `json:"id"`
 	Freed int64  `json:"freed"`
 	// Rescued is the folder that holds what was saved first, if anything.
@@ -49,6 +52,12 @@ type Result struct {
 // whether it is still the same: the same verdict or a safer one, and not
 // kept. The second finding is the fresh look.
 func Verify(ctx context.Context, f Finding) (Finding, error) {
+	switch f.Kind {
+	case KindDockerImage, KindDockerContainer, KindDockerBuildCache:
+		if _, e := LocalEngine(ctx); e != nil {
+			return f, e
+		}
+	}
 	switch f.Kind {
 	case KindWorktree:
 		out, err := command(ctx, f.Repo, "git", "worktree", "list", "--porcelain")
@@ -107,14 +116,31 @@ func Verify(ctx context.Context, f Finding) (Finding, error) {
 // first and refuses when it changed; a worktree with work in it has that
 // work saved under RescueRoot before it goes. A finding kept is never
 // removed.
-func Apply(ctx context.Context, f Finding) (Result, error) {
-	res := Result{ID: f.ID}
+func Apply(ctx context.Context, f Finding) (res Result, err error) {
+	res.ID = f.ID
 	if f.Verdict == Keep {
 		return res, fmt.Errorf("%s is kept: %s", f.Title, strings.Join(f.Reasons, "; "))
 	}
 	fresh, err := Verify(ctx, f)
 	if err != nil {
 		return res, err
+	}
+	if f.Path != "" {
+		probe := f.Path
+		if f.Kind == KindWorktree {
+			probe = filepath.Dir(probe)
+		}
+		if before, ok := cleaner.Available(probe); ok {
+			defer func() {
+				if after, ok := cleaner.Available(probe); ok {
+					delta := after - before
+					res.FreeDelta = &delta
+					if f.Kind == KindWorktree && err == nil {
+						res.Freed = max(0, delta)
+					}
+				}
+			}()
+		}
 	}
 	switch f.Kind {
 	case KindWorktree:
@@ -137,9 +163,9 @@ func Apply(ctx context.Context, f Finding) (Result, error) {
 			return res, err
 		}
 		if _, err := os.Stat(f.Path); os.IsNotExist(err) {
-			res.Freed = before
+			res.RemovedLogical = before
 		} else {
-			res.Freed = max(0, before-sizeOf(f.Path))
+			res.RemovedLogical = max(0, before-sizeOf(f.Path))
 		}
 		if f.Ref != "" && !strings.HasPrefix(f.Ref, "detached") {
 			res.Note = "branch " + f.Ref + " is still in " + filepath.Base(f.Repo)
@@ -160,7 +186,7 @@ func Apply(ctx context.Context, f Finding) (Result, error) {
 				failed = append(failed, name+": "+err.Error())
 				continue
 			}
-			res.Freed += fi.Size()
+			res.RemovedLogical += fi.Size()
 		}
 		res.Note = "moved to the Trash"
 		if len(failed) > 0 {
@@ -170,26 +196,32 @@ func Apply(ctx context.Context, f Finding) (Result, error) {
 		if _, err := command(ctx, "", "docker", "image", "rm", f.Ref); err != nil {
 			return res, err
 		}
-		res.Freed = f.Size
+		res.RemovedLogical = f.Size
 	case KindDockerContainer:
 		if _, err := command(ctx, "", "docker", "container", "rm", f.Ref); err != nil {
 			return res, err
 		}
-		res.Freed = f.Size
+		res.RemovedLogical = f.Size
 	case KindDockerVolume:
 		if _, err := command(ctx, "", "docker", "volume", "rm", f.Ref); err != nil {
 			return res, err
 		}
-		res.Freed = f.Size
+		res.RemovedLogical = f.Size
 	case KindDockerBuildCache:
 		filter := f.Ref
 		if filter == "" {
 			filter = "until=168h"
 		}
-		if _, err := command(ctx, "", "docker", "builder", "prune", "-f", "--filter", filter); err != nil {
+		out, err := command(ctx, "", "docker", "builder", "prune", "-f", "--filter", filter)
+		if err != nil {
 			return res, err
 		}
-		res.Freed = f.Size
+		res.RemovedLogical = f.Size
+		for _, line := range strings.Split(out, "\n") {
+			if value, ok := strings.CutPrefix(strings.TrimSpace(line), "Total:"); ok {
+				res.Freed = ParseSize(value)
+			}
+		}
 		res.Note = "pruned stale build cache (" + filter + ")"
 	case KindTempFiles:
 		var failed []string
@@ -198,7 +230,7 @@ func Apply(ctx context.Context, f Finding) (Result, error) {
 				failed = append(failed, e.name+": "+err.Error())
 				continue
 			}
-			res.Freed += e.size
+			res.RemovedLogical += e.size
 		}
 		res.Note = "moved to the Trash"
 		if len(failed) > 0 {

@@ -102,6 +102,8 @@ func scheduleCmd() *cobra.Command {
 
 // scheduleView is what schedule status says.
 type scheduleView struct {
+	Policy         string    `json:"policy,omitempty"`
+	Deferred       string    `json:"deferred,omitempty"`
 	Installed      bool      `json:"installed"`
 	Platform       string    `json:"platform"`
 	Task           string    `json:"task,omitempty"`
@@ -212,8 +214,12 @@ func describeSchedule(st *scheduler.ScheduleStatus, goos string, now time.Time) 
 		}
 	}
 	if !st.Installed {
+		if hour >= 0 {
+			v.Time = fmt.Sprintf("%02d:%02d", hour, minute)
+		}
 		return v
 	}
+	v.Policy = schedulePolicy
 	var installed time.Time
 	if fi, err := os.Stat(st.Target); err == nil {
 		installed = fi.ModTime()
@@ -231,7 +237,8 @@ func describeSchedule(st *scheduler.ScheduleStatus, goos string, now time.Time) 
 		// A newer OS exit (e.g. killed before writing the record) takes priority.
 		end := run.Started.Add(time.Duration(run.DurationMS) * time.Millisecond)
 		if !v.LastRun.After(end.Add(time.Second)) && (v.LastExit == nil || *v.LastExit == run.Exit || goos != "darwin") {
-			v.LastRun = run.Started
+			v.Deferred = run.Deferred
+			v.LastRun = run.Started.Local()
 			v.LastExit = &run.Exit
 			v.LastDurationMS = &run.DurationMS
 		}
@@ -242,17 +249,33 @@ func describeSchedule(st *scheduler.ScheduleStatus, goos string, now time.Time) 
 			v.LastResult = "failed"
 		}
 	}
+	if v.Deferred != "" {
+		v.LastResult = "deferred"
+	}
 	if hour >= 0 {
 		v.Time = fmt.Sprintf("%02d:%02d", hour, minute)
 		v.Next = nextRun(v.Interval, hour, minute, now)
 		v.NextEstimated = !v.Next.IsZero()
 		due := calendarSlot(v.Interval, hour, minute, now, -1)
 		v.Missed = !installed.IsZero() && due.After(installed) && v.LastRun.Before(due)
+		if v.Missed {
+			v.Deferred = "no_trigger_recorded"
+		}
 	}
 	return v
 }
 
 func recordScheduledRun(task string, started time.Time, err error) error {
+	if scheduledLock != nil {
+		defer scheduledLock.Close()
+		scheduledLock = nil
+	}
+	var reason scheduleDelay
+	errors.As(err, &reason)
+	if elevationDeferred {
+		reason = "elevation_required"
+		elevationDeferred = false
+	}
 	exit := 0
 	if err != nil {
 		exit = 1
@@ -261,7 +284,7 @@ func recordScheduledRun(task string, started time.Time, err error) error {
 			exit = code.ExitCode()
 		}
 	}
-	return (scheduler.Run{Task: task, Started: started, DurationMS: time.Since(started).Milliseconds(), Exit: exit}).Save()
+	return (scheduler.Run{Deferred: string(reason), Task: task, Started: started, DurationMS: time.Since(started).Milliseconds(), Exit: exit}).Save()
 }
 
 func nextRun(interval string, hour, minute int, now time.Time) time.Time {
@@ -290,6 +313,18 @@ func calendarSlot(interval string, hour, minute int, now time.Time, direction in
 		if at.Hour() != hour || at.Minute() != minute {
 			continue
 		}
+		// time.Date may choose the second occurrence during a fallback.
+		// Prefer the first regardless of the size of the offset change.
+		if start, _ := at.ZoneBounds(); !start.IsZero() {
+			_, before := start.Add(-time.Second).Zone()
+			_, after := at.Zone()
+			if before > after {
+				earlier := at.Add(-time.Duration(before-after) * time.Second)
+				if earlier.Day() == at.Day() && earlier.Hour() == hour && earlier.Minute() == minute {
+					at = earlier
+				}
+			}
+		}
 		if at.After(now) == (direction > 0) {
 			return at
 		}
@@ -316,6 +351,12 @@ func writeSchedule(w io.Writer, v scheduleView) {
 		return
 	}
 	const lw = 14
+	if v.Policy != "" {
+		r.Detail(v.Policy)
+	}
+	if v.Deferred != "" {
+		r.Check(ui.MarkWarn, "Deferred", lw, v.Deferred)
+	}
 	r.Check(ui.MarkOK, i18n.T("schedule.label_state"), lw, i18n.T("schedule.active"))
 	if v.Task != "" {
 		r.Check(ui.MarkNone, i18n.T("schedule.label_task"), lw, "omega "+v.Task+" --yes --no-tui --no-ai "+scheduler.FlagScheduled)
@@ -331,6 +372,8 @@ func writeSchedule(w io.Writer, v scheduleView) {
 		r.Check(ui.MarkNone, i18n.T("schedule.estimate"), lw, v.Next.Format("2006-01-02 15:04"))
 	}
 	switch {
+	case v.LastResult == "deferred" && v.LastExit != nil:
+		r.Check(ui.MarkWarn, i18n.T("schedule.label_last"), lw, fmt.Sprintf("exit %d · %s", *v.LastExit, lastWhen(v.LastRun)))
 	case v.LastExit != nil && *v.LastExit != 0:
 		r.Check(ui.MarkErr, i18n.T("schedule.label_last"), lw, i18n.T("schedule.last_failed", *v.LastExit, lastWhen(v.LastRun)))
 	case v.LastExit != nil:
