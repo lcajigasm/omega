@@ -584,8 +584,13 @@ jobs:
             -H "X-GitHub-Api-Version: 2022-11-28" \
             "https://api.github.com/repos/${tap}")"
           if [ "$code" != "200" ]; then
-            echo "::error::HOMEBREW_TAP_TOKEN cannot read ${tap} (HTTP ${code}). Update the secret with a fine-grained PAT that has Contents: Read and write on lcajigasm/homebrew-tap (https://github.com/settings/personal-access-tokens)."
-            exit 1
+            # Do not fail publish: the GitHub release and in-repo formula are
+            # already out. A bad token would otherwise skip the container
+            # image and leave brew on a cron delay that looks identical to
+            # "token missing". Fix the secret; verify-taps still watches.
+            echo "::warning::HOMEBREW_TAP_TOKEN cannot read ${tap} (HTTP ${code}). Update the secret with a fine-grained PAT that has Contents: Read and write on lcajigasm/homebrew-tap (https://github.com/settings/personal-access-tokens). Starting verify-taps as a backstop."
+            gh workflow run verify-taps.yml --ref main -f tag="$TAG" || true
+            exit 0
           fi
           dir="$RUNNER_TEMP/homebrew-tap"
           rm -rf "$dir"
