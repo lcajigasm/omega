@@ -15,9 +15,13 @@ commands with `&&`, `;`, `|`) and applies the highest risk level found:
 | **read-only** | `brew outdated`, `df -h`, `git config --list`, `docker system df`, any `--dry-run` or `--help` | runs |
 | **normal** | `brew upgrade`, `npm update -g`, `pipx upgrade-all`, `rustup update` | runs |
 | **dangerous** | `rm`, `sudo`, output redirection to a file, `sed -i`, `find -delete`, editing configs, **any unknown command** | asks |
-| **always ask** | `docker … prune`, `docker rm`, `docker rmi`, `docker volume rm` | asks every time, even with `--yes` |
+| **always ask** | `docker … prune`, `docker rm`, `docker rmi`, `docker volume rm`, `git worktree remove` | asks every time, even with `--yes` |
 | **blocked** | `rm -rf ~` or `/` (extra flags and `..` still count), `find / -delete`, `diskutil erase…`, `dd of=/dev/…`, `curl … \| sh`, `csrutil disable`, `nvram`, reading a private key or a credential file (`~/.ssh/id_ed25519`, `~/.aws/credentials`, `~/.netrc`, `.env`, `security … -w`) | never runs |
 
+- In **`omega ultra` / `omega magic`**, ticking an action in the plan (and
+  confirming the high-risk summary) **is** the approval for every step of that
+  action, including “always ask” work. The pilot that carries the plan out does
+  not ask again. Blocked commands stay blocked.
 - `omega config set approval all`: also ask before normal updates.
 - `omega config set approval never`, or `--yes`: never ask, except for Docker
   cleanups. Blocked commands stay blocked.

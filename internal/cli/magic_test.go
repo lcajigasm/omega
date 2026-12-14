@@ -153,7 +153,7 @@ func TestMagicSkipsPreflightUIAndRunsMagicSuiteWhenReady(t *testing.T) {
 
 	here := []fullStage{{id: "clean", command: "omega clean", task: agent.TaskClean, risk: "normal"}}
 	var buf bytes.Buffer
-	if err := runMagic(&buf, here, map[string]bool{"clean": true}, runFlags{}, nil); err != nil {
+	if err := runMagic(&buf, here, map[string]bool{"clean": true}, runFlags{}, nil, nil); err != nil {
 		t.Fatalf("runMagic: %v", err)
 	}
 	if preflightOpened {
@@ -186,7 +186,7 @@ func TestMagicStopsWhenPreflightCancelled(t *testing.T) {
 
 	here := []fullStage{{id: "clean", command: "omega clean", task: agent.TaskClean, risk: "normal"}}
 	var buf bytes.Buffer
-	if err := runMagic(&buf, here, map[string]bool{"clean": true}, runFlags{}, nil); err != nil {
+	if err := runMagic(&buf, here, map[string]bool{"clean": true}, runFlags{}, nil, nil); err != nil {
 		t.Fatalf("runMagic cancel should return nil, got %v", err)
 	}
 	if !preflightOpened {

@@ -136,7 +136,11 @@ have to sit in front of it:
    space before and after. The plan is kept in
    `~/.local/state/omega/ultra-plan.json`: `omega ultra --review` opens what
    was not carried out yet, without a new audit. With `--dry-run` the plan
-   only prints the steps it would run.
+   only prints the steps it would run. Starting `omega ultra` or
+   `omega magic` again within **four hours** of that audit, when actions are
+   still pending and you did not pass `--only` / `--skip`, omega asks whether
+   to **resume that plan** (default yes) instead of spending tokens on a new
+   audit; every removal is still checked again just before it runs.
 
 The audit runs every stage of `omega full` and two that only ultra has:
 

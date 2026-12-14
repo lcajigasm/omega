@@ -163,3 +163,12 @@ func IsYes(answer string) bool {
 	}
 	return false
 }
+
+// IsNo reports whether an answer means "no" in any supported language.
+func IsNo(answer string) bool {
+	switch strings.ToLower(strings.TrimSpace(answer)) {
+	case "n", "no", "non", "nein", "não", "nao":
+		return true
+	}
+	return false
+}

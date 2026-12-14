@@ -20,7 +20,7 @@ every step and every setting.
 | [Windows](windows.md) | Exactly what works on Windows and what does not |
 | [Safety, approvals and memory](safety.md) | The risk levels, what always asks, what never runs, notes between runs |
 | [Reference](reference.md) | Step catalogue, languages, configuration file, command reference |
-| [Troubleshooting and FAQ](help.md) | What to do when something does not work |
+| [Troubleshooting and FAQ](help.md) | Failures, resuming a fresh ultra plan, optional feedback issues |
 | [How it works, development and releasing](development.md) | The agent loop, the code layout, the desktop app, how a release is made |
 | [Dirty-machine benchmark](benchmark.md) | Synthetic fixture timings for `disk large` / `plan` |
 | [Design partners](design-partners.md) | How Mole and topgrade users can file gaps |

@@ -182,6 +182,11 @@ func (p *Plan) Save() error {
 // ErrNoPlan is LoadPlan with no plan kept.
 var ErrNoPlan = errors.New("no audit plan is kept")
 
+// PlanFreshFor is how long a saved audit plan stays worth offering again
+// before omega ultra / magic starts a new (expensive) audit. Past this age
+// the findings are too likely to be stale; --review still opens any plan.
+const PlanFreshFor = 4 * time.Hour
+
 // LoadPlan reads the last audit's plan.
 func LoadPlan() (*Plan, error) {
 	b, err := os.ReadFile(PlanPath())
@@ -196,6 +201,40 @@ func LoadPlan() (*Plan, error) {
 		return nil, fmt.Errorf("reading %s: %w", PlanPath(), err)
 	}
 	return &p, nil
+}
+
+// Pending is the actions not yet carried out (done ones are left out).
+func (p *Plan) Pending() []PlannedAction {
+	var out []PlannedAction
+	for _, a := range p.List() {
+		if a.Status != ActionDone {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// FreshPending loads the last plan when it is recent enough to reuse and
+// still has actions left. Age is how long ago the audit finished. ok is
+// false when there is no plan, it is older than maxAge, Created is zero, or
+// every action is already done.
+func FreshPending(maxAge time.Duration) (p *Plan, pending []PlannedAction, age time.Duration, ok bool) {
+	if maxAge <= 0 {
+		maxAge = PlanFreshFor
+	}
+	plan, err := LoadPlan()
+	if err != nil || plan == nil || plan.Created.IsZero() {
+		return nil, nil, 0, false
+	}
+	age = time.Since(plan.Created)
+	if age < 0 || age > maxAge {
+		return nil, nil, 0, false
+	}
+	pending = plan.Pending()
+	if len(pending) == 0 {
+		return nil, nil, 0, false
+	}
+	return plan, pending, age, true
 }
 
 // promptSummary is what the next audit stage is told about the plan so far,

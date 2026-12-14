@@ -67,7 +67,11 @@ type Config struct {
 	// Telemetry is "on" to append anonymous local events (a name, the OS,
 	// the architecture, the version and the time). Empty and "off" record
 	// nothing. Prompts and paths are never stored.
-	Telemetry string                    `toml:"telemetry,omitempty"`
+	Telemetry string `toml:"telemetry,omitempty"`
+	// Feedback is "off" to never offer a GitHub issue after a run, or
+	// "ask" (default, also empty) to offer occasionally when the outcome
+	// looks worth sharing. Nothing is filed without a yes at the terminal.
+	Feedback  string                    `toml:"feedback,omitempty"`
 	Providers map[string]ProviderConfig `toml:"providers,omitempty"`
 	// DiskBudgets are the most a folder omega can only empty (Claude
 	// Desktop's VM, Xcode's DerivedData...) may hold before `omega disk
@@ -205,6 +209,11 @@ func (c *Config) Validate() error {
 	case "", "off", "on":
 	default:
 		return fmt.Errorf("%s", i18n.T("config.bad_telemetry", c.Telemetry))
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Feedback)) {
+	case "", "ask", "off":
+	default:
+		return fmt.Errorf("%s", i18n.T("config.bad_feedback", c.Feedback))
 	}
 	c.Profile = strings.ToLower(strings.TrimSpace(c.Profile))
 	if !ValidProfile(c.Profile) {

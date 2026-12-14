@@ -118,8 +118,8 @@ func TestExecutorRunsExactlyThePlannedSteps(t *testing.T) {
 	go a.RunPlanned(context.Background(), acts, func(id, st, _ string) { status[id] = st })
 	asked := 0
 	for e := range a.Events() {
-		// Preapproved covers routine Dangerous ticks; AlwaysConfirm still
-		// needs a live answer (e.g. echo fails && rm -rf ~/x).
+		// Preapproved covers every ticked step, including AlwaysConfirm:
+		// the plan review already named high-risk work; the pilot cannot ask.
 		if e.Kind == EvConfirm {
 			asked++
 			if e.Reply != nil {
@@ -130,8 +130,8 @@ func TestExecutorRunsExactlyThePlannedSteps(t *testing.T) {
 			asked++
 		}
 	}
-	if asked == 0 {
-		t.Error("expected at least one AlwaysConfirm ask under Preapproved")
+	if asked != 0 {
+		t.Errorf("Preapproved plan must not ask again (got %d confirms)", asked)
 	}
 	if strings.Join(ran, "|") != "rm -rf ~/Library/Caches/x|echo fails && rm -rf ~/x" {
 		t.Errorf("ran %q", ran)
@@ -169,5 +169,38 @@ func TestPlanIsKeptBetweenRuns(t *testing.T) {
 	}
 	if !strings.Contains(q.PromptSummary(), "- a: A again") {
 		t.Errorf("summary: %s", q.PromptSummary())
+	}
+}
+
+func TestFreshPendingOffersARecentPlan(t *testing.T) {
+	sandbox(t)
+	if _, _, _, ok := FreshPending(PlanFreshFor); ok {
+		t.Fatal("no plan yet")
+	}
+	p := NewPlan()
+	p.Created = time.Now().Add(-30 * time.Minute)
+	p.add(PlannedAction{ID: "a", Title: "A"})
+	p.add(PlannedAction{ID: "b", Title: "B", Status: ActionDone})
+	if err := p.Save(); err != nil {
+		t.Fatal(err)
+	}
+	got, pending, age, ok := FreshPending(PlanFreshFor)
+	if !ok || got == nil || len(pending) != 1 || pending[0].ID != "a" || age < 20*time.Minute {
+		t.Fatalf("fresh: ok=%v pending=%v age=%v", ok, pending, age)
+	}
+	p.Created = time.Now().Add(-5 * time.Hour)
+	if err := p.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, ok := FreshPending(PlanFreshFor); ok {
+		t.Fatal("a plan older than PlanFreshFor must not be offered")
+	}
+	p.Created = time.Now().Add(-time.Hour)
+	p.Mark("a", ActionDone, "ok")
+	if err := p.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, ok := FreshPending(PlanFreshFor); ok {
+		t.Fatal("a fully done plan must not be offered")
 	}
 }

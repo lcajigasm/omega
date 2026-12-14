@@ -99,7 +99,8 @@ type Options struct {
 	// plan_actions, for the person to review when the audit ends.
 	Audit *Plan
 	// Preapproved is the agent that carries out a reviewed plan: the
-	// person ticked each action, so its steps run without another card.
+	// person ticked each action (and confirmed the high-risk summary), so
+	// its steps run without another card — including AlwaysConfirm work.
 	// Only what the safety policy blocks is still refused.
 	Preapproved bool
 }
@@ -820,10 +821,12 @@ func (a *Agent) authorize(ctx context.Context, tool, command, reason string, ris
 	if mode == ModeReadOnly && risk > safety.Safe {
 		return deny(i18n.T("agent.deny.read_only"))
 	}
-	// A plan tick covers routine Dangerous work. AlwaysConfirm actions
-	// (volume prune, mole-purge, login edits…) still need a live answer:
-	// Preapproved must not silence that second gate in the UI.
-	if a.opts.Preapproved && !always {
+	// A plan tick covers every step of the ticked actions, including
+	// AlwaysConfirm work (volume prune, worktree remove, git gc…). The plan
+	// review already named every high-risk action before Enter; the pilot
+	// that carries the plan out cannot ask again, so the tick is the answer.
+	// Blocked commands are still refused above.
+	if a.opts.Preapproved {
 		a.logApproval(tool, command, "approved by the user, who ticked it in the omega ultra plan")
 		return true, ""
 	}

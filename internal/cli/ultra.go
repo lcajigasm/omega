@@ -18,6 +18,7 @@ import (
 	"github.com/lcajigasm/omega/internal/agent"
 	"github.com/lcajigasm/omega/internal/config"
 	"github.com/lcajigasm/omega/internal/demo"
+	"github.com/lcajigasm/omega/internal/feedback"
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/llm"
 	"github.com/lcajigasm/omega/internal/steps"
@@ -211,15 +212,19 @@ func ultraCmd() *cobra.Command {
 			if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 				return fmt.Errorf("%s", i18n.T("ultra.need_tty"))
 			}
+			w := cmd.OutOrStdout()
 			if review {
-				return reviewSuite(cmd.OutOrStdout(), f, ultraSuiteConfig())
+				return reviewSuite(w, f, ultraSuiteConfig())
+			}
+			if done, err := maybeResumeRecentPlan(w, f, ultraSuiteConfig(), only, skip); done || err != nil {
+				return err
 			}
 			here := ultraStagesHere()
 			chosen, err := pickUltraStages(here, only, skip)
 			if err != nil {
 				return err
 			}
-			return runSuite(cmd.OutOrStdout(), here, chosen, f, ultraSuiteConfig(), only)
+			return runSuite(w, here, chosen, f, ultraSuiteConfig(), only)
 		},
 	}
 	bindSuiteFlags(c, &f, &skip, &only, &review)
@@ -342,12 +347,7 @@ func reviewSuite(w io.Writer, f runFlags, sc suiteConfig) error {
 	if err != nil {
 		return err
 	}
-	var acts []agent.PlannedAction
-	for _, a := range plan.List() {
-		if a.Status != agent.ActionDone {
-			acts = append(acts, a)
-		}
-	}
+	acts := plan.Pending()
 	if len(acts) == 0 {
 		fmt.Fprintln(w, i18n.T("ultra.review_done"))
 		return nil
@@ -366,6 +366,28 @@ func reviewSuite(w io.Writer, f runFlags, sc suiteConfig) error {
 	}
 	info := ui.PlanReviewInfo{Version: version, StageTitle: ultraStageTitle, DryRun: f.dryRun, Magic: sc.magic, Flags: ultraFlags(f)}
 	return reviewAndRun(w, plan, acts, info, f, sc, before)
+}
+
+// askResume is the yes/no card for reusing a fresh plan; tests replace it.
+var askResume = askYesDefaultYes
+
+// maybeResumeRecentPlan offers to reopen a plan younger than PlanFreshFor
+// instead of starting a new audit. Skipped with --only/--skip (those shape a
+// new audit) and when the user declines. done is true when the review path
+// already ran (or there was nothing left to do after they accepted).
+func maybeResumeRecentPlan(w io.Writer, f runFlags, sc suiteConfig, only, skip []string) (done bool, err error) {
+	if len(only) > 0 || len(skip) > 0 {
+		return false, nil
+	}
+	_, pending, age, ok := agent.FreshPending(agent.PlanFreshFor)
+	if !ok {
+		return false, nil
+	}
+	fmt.Fprintln(w, i18n.T("ultra.resume_hint", ui.Duration(age.Round(time.Minute)), len(pending)))
+	if !askResume(i18n.T("ultra.resume_ask")) {
+		return false, nil
+	}
+	return true, reviewSuite(w, f, sc)
 }
 
 // ultraSudo is the suite elevation path for ultra/magic (always ask once on
@@ -594,6 +616,43 @@ func planReport(w io.Writer, plan *agent.Plan, todo []agent.PlannedAction, befor
 	if dir := agent.RunsDir(); dir != "" {
 		r.Line(r.Muted(i18n.T("full.logs", dir)))
 	}
+	offerFeedback(w, feedback.Outcome{
+		Command: strings.TrimSpace(strings.Join(os.Args, " ")),
+		Task:    "ultra-plan",
+		Version: version,
+		Done:    done,
+		Failed:  failed,
+		Total:   len(todo),
+	})
+}
+
+// offerFeedback sometimes asks to open a GitHub issue after a suite. Quiet
+// when feedback is off, nobody is at the terminal, or the cooldown says so.
+func offerFeedback(w io.Writer, out feedback.Outcome) {
+	if !stdinIsTerminal() || !term.IsTerminal(int(os.Stdout.Fd())) {
+		return
+	}
+	cfg, err := config.Load()
+	if err != nil || cfg == nil {
+		cfg = config.Default()
+	}
+	if !feedback.ShouldAsk(cfg.Feedback, out, time.Now()) {
+		return
+	}
+	r := ui.NewReport(w)
+	r.Blank()
+	if !askYesNo(i18n.T("feedback.ask")) {
+		_ = feedback.MarkAsked(time.Now())
+		return
+	}
+	u := feedback.IssueURL(out)
+	if err := openBrowserURL(u); err != nil {
+		r.Line(i18n.T("feedback.failed", err))
+		_ = feedback.MarkAsked(time.Now())
+		return
+	}
+	_ = feedback.MarkShared(time.Now())
+	r.Line(i18n.T("feedback.opened"))
 }
 
 // runPlanned carries out one stage's ticked actions with the executor: the
