@@ -9,6 +9,12 @@ import (
 )
 
 func TestMaintenanceMeter(t *testing.T) {
+	// Pin a clone-capable FS so Reclaimable stays null on every runner
+	// (ext4 would otherwise credit reclaimable once both hard links are seen).
+	oldFS := detectFileSystem
+	t.Cleanup(func() { detectFileSystem = oldFS })
+	detectFileSystem = func(string) (string, bool, bool) { return "apfs", true, true }
+
 	dir := t.TempDir()
 	a := filepath.Join(dir, "one")
 	if e := os.WriteFile(a, []byte("abc"), 0600); e != nil {

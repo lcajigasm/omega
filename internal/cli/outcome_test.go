@@ -170,7 +170,8 @@ func TestInterruptedDpkgTransaction(t *testing.T) {
 	d2, ran2 := journalDet(t, dir, false, ok)
 	d2.acts.probe = probeFor
 	d2.change(context.Background(), apt, time.Minute)
-	if len(*ran2) != 1 || d2.report.StepsRun[0].Status != runner.StatusApplied {
+	// Reconcile may also run apt-outdated to verify; the update itself must apply.
+	if len(*ran2) < 1 || (*ran2)[0] != apt.Command || len(d2.report.StepsRun) != 1 || d2.report.StepsRun[0].Status != runner.StatusApplied {
 		t.Fatalf("ran %v, report %+v", *ran2, d2.report.StepsRun)
 	}
 }

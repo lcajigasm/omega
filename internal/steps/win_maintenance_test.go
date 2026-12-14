@@ -2,6 +2,7 @@ package steps
 
 import (
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -44,7 +45,12 @@ func TestWindowsDiagnosisSeparateFromRepair(t *testing.T) {
 			t.Errorf("windows-repair lacks %s", want)
 		}
 	}
-	runPowerShellFixture(t, `function New-Object { $o=[pscustomobject]@{}; $o | Add-Member ScriptMethod IsInRole { $false }; return $o }; `+winRepair, 1, "Intervention required")
+	// WindowsIdentity is unavailable off Windows; pwsh on Linux/macOS throws
+	// before the New-Object stub can run. Catalogue checks above still cover
+	// the elevated-guard strings on every OS.
+	if runtime.GOOS == "windows" {
+		runPowerShellFixture(t, `function New-Object { $o=[pscustomobject]@{}; $o | Add-Member ScriptMethod IsInRole { $false }; return $o }; `+winRepair, 1, "Intervention required")
+	}
 }
 
 func TestWindowsPackageOwnership(t *testing.T) {

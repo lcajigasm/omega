@@ -185,7 +185,19 @@ func TestLinuxHostPreflight(t *testing.T) {
 // LIN-09: health measures before it suggests, and orders the intervention:
 // read-only root, then inodes, then /boot, then updates and cleaning.
 func TestLinuxHealthOrder(t *testing.T) {
-	bin := fakeBins(t, map[string]string{"df": dfStub})
+	// Stub service managers so a host with failed units (CI runners) cannot
+	// insert extra "Failed units" / "Crashed services" notes into the order.
+	bin := fakeBins(t, map[string]string{
+		"df": dfStub,
+		"systemctl": `case " $* " in
+ *" --failed "*) exit 0 ;;
+ *" show-environment "*) exit 1 ;;
+ *) exit 0 ;;
+esac`,
+		"rc-status": "exit 1",
+		"sv":        "exit 1",
+		"journalctl": "exit 0",
+	})
 	for _, tc := range []struct {
 		mounts, inodes, bootUse string
 		want                    []string

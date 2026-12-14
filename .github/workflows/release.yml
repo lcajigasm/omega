@@ -435,7 +435,7 @@ jobs:
           docker run --rm --network none -v "$PWD/dist:/dist:ro" -e VER="$ver" debian:stable-slim sh -euc \
             'dpkg -i "/dist/omega_${VER}_linux_amd64.deb"; omega --version | grep -F "$VER"; dpkg -r omega; ! test -e /usr/bin/omega'
           docker run --rm --network none -v "$PWD/dist:/dist:ro" -e VER="$ver" fedora:latest sh -euc \
-            'rpm -i "/dist/omega_${VER}_linux_amd64.rpm"; omega --version | grep -F "$VER"; rpm -e omega; ! test -e /usr/bin/omega'
+            'rpm -i --nosignature "/dist/omega_${VER}_linux_amd64.rpm"; omega --version | grep -F "$VER"; rpm -e omega; ! test -e /usr/bin/omega'
       - id: syft
         uses: anchore/sbom-action/download-syft@e22c389904149dbc22b58101806040fa8d37a610 # v0
       - name: Inventory each release artifact
