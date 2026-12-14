@@ -194,8 +194,8 @@ func TestLinuxHealthOrder(t *testing.T) {
  *" show-environment "*) exit 1 ;;
  *) exit 0 ;;
 esac`,
-		"rc-status": "exit 1",
-		"sv":        "exit 1",
+		"rc-status":  "exit 1",
+		"sv":         "exit 1",
 		"journalctl": "exit 0",
 	})
 	for _, tc := range []struct {

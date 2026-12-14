@@ -441,7 +441,13 @@ jobs:
       - name: Inventory each release artifact
         run: |
           set -euo pipefail
+          # Nested Windows/macOS GUI archives trip syft's extractor (permission
+          # denied on packaged runtime dirs). CLI tarballs, deb and rpm still
+          # get an SPDX inventory.
           for asset in dist/omega*; do
+            case "$asset" in
+              *.zip|*.dmg|*.pkg) echo "skip SBOM for $asset"; continue ;;
+            esac
             "${{ steps.syft.outputs.cmd }}" scan "file:$asset" -o "spdx-json=$asset.spdx.json"
           done
       - uses: actions/upload-artifact@v7
