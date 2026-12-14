@@ -559,9 +559,12 @@ Leyenda: ●●●● líder · ●●●○ fuerte · ●●○○ usable · �
 
 ### 6.2 Seguridad de producto (código)
 
-- [x] **P1 — Reforzar que `Preapproved` no silencie `AlwaysConfirm` en UI**
-  - Steps always-ask siguen visibles como high-risk tras tick del plan.
-  - **Hecho:** `authorize` exige pregunta si `always` aunque Preapproved.
+- [x] **P1 — Tick del plan ultra = aprobación también de AlwaysConfirm**
+  - El pilot no puede preguntar; denegar AlwaysConfirm tras el tick dejaba
+    0 acciones hechas (worktree remove, `omega git gc`, …).
+  - **Hecho:** `Preapproved` cubre `always`; la revisión del plan (resumen
+    high-risk) es la respuesta en vivo. Sin Preapproved, AlwaysConfirm sigue
+    preguntando.
 
 - [x] **P1 — Secret scrubbing + tests en paths GUI y JSON `--format`**
   - **Hecho:** `secrets.Scrub` en `writeJSON` y `guirpc.mustJSON`.

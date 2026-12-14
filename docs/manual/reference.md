@@ -160,6 +160,7 @@ command_timeout = "45m"         # time limit per command
 # profile = "laptop"            # laptop | desk | ci | dev; empty means unset
 # model_catalog = "off"         # do not download the public model catalogue (automatic mode then uses built-in names)
 # telemetry = "off"             # "on" appends anonymous local events (name, OS, arch, version, time). Never prompts or paths.
+# feedback = "ask"              # "off" never offers a GitHub issue after a suite; "ask" (default) offers occasionally when relevant
 skip_steps = ["macos"]
 
 [disk_budgets]                    # omega disk limits set <check> <size>

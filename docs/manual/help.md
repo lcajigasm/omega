@@ -56,6 +56,19 @@ succeeded and failed, and the cost per model when more than one was used.
 `omega pending dismiss <id>` or `omega pending snooze <id> 2w` keeps runs from
 repeating one.
 
+**`omega ultra` / `magic` finished with 0 actions done**: after you tick the
+plan, omega runs those steps without asking again. If a log shows every step
+`DENIED` with “the user rejected this action” on the pilot screen, update
+omega (that used to happen when “always ask” steps ignored the plan tick).
+With a plan less than four hours old you can also answer yes when omega offers
+to resume it, or run `omega ultra --review`, instead of a new audit.
+
+**Share feedback after a run**: occasionally, after a suite ends, omega may ask
+whether to open a GitHub issue with a short template (version, task, tally).
+It never pastes prompts, home paths or secrets. Decline or
+`omega config set feedback off` stops the prompts; they also stay quiet for a
+while after each ask.
+
 **`omega doctor` fails**: it prints which check failed. A key that is a URL or
 too short is rejected before any request. "Not reachable" means the provider
 did not answer a model list (cloud) or a `/models` probe (local). The command

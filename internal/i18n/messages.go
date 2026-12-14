@@ -784,7 +784,8 @@ Exemplos:
 	"step.docker-volumes":     {"Docker: unused volumes (deletes data)", "Docker: volúmenes sin usar (borra datos)", "Docker : volumes inutilisés (supprime des données)", "Docker: ungenutzte Volumes (löscht Daten)", "Docker: volumes não usados (apaga dados)"},
 
 	// ---- questions ----
-	"ask.yes_no": {"[y/N]", "[s/N]", "[o/N]", "[j/N]", "[s/N]"},
+	"ask.yes_no":             {"[y/N]", "[s/N]", "[o/N]", "[j/N]", "[s/N]"},
+	"ask.yes_no_default_yes": {"[Y/n]", "[S/n]", "[O/n]", "[J/n]", "[S/n]"},
 
 	// ---- flags and requests omega refuses ----
 	"err.bad_format": {

@@ -527,6 +527,11 @@ var cliMessages = map[string][]string{
 		"telemetry doit être on ou off (reçu %q)", "telemetry muss on oder off sein (erhalten %q)",
 		"telemetry tem de ser on ou off (recebido %q)",
 	},
+	"config.bad_feedback": {
+		"feedback must be ask or off (got %q)", "feedback debe ser ask u off (recibido %q)",
+		"feedback doit être ask ou off (reçu %q)", "feedback muss ask oder off sein (erhalten %q)",
+		"feedback tem de ser ask ou off (recebido %q)",
+	},
 	"auth.removed": {
 		"Removed the API key for %s.", "Clave de API de %s eliminada.",
 		"Clé API de %s supprimée.", "API-Key für %s entfernt.",

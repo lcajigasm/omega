@@ -64,6 +64,26 @@ func askYesNo(question string) bool {
 	return i18n.IsYes(s)
 }
 
+// yesNoPromptDefaultYes is like yesNoPrompt, but the empty answer is yes.
+func yesNoPromptDefaultYes(question string) string {
+	if !showsAnswers.MatchString(question) {
+		question += " " + i18n.T("ask.yes_no_default_yes")
+	}
+	return question + ": "
+}
+
+// askYesDefaultYes asks a question whose answer is yes unless the user says
+// no (empty Enter counts as yes). Used when the safe, cheap choice is yes.
+func askYesDefaultYes(question string) bool {
+	fmt.Print(yesNoPromptDefaultYes(question))
+	s, _ := stdin.ReadString('\n')
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return true
+	}
+	return !i18n.IsNo(s)
+}
+
 // editorArgv is the command line that opens a file in the user's editor:
 // $VISUAL, then $EDITOR, then notepad on Windows and nano elsewhere. The
 // variable may hold arguments ("code -w") and quoted paths.
