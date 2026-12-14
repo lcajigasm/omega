@@ -46,20 +46,35 @@ final class Bridge: @unchecked Sendable {
         stdout.readabilityHandler = { [weak self] handle in
             let chunk = handle.availableData
             if chunk.isEmpty {
+                handle.readabilityHandler = nil
+                self?.failAllPending(BridgeError.notRunning)
                 return
             }
             self?.queue.async { self?.ingest(chunk) }
         }
+        p.terminationHandler = { [weak self] proc in
+            self?.failAllPending(BridgeError.exited(proc.terminationStatus))
+        }
+    }
+
+    private func failAllPending(_ error: Error) {
+        queue.async {
+            for (_, cont) in self.pending {
+                cont.resume(throwing: error)
+            }
+            self.pending.removeAll()
+        }
     }
 
     func stop() {
+        stdout.readabilityHandler = nil
         queue.sync {
             for (_, cont) in pending {
                 cont.resume(throwing: BridgeError.notRunning)
             }
             pending.removeAll()
         }
-        stdin.closeFile()
+        try? stdin.close()
         if process.isRunning {
             process.terminate()
         }
@@ -97,6 +112,10 @@ final class Bridge: @unchecked Sendable {
         let line = try JSONSerialization.data(withJSONObject: obj) + Data([0x0A])
         return try await withCheckedThrowingContinuation { cont in
             queue.async {
+                guard self.process.isRunning else {
+                    cont.resume(throwing: BridgeError.notRunning)
+                    return
+                }
                 self.pending[id] = cont
                 do {
                     try self.stdin.write(contentsOf: line)

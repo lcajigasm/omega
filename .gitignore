@@ -6,4 +6,7 @@
 .DS_Store
 .claude/
 macos/.build/
+linux/build/
+windows/*/bin/
+windows/*/obj/
 .build/

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=omega
+GenericName=System Maintenance Assistant
+Comment=AI-driven system maintenance, diagnostics, and disk cleanup
+Exec=omega-gui
+Icon=io.github.lcajigasm.omega
+Terminal=false
+Categories=System;Utility;GTK;
+Keywords=maintenance;cleanup;disk;ai;system;
+StartupNotify=true
+StartupWMClass=io.github.lcajigasm.omega

@@ -36,6 +36,20 @@ func (s *Server) Run() error {
 
 	sc := bufio.NewScanner(s.In)
 	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+
+	var (
+		wg       sync.WaitGroup
+		errMu    sync.Mutex
+		writeErr error
+	)
+	setWriteErr := func(err error) {
+		errMu.Lock()
+		if writeErr == nil {
+			writeErr = err
+		}
+		errMu.Unlock()
+	}
+
 	for sc.Scan() {
 		line := sc.Bytes()
 		if len(line) == 0 {
@@ -43,22 +57,33 @@ func (s *Server) Run() error {
 		}
 		var env Envelope
 		if err := json.Unmarshal(line, &env); err != nil {
+			wg.Wait()
 			return fmt.Errorf("parse request: %w", err)
 		}
 		if env.Kind != "req" || env.Method == "" {
 			continue
 		}
-		result, err := dispatch(s.App, env.Method, env.Params)
-		var errMsg string
-		if err != nil {
-			errMsg = err.Error()
-			result = nil
-		}
-		if err := s.encode(mustRes(env.ID, result, errMsg)); err != nil {
-			return fmt.Errorf("encode response id=%d: %w", env.ID, err)
-		}
+		// Dispatch concurrently so long-running calls (DiskTree, RunTool,
+		// Check, Start) never block StopTool, Stop, Monitor, or Confirm.
+		wg.Add(1)
+		go func(req Envelope) {
+			defer wg.Done()
+			result, err := dispatch(s.App, req.Method, req.Params)
+			var errMsg string
+			if err != nil {
+				errMsg = err.Error()
+				result = nil
+			}
+			if err := s.encode(mustRes(req.ID, result, errMsg)); err != nil {
+				setWriteErr(fmt.Errorf("encode response id=%d: %w", req.ID, err))
+			}
+		}(env)
 	}
-	return sc.Err()
+	wg.Wait()
+	if err := sc.Err(); err != nil {
+		return err
+	}
+	return writeErr
 }
 
 func (s *Server) encode(env Envelope) error {
