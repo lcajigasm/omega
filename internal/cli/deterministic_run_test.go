@@ -75,7 +75,7 @@ func TestDeterministicNeedsAReadableConfig(t *testing.T) {
 	}
 	// With no key the routine tasks fall back to the built-in steps, but
 	// not past a configuration error.
-	if err := runTask(agent.TaskClean, runFlags{dryRun: true, quiet: true}); err == nil || !strings.Contains(err.Error(), "config.toml") {
+	if err := runTask(agent.TaskClean, runFlags{dryRun: true}); err == nil || !strings.Contains(err.Error(), "config.toml") {
 		t.Errorf("unreadable config, AI mode: %v", err)
 	}
 	writeFile(t, config.Path(), "approval = \"sometimes\"\n")
@@ -92,12 +92,12 @@ func TestDeterministicNeedsAReadableConfig(t *testing.T) {
 func TestNoKeyFallbackIsOnlyForAMissingKey(t *testing.T) {
 	isolate(t, nil)
 	i18n.Init("en")
-	err := runTask(agent.TaskClean, runFlags{provider: "bogus", dryRun: true, quiet: true})
+	err := runTask(agent.TaskClean, runFlags{provider: "bogus", dryRun: true})
 	if err == nil || !strings.Contains(err.Error(), "bogus") {
 		t.Errorf("--provider bogus: %v", err)
 	}
 	// No key: the dry run of the built-in steps, which is not an error.
-	if err := runTask(agent.TaskClean, runFlags{dryRun: true, quiet: true}); err != nil {
+	if err := runTask(agent.TaskClean, runFlags{dryRun: true}); err != nil {
 		t.Errorf("missing key: %v", err)
 	}
 }

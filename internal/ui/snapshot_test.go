@@ -27,11 +27,9 @@ var snapWidths = []int{60, 80, 120}
 // the ASCII set, reduced motion.
 func stableLook(t *testing.T) {
 	t.Helper()
-	t.Setenv("TERM", "xterm-256color")
-	t.Setenv("OMEGA_ASCII", "")
+	terminalProfile(t, "xterm-256color", "")
 	t.Setenv("OMEGA_REDUCED_MOTION", "")
 	t.Setenv("NO_COLOR", "")
-	setGlyphs(false)
 	// The snapshots are of the Mac texts; elsewhere a few say "machine".
 	os := i18n.OS
 	i18n.OS = "darwin"

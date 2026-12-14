@@ -1,7 +1,5 @@
 package i18n
 
-import "strings"
-
 // Messages of the Linux support: where API keys are kept, the Linux steps
 // and the parts of omega that only exist on macOS. Same order as messages:
 // en, es, fr, de, pt.
@@ -96,13 +94,6 @@ var platformMessages = map[string][]string{
 	},
 
 	// ---- texts that name the Mac, as they read on any other system ----
-	"cli.short@other": {
-		"AI-driven system maintenance: updates everything installed and cleans up what is left over",
-		"Mantenimiento del sistema guiado por IA: actualiza todo lo instalado y limpia lo que sobra",
-		"Maintenance du système pilotée par IA : met à jour tout ce qui est installé et nettoie ce qui reste",
-		"KI-gesteuerte Systemwartung: aktualisiert alles Installierte und räumt Überflüssiges auf",
-		"Manutenção do sistema guiada por IA: atualiza tudo o que está instalado e limpa o que sobra",
-	},
 	"ui.welcome_tagline@other": {
 		"AI maintenance for your machine", "Mantenimiento con IA para tu equipo", "Maintenance par IA pour votre machine",
 		"KI-Wartung für deinen Rechner", "Manutenção com IA para a sua máquina",
@@ -241,25 +232,8 @@ var platformMessages = map[string][]string{
 	"step.clamav-status":    {"ClamAV status", "Estado de ClamAV", "État de ClamAV", "ClamAV-Status", "Estado do ClamAV"},
 }
 
-// macPhrases are the words of the long help that name the Mac and its
-// tools, with what replaces them elsewhere, per language.
-var macPhrases = [][2][]string{
-	{
-		{"to look after your Mac:", "para cuidar tu Mac:", "pour entretenir votre Mac :", "um deinen Mac zu pflegen:", "para cuidar do seu Mac:"},
-		{"to look after your machine:", "para cuidar tu equipo:", "pour entretenir votre machine :", "um deinen Rechner zu pflegen:", "para cuidar da sua máquina:"},
-	},
-}
-
 func init() {
 	for k, v := range platformMessages {
 		messages[k] = v
 	}
-	// The long help is the same text with the Mac's name taken out.
-	long := append([]string(nil), messages["cli.long"]...)
-	for _, phrase := range macPhrases {
-		for i := range long {
-			long[i] = strings.Replace(long[i], phrase[0][i], phrase[1][i], 1)
-		}
-	}
-	messages["cli.long@other"] = long
 }

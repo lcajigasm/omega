@@ -33,6 +33,13 @@ func ListRunLogs() ([]RunLog, error) {
 	entries, err := os.ReadDir(RunsDir())
 	if err != nil {
 		if os.IsNotExist(err) {
+			// Windows reports not-exist when an ancestor is a file; surface that
+			// so callers can refuse a broken XDG_STATE_HOME instead of an empty list.
+			if home := os.Getenv("XDG_STATE_HOME"); home != "" {
+				if fi, e := os.Lstat(home); e == nil && !fi.IsDir() {
+					return nil, err
+				}
+			}
 			return nil, nil
 		}
 		return nil, err
@@ -151,6 +158,7 @@ func (a *Agent) openLog(provider string) {
 		return
 	}
 	a.log = f
+	a.logPath = f.Name()
 	// The first line keeps its old shape: the app reads the title from it.
 	fmt.Fprintf(f, "omega run %s — %s / %s\n", time.Now().Format(time.RFC3339), provider, a.opts.Model)
 	f.WriteString(a.logHeader())
@@ -581,6 +589,8 @@ func (a *Agent) costSplit() string {
 }
 
 func (a *Agent) closeLog() {
+	a.logMu.Lock()
+	defer a.logMu.Unlock()
 	if a.log != nil {
 		a.log.Close()
 		a.log = nil

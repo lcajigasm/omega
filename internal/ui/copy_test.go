@@ -20,6 +20,7 @@ func useClipboard(t *testing.T, fn func(string) error) {
 }
 
 func TestCopyFocusedTool(t *testing.T) {
+	terminalProfile(t, "xterm-256color", "")
 	m := testModel(t)
 	var got string
 	useClipboard(t, func(s string) error {

@@ -65,3 +65,18 @@ func TestOnStoresOnlyAllowlistedFields(t *testing.T) {
 		t.Fatalf("event = %#v", raw)
 	}
 }
+
+func TestSyntheticCredentialExcludedFromEventAndError(t *testing.T) {
+	isolate(t)
+	const secret = "sk-proj-syntheticOnly1234567890"
+	if err := Record(On, secret, "dev"); err == nil || strings.Contains(err.Error(), secret) {
+		t.Fatalf("unsafe rejected event: %v", err)
+	}
+	if err := Record(On, "crash", secret); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(Path())
+	if err != nil || !json.Valid(b) || strings.Contains(string(b), secret) {
+		t.Fatalf("event %q: %v", b, err)
+	}
+}

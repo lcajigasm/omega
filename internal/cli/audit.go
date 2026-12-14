@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/lcajigasm/omega/internal/i18n"
+	"github.com/lcajigasm/omega/internal/secrets"
 	"github.com/lcajigasm/omega/internal/secscan"
 	"github.com/lcajigasm/omega/internal/ui"
 )
@@ -29,7 +30,7 @@ func auditCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			findings, err := secscan.AuditSSH()
 			if err != nil {
-				return err
+				return secrets.ScrubError(err)
 			}
 			if asJSON {
 				if findings == nil {
@@ -51,11 +52,11 @@ func auditCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			scan, err := secscan.ScanHistories()
 			if err != nil {
-				return err
+				return secrets.ScrubError(err)
 			}
 			if asJSON {
 				if err := writeJSON(cmd.OutOrStdout(), scan); err != nil {
-					return err
+					return secrets.ScrubError(err)
 				}
 			} else {
 				writeSecrets(cmd.OutOrStdout(), scan)
@@ -87,9 +88,9 @@ func writeSSHAudit(w io.Writer, findings []secscan.SSHFinding) {
 		if f.Severity == "high" {
 			mark = ui.MarkErr
 		}
-		r.Check(mark, tildePath(f.Path), 0, f.Issue)
+		r.Check(mark, secrets.Scrub(tildePath(f.Path)), 0, secrets.Scrub(f.Issue))
 		if f.Fix != "" {
-			r.Detail(i18n.T("audit.fix", f.Fix))
+			r.Detail(i18n.T("audit.fix", secrets.Scrub(f.Fix)))
 		}
 	}
 	r.Blank()
@@ -104,7 +105,7 @@ func writeSecrets(w io.Writer, scan secscan.SecretScan) {
 		return
 	}
 	for _, f := range scan.Scanned {
-		r.Line(r.Muted(tildePath(f)))
+		r.Line(r.Muted(secrets.Scrub(tildePath(f))))
 	}
 	r.Blank()
 	if len(scan.Findings) == 0 {
@@ -113,12 +114,12 @@ func writeSecrets(w io.Writer, scan secscan.SecretScan) {
 	}
 	r.Section(i18n.T("audit.secrets_found"), len(scan.Findings))
 	for _, f := range scan.Findings {
-		where := tildePath(f.File)
+		where := secrets.Scrub(tildePath(f.File))
 		if f.LineNum > 0 {
 			where = fmt.Sprintf("%s:%d", where, f.LineNum)
 		}
 		r.Check(ui.MarkErr, f.Type, 0, where)
-		r.Detail(f.Snippet)
+		r.Detail(secrets.Scrub(f.Snippet))
 	}
 	r.Blank()
 	r.Hint(i18n.T("audit.secrets_hint"))

@@ -27,7 +27,7 @@ func macCmd() *cobra.Command {
 	var f runFlags
 	c := &cobra.Command{
 		Use: "mac", Short: i18n.T("cmd.mac"), Long: i18n.T("cmd.mac_long"), Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error { return runTask(agent.TaskMac, f) },
+		RunE: func(cmd *cobra.Command, args []string) error { f.ctx = cmd.Context(); return runTask(agent.TaskMac, f) },
 	}
 	bindRunFlags(c.Flags(), &f)
 	c.Flags().MarkHidden("prompt")

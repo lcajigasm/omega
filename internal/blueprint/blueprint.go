@@ -107,6 +107,9 @@ func Export(ctx context.Context, path string) (*SystemBlueprint, error) {
 	// list runs one inventory command and says so when it fails.
 	list := func(what, command string) []string {
 		// Warnings go to stderr and are not package names.
+		if ctx.Err() != nil {
+			return nil
+		}
 		res := run(ctx, command+noStderr(), listTimeout, nil)
 		if res.ExitCode != 0 {
 			reason := fmt.Sprintf("exit %d", res.ExitCode)
@@ -139,6 +142,9 @@ func Export(ctx context.Context, path string) (*SystemBlueprint, error) {
 	}
 
 	// The developer tools omega knows and finds here, for reference.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	installed, _ := devtools.Detect()
 	for _, t := range installed {
 		bp.DevTools = append(bp.DevTools, t.ID)
@@ -156,6 +162,9 @@ func Export(ctx context.Context, path string) (*SystemBlueprint, error) {
 		bp.Unlisted = append(bp.Unlisted, fmt.Sprintf("omega routines (%v)", err))
 	}
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if path != "" {
 		data, err := json.MarshalIndent(bp, "", "  ")
 		if err != nil {
@@ -263,6 +272,9 @@ func Apply(ctx context.Context, actions []Action, logFn func(string)) (failed []
 		logFn = func(string) {}
 	}
 	for _, a := range actions {
+		if ctx.Err() != nil {
+			break
+		}
 		logFn("$ " + a.Command)
 		res := run(ctx, a.Command, a.Timeout, logFn)
 		if res.ExitCode != 0 {

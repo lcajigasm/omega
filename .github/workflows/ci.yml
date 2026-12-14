@@ -93,11 +93,19 @@ jobs:
       - name: lint
         if: runner.os == 'Linux'
         run: make lint
-      - name: test
-        run: go test ./...
-      - name: race (safety agent sudo)
+      - name: test (Unicode)
+        env:
+          TERM: xterm-256color
+          OMEGA_ASCII: "0"
+        run: go test -count=1 ./...
+      - name: test (ASCII)
+        env:
+          TERM: dumb
+          OMEGA_ASCII: "1"
+        run: go test -count=1 ./...
+      - name: race (safety agent sudo quarantine cli plan)
         if: runner.os == 'Linux'
-        run: go test -race ./internal/safety/ ./internal/agent/ ./internal/sudo/
+        run: go test -race ./internal/safety ./internal/agent ./internal/sudo ./internal/quarantine ./internal/cli ./internal/plan
       - name: build
         shell: bash
         run: |
@@ -108,6 +116,19 @@ jobs:
           "./omega${ext}" steps >/dev/null
           "./omega${ext}" config check
           "./omega${ext}" logs >/dev/null
+      - name: packaged CLI with a clean profile
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            python scripts/package_smoke.py
+          else
+            python3 scripts/package_smoke.py
+          fi
+      - name: interactive terminal
+        if: runner.os != 'Windows'
+        run: |
+          go test -c -o "$RUNNER_TEMP/ui.test" ./internal/ui
+          python3 scripts/terminal_smoke.py ./omega "$RUNNER_TEMP/ui.test"
       # Linux is a supported platform: run its own paths on a real machine.
       - name: linux steps
         if: runner.os == 'Linux'

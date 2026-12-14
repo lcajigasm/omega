@@ -14,6 +14,7 @@ import (
 	"github.com/lcajigasm/omega/internal/config"
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/pending"
+	"github.com/lcajigasm/omega/internal/secrets"
 	"github.com/lcajigasm/omega/internal/ui"
 )
 
@@ -43,7 +44,7 @@ func historyCmd() *cobra.Command {
 			}
 			h, err := loadHistory(n, task, from, time.Now())
 			if err != nil {
-				return err
+				return secrets.ScrubError(err)
 			}
 			if asJSON {
 				return writeJSON(cmd.OutOrStdout(), h)
@@ -81,7 +82,7 @@ func parseSince(v string, now time.Time) (time.Time, error) {
 			}
 		}
 	}
-	return time.Time{}, errors.New(i18n.T("history.bad_since", v))
+	return time.Time{}, errors.New(i18n.T("history.bad_since", secrets.Scrub(v)))
 }
 
 // loadHistory gathers the runs (at most n, of a task, since a time), the
@@ -137,7 +138,7 @@ func writeHistory(w io.Writer, h history, now time.Time) {
 			case e.Failed > 0:
 				mark, state = ui.MarkErr, r.Err(i18n.T("logs.failed_tools", e.Failed))
 			}
-			task := e.Task
+			task := secrets.Scrub(e.Task)
 			if task == "" {
 				task = "—"
 			}
@@ -152,8 +153,8 @@ func writeHistory(w io.Writer, h history, now time.Time) {
 		r.Line(r.Muted(i18n.T("pending.empty")))
 	}
 	for _, it := range h.Pending {
-		fmt.Fprintln(w, "  "+r.Glyph(ui.MarkWarn)+" "+r.Bold(it.ID)+r.Muted(" · "+i18n.T("pending.seen2", it.FirstSeen.Format("2006-01-02"), it.Seen)))
-		r.Detail(it.Text)
+		fmt.Fprintln(w, "  "+r.Glyph(ui.MarkWarn)+" "+r.Bold(secrets.Scrub(it.ID))+r.Muted(" · "+i18n.T("pending.seen2", it.FirstSeen.Format("2006-01-02"), it.Seen)))
+		r.Detail(secrets.Scrub(it.Text))
 	}
 
 	r.Section(i18n.T("history.notes"), len(h.Notes))
@@ -164,9 +165,9 @@ func writeHistory(w io.Writer, h history, now time.Time) {
 		nt := h.Notes[i]
 		day := ""
 		if nt.Day != "" {
-			day = r.Faint(nt.Day + "  ")
+			day = r.Faint(secrets.Scrub(nt.Day) + "  ")
 		}
-		fmt.Fprintln(w, "  "+r.Faint("•")+" "+day+r.Clip(nt.Text, 16))
+		fmt.Fprintln(w, "  "+r.Faint("•")+" "+day+r.Clip(secrets.Scrub(nt.Text), 16))
 	}
 	r.Blank()
 	r.Hint(i18n.T("history.hint"))

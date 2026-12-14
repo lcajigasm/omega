@@ -5,113 +5,34 @@ package i18n
 var messages = map[string][]string{
 	// ---- root command ----
 	"cli.short": {
-		"AI-driven macOS maintenance: updates (topgrade) and cleans (Mole)",
-		"Mantenimiento de macOS guiado por IA: actualiza (topgrade) y limpia (Mole)",
-		"Maintenance de macOS pilotée par IA : met à jour (topgrade) et nettoie (Mole)",
-		"KI-gesteuerte macOS-Wartung: aktualisiert (topgrade) und räumt auf (Mole)",
-		"Manutenção do macOS guiada por IA: atualiza (topgrade) e limpa (Mole)",
+		"System maintenance with optional AI", "Mantenimiento del sistema con IA opcional", "Maintenance du système avec IA en option", "Systemwartung mit optionaler KI", "Manutenção do sistema com IA opcional",
 	},
 	"cli.long": {
-		`omega uses an AI model (Anthropic, OpenAI, OpenRouter or OpenCode) to look after your Mac:
-it updates all your software, cleans up what is left over, diagnoses errors and fixes them.
-
-Tasks:
-  full      complete maintenance (default)
-  quick     the short safe round: small cleanups, battery, disk, pending updates
-  health    check-up of the hardware and the security settings
-  update    updates only (like topgrade)
-  clean     cleanup only (like mo clean)
-  analyze   report without changing anything
-  fix       diagnose an error and fix it: omega fix "…", omega fix - (stdin), --log FILE;
-            with nothing given, why topgrade fails
-  tune      review the configuration of your tools and suggest improvements
-
-Examples:
-  omega setup                        configure provider, API key and model
-  omega                              complete maintenance
-  omega update --yes                 update without asking
-  omega -p "why does pipx fail?"     free-form task
-  omega --provider openrouter --model openai/gpt-5.5 analyze`,
-		`omega usa un modelo de IA (Anthropic, OpenAI, OpenRouter u OpenCode) para cuidar tu Mac:
-actualiza todo el software, limpia lo que sobra, diagnostica los errores y los corrige.
-
-Tareas:
-  full      mantenimiento completo (por defecto)
-  quick     la ronda corta y segura: limpiezas pequeñas, batería, disco, actualizaciones pendientes
-  health    revisión del hardware y de los ajustes de seguridad
-  update    solo actualizar (como topgrade)
-  clean     solo limpiar (como mo clean)
-  analyze   informe sin cambiar nada
-  fix       diagnosticar un error y arreglarlo: omega fix "…", omega fix - (stdin), --log FICHERO;
-            sin nada más, por qué falla topgrade
-  tune      revisar la configuración de tus herramientas y proponer mejoras
-
-Ejemplos:
-  omega setup                        configurar proveedor, API key y modelo
-  omega                              mantenimiento completo
-  omega update --yes                 actualizar sin preguntar
-  omega -p "¿por qué falla pipx?"    tarea libre
-  omega --provider openrouter --model openai/gpt-5.5 analyze`,
-		`omega utilise un modèle d'IA (Anthropic, OpenAI, OpenRouter ou OpenCode) pour entretenir votre Mac :
-il met à jour tous vos logiciels, nettoie le superflu, diagnostique les erreurs et les corrige.
-
-Tâches :
-  full      maintenance complète (par défaut)
-  quick     le tour rapide et sûr : petits nettoyages, batterie, disque, mises à jour en attente
-  health    bilan du matériel et des réglages de sécurité
-  update    mises à jour uniquement (comme topgrade)
-  clean     nettoyage uniquement (comme mo clean)
-  analyze   rapport sans rien modifier
-  fix       diagnostiquer une erreur et la corriger : omega fix "…", omega fix - (stdin), --log FICHIER ;
-            sans rien d'autre, pourquoi topgrade échoue
-  tune      examiner la configuration de vos outils et proposer des améliorations
-
-Exemples :
-  omega setup                        configurer fournisseur, clé API et modèle
-  omega                              maintenance complète
-  omega update --yes                 mettre à jour sans confirmation
-  omega -p "pourquoi pipx échoue ?"  tâche libre
-  omega --provider openrouter --model openai/gpt-5.5 analyze`,
-		`omega nutzt ein KI-Modell (Anthropic, OpenAI, OpenRouter oder OpenCode), um deinen Mac zu pflegen:
-Es aktualisiert deine gesamte Software, räumt Überflüssiges auf, diagnostiziert Fehler und behebt sie.
-
-Aufgaben:
-  full      vollständige Wartung (Standard)
-  quick     die kurze sichere Runde: kleine Bereinigungen, Akku, Festplatte, ausstehende Updates
-  health    Prüfung der Hardware und der Sicherheitseinstellungen
-  update    nur aktualisieren (wie topgrade)
-  clean     nur aufräumen (wie mo clean)
-  analyze   Bericht, ohne etwas zu ändern
-  fix       einen Fehler diagnostizieren und beheben: omega fix "…", omega fix - (stdin), --log DATEI;
-            ohne Angabe: warum topgrade fehlschlägt
-  tune      Konfiguration deiner Tools prüfen und Verbesserungen vorschlagen
-
-Beispiele:
-  omega setup                        Anbieter, API-Key und Modell einrichten
-  omega                              vollständige Wartung
-  omega update --yes                 ohne Rückfrage aktualisieren
-  omega -p "warum schlägt pipx fehl?"  freie Aufgabe
-  omega --provider openrouter --model openai/gpt-5.5 analyze`,
-		`omega usa um modelo de IA (Anthropic, OpenAI, OpenRouter ou OpenCode) para cuidar do seu Mac:
-atualiza todo o software, limpa o que sobra, diagnostica os erros e corrige-os.
-
-Tarefas:
-  full      manutenção completa (padrão)
-  quick     a ronda curta e segura: pequenas limpezas, bateria, disco, atualizações pendentes
-  health    verificação do hardware e das definições de segurança
-  update    apenas atualizar (como o topgrade)
-  clean     apenas limpar (como o mo clean)
-  analyze   relatório sem alterar nada
-  fix       diagnosticar um erro e corrigi-lo: omega fix "…", omega fix - (stdin), --log FICHEIRO;
-            sem mais nada, porque falha o topgrade
-  tune      rever a configuração das suas ferramentas e propor melhorias
-
-Exemplos:
-  omega setup                        configurar fornecedor, API key e modelo
-  omega                              manutenção completa
-  omega update --yes                 atualizar sem perguntar
-  omega -p "porque é que o pipx falha?"  tarefa livre
-  omega --provider openrouter --model openai/gpt-5.5 analyze`,
+		`Get started
+  omega health --no-ai           Check your system without an API key
+  omega clean --no-ai --dry-run  Preview cleanup
+  omega setup                    Configure an AI provider
+  omega full                     Run assisted maintenance (default)`,
+		`Primeros pasos
+  omega health --no-ai           Diagnóstico sin clave de API
+  omega clean --no-ai --dry-run  Vista previa de la limpieza
+  omega setup                    Configurar un proveedor de IA
+  omega full                     Mantenimiento asistido (predeterminado)`,
+		`Premiers pas
+  omega health --no-ai           Diagnostic sans clé API
+  omega clean --no-ai --dry-run  Aperçu du nettoyage
+  omega setup                    Configurer un fournisseur IA
+  omega full                     Maintenance assistée (par défaut)`,
+		`Erste Schritte
+  omega health --no-ai           System ohne API-Schlüssel prüfen
+  omega clean --no-ai --dry-run  Vorschau der Bereinigung
+  omega setup                    KI-Anbieter einrichten
+  omega full                     Unterstützte Wartung (Standard)`,
+		`Primeiros passos
+  omega health --no-ai           Diagnóstico sem chave de API
+  omega clean --no-ai --dry-run  Prévia da limpeza
+  omega setup                    Configurar um fornecedor de IA
+  omega full                     Manutenção assistida (padrão)`,
 	},
 	"flag.provider": {
 		"provider: anthropic, openai, openrouter, opencode",

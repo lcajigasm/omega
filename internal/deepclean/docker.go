@@ -46,14 +46,14 @@ func scanDocker(ctx context.Context, now time.Time) ([]Finding, error) {
 
 	// Fetch df -v, volume list, image list, and container list concurrently.
 	var (
-		dfInfo dockerDFInfo
-		psOut  string
-		psErr  error
-		imgOut string
-		imgErr error
-		volOut string
-		volErr error
-		wg     sync.WaitGroup
+		dfInfo  dockerDFInfo
+		psOut   string
+		psErr   error
+		imgOut  string
+		imgErr  error
+		volumes []string
+		volErr  error
+		wg      sync.WaitGroup
 	)
 	wg.Add(4)
 	go func() {
@@ -70,7 +70,7 @@ func scanDocker(ctx context.Context, now time.Time) ([]Finding, error) {
 	}()
 	go func() {
 		defer wg.Done()
-		volOut, volErr = command(ctx, "", "docker", "volume", "ls", "-q", "--filter", "dangling=true")
+		volumes, volErr = UnusedVolumes(ctx)
 	}()
 	wg.Wait()
 
@@ -193,7 +193,7 @@ func scanDocker(ctx context.Context, now time.Time) ([]Finding, error) {
 	if volErr != nil {
 		return found, volErr
 	}
-	if vols := strings.Fields(volOut); len(vols) > 0 {
+	if vols := volumes; len(vols) > 0 {
 		for _, v := range vols {
 			found = append(found, Finding{
 				ID: id(KindDockerVolume, v), Category: CatDocker, Kind: KindDockerVolume,
@@ -301,4 +301,13 @@ func uniq(in []string) []string {
 		}
 	}
 	return out
+}
+
+// UnusedVolumes lists volumes with no references, including stopped containers.
+func UnusedVolumes(ctx context.Context) ([]string, error) {
+	out, err := command(ctx, "", "docker", "volume", "ls", "-q", "--filter", "dangling=true")
+	if err != nil {
+		return nil, err
+	}
+	return strings.Fields(out), nil
 }

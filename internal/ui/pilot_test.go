@@ -19,10 +19,8 @@ import (
 // testPilot is an unattended run on a terminal of the given size.
 func testPilot(t *testing.T, width, height int) *pilotModel {
 	t.Helper()
-	t.Setenv("TERM", "xterm-256color")
-	t.Setenv("OMEGA_ASCII", "")
+	terminalProfile(t, "xterm-256color", "")
 	t.Setenv("NO_COLOR", "")
-	setGlyphs(false)
 	i18n.Init("en")
 	stages := append([]GuideStage(nil), guideFixture...)
 	stages[3].Selected = false
@@ -155,6 +153,7 @@ func TestPilotSmallTerminal(t *testing.T) {
 
 // The mascot's face and gauge follow the run.
 func TestMascot(t *testing.T) {
+	terminalProfile(t, "xterm-256color", "")
 	plain := func(art []string) string { return stripANSI(strings.Join(art, "\n")) }
 	// Small Ω keeps a fixed silhouette; mood rides on colour and the meter.
 	for mood := moodIdle; mood <= moodStop; mood++ {

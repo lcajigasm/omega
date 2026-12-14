@@ -411,6 +411,14 @@ func DeleteMergedBranches(ctx context.Context, repoPath string, branches []strin
 			failed = append(failed, fmt.Errorf("%s: checked out or the upstream of a worktree; kept", b))
 			continue
 		}
+		base := def
+		if base == "" {
+			base = "HEAD"
+		}
+		if _, err := git(ctx, repoPath, "merge-base", "--is-ancestor", "refs/heads/"+b, base); err != nil {
+			failed = append(failed, fmt.Errorf("%s: cannot confirm it is still merged into %s: %w", b, base, err))
+			continue
+		}
 		// -d: git refuses a branch that is not merged into its upstream
 		// or HEAD. One merged into the default branch while HEAD is
 		// elsewhere is checked here, and only then deleted with -D.

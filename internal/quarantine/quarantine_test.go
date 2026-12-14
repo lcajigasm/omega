@@ -72,7 +72,7 @@ func TestAddFindRemove(t *testing.T) {
 	}
 }
 
-func TestAddUpdateExisting(t *testing.T) {
+func TestAddPreservesGenerations(t *testing.T) {
 	j, err := Open(filepath.Join(t.TempDir(), "journal.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -89,9 +89,9 @@ func TestAddUpdateExisting(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Should still have only 1 entry.
-	if len(j.Entries()) != 1 {
-		t.Errorf("entries count = %d, want 1", len(j.Entries()))
+	// Both generations survive.
+	if len(j.Entries()) != 2 {
+		t.Errorf("entries count = %d, want 2", len(j.Entries()))
 	}
 	e, _ := j.Find("/tmp/x.txt")
 	if e.Moved != "/Trash/x2" {
@@ -201,7 +201,8 @@ func TestRestore(t *testing.T) {
 	}
 
 	// Move the file (simulating what Move does).
-	moved, err := moveUnique(testFile, trashDir)
+	moved := filepath.Join(trashDir, "test.txt")
+	err = renameExclusive(testFile, moved)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,21 +299,6 @@ func TestMoveRecord(t *testing.T) {
 	}
 }
 
-func TestDigestID(t *testing.T) {
-	id1 := digestID("/tmp/test.txt")
-	id2 := digestID("/tmp/test.txt")
-	id3 := digestID("/tmp/other.txt")
-	if id1 != id2 {
-		t.Error("same path should produce same id")
-	}
-	if id1 == id3 {
-		t.Error("different paths should produce different ids")
-	}
-	if len(id1) != 16 {
-		t.Errorf("id length = %d, want 16", len(id1))
-	}
-}
-
 func TestDefaultPath(t *testing.T) {
 	p := DefaultPath()
 	if p == "" {
@@ -338,6 +324,39 @@ func TestReadableBytes(t *testing.T) {
 		if got != tt.expect {
 			t.Errorf("ReadableBytes(%d) = %q, want %q", tt.input, got, tt.expect)
 		}
+	}
+}
+
+func TestDirSizeMarksIncomplete(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("chmod denial is not reliable on Windows")
+	}
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "ok.txt"), []byte("hi"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	blocked := filepath.Join(root, "blocked")
+	if err := os.Mkdir(blocked, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(blocked, "secret"), []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(blocked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(blocked, 0700) })
+
+	size, incomplete := dirSize(root)
+	if !incomplete {
+		t.Fatal("expected incomplete size when a child directory is unreadable")
+	}
+	if size < 2 {
+		t.Fatalf("size %d, want at least the readable file", size)
+	}
+	readable, complete := dirSize(filepath.Join(root, "ok.txt"))
+	if complete || readable != 2 {
+		t.Fatalf("readable file: size=%d incomplete=%v", readable, complete)
 	}
 }
 

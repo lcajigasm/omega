@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/quarantine"
 	"github.com/lcajigasm/omega/internal/runner"
 )
@@ -335,15 +336,61 @@ func PruneArtifact(path string) error {
 	return os.RemoveAll(path)
 }
 
-// RemoveJournaled moves path to the Trash and records it in journal under
-// category. On Windows (or when journal is nil) it falls back to Remove.
+// OpenCleanupJournal checks access before accepting a batch of moves.
+func OpenCleanupJournal() (*quarantine.Journal, error) {
+	j, err := quarantine.OpenDefault()
+	if err == nil {
+		err = checkJournalAccess(j.Path())
+	}
+	if err != nil {
+		return nil, journalError(quarantine.DefaultPath(), err)
+	}
+	return j, nil
+}
+
+func journalError(path string, err error) error {
+	return fmt.Errorf("%s: %w", i18n.T("cleanup.repair", path), err)
+}
+
+func checkJournalAccess(path string) error {
+	// Never truncate an existing journal. Also check the directory used for
+	// atomic replacement, including when there is no journal yet.
+	if info, err := os.Lstat(path); err == nil {
+		if !info.Mode().IsRegular() || info.Mode().Perm()&0222 == 0 {
+			return os.ErrPermission
+		}
+		if info.Size() == 0 {
+			return io.ErrUnexpectedEOF
+		}
+		f, err := os.OpenFile(path, os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		if err = f.Close(); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".journal-check-*")
+	if err != nil {
+		return err
+	}
+	return errors.Join(f.Close(), os.Remove(f.Name()))
+}
+
+// RemoveJournaled requires a journal even for explicit permanent deletion on Windows.
 func RemoveJournaled(journal *quarantine.Journal, path, category string) (string, error) {
-	if journal == nil {
-		return Remove(path)
+	if journal == nil || journal.Path() == "" {
+		return "", journalError(quarantine.DefaultPath(), errors.New("nil journal"))
 	}
 	e, err := quarantine.Move(journal, path, category)
 	if err != nil {
-		if errors.Is(err, quarantine.ErrNoRestoreAvailable) {
+		if runtime.GOOS == "windows" && errors.Is(err, quarantine.ErrNoRestoreAvailable) {
 			return Remove(path)
 		}
 		return "", err
@@ -351,14 +398,8 @@ func RemoveJournaled(journal *quarantine.Journal, path, category string) (string
 	return e.Moved, nil
 }
 
-// PruneArtifactQuarantine moves the specified artifact to the system Trash and
-// records the move in the given journal. On Windows it falls back to
-// os.RemoveAll (no accessible recycle bin) and returns ErrNoRestoreAvailable.
-// If journal is nil, falls back to PruneArtifact.
+// PruneArtifactQuarantine uses the same safeguards as uninstall.
 func PruneArtifactQuarantine(journal *quarantine.Journal, path string) error {
-	if journal == nil {
-		return PruneArtifact(path)
-	}
 	_, err := RemoveJournaled(journal, path, "disk")
 	return err
 }

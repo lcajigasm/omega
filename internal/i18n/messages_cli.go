@@ -29,13 +29,12 @@ var cliMessages = map[string][]string{
 	"flag.help":    {"help for %s", "ayuda de %s", "aide de %s", "Hilfe zu %s", "ajuda de %s"},
 	"flag.version": {"show omega's version", "mostrar la versión de omega", "afficher la version d'omega", "die Version von omega zeigen", "mostrar a versão do omega"},
 	"cli.exit_codes": {
-		"Exit status: 0 the run worked · 1 something failed · 2 warnings or outdated packages\n(--fail-on-warning, --fail-on-outdated) · 64 a command line omega cannot use.",
-		"Código de salida: 0 todo bien · 1 algo falló · 2 avisos o paquetes desactualizados\n(--fail-on-warning, --fail-on-outdated) · 64 una línea de órdenes que omega no entiende.",
-		"Code de sortie : 0 tout va bien · 1 un échec · 2 avertissements ou paquets obsolètes\n(--fail-on-warning, --fail-on-outdated) · 64 une ligne de commande qu'omega ne comprend pas.",
-		"Exit-Status: 0 alles gut · 1 etwas ist fehlgeschlagen · 2 Warnungen oder veraltete Pakete\n(--fail-on-warning, --fail-on-outdated) · 64 eine Befehlszeile, die omega nicht versteht.",
-		"Código de saída: 0 tudo bem · 1 algo falhou · 2 avisos ou pacotes desatualizados\n(--fail-on-warning, --fail-on-outdated) · 64 uma linha de comandos que o omega não entende.",
+		"Exit status: 0 success · 1 failure · 2 alert (--fail-on-*) · 64 invalid usage",
+		"Salida: 0 éxito · 1 fallo · 2 aviso (--fail-on-*) · 64 uso incorrecto",
+		"Sortie : 0 succès · 1 échec · 2 alerte (--fail-on-*) · 64 usage incorrect",
+		"Status: 0 Erfolg · 1 Fehler · 2 Warnung (--fail-on-*) · 64 falscher Aufruf",
+		"Saída: 0 sucesso · 1 falha · 2 alerta (--fail-on-*) · 64 uso incorreto",
 	},
-
 	// ---- errors of the command line ----
 	"err.see_help":    {"See: %s", "Mira: %s", "Voir : %s", "Siehe: %s", "Vê: %s"},
 	"err.unknown_sub": {"unknown command %q for %q.", "orden desconocida %q para %q.", "commande inconnue %q pour %q.", "unbekannter Befehl %q für %q.", "comando desconhecido %q para %q."},
@@ -751,34 +750,31 @@ var cliMessages = map[string][]string{
 		"não há modelo a quem perguntar (%v). Eis o que diz o manual:",
 	},
 	// ---- omega restore ----
-	"cmd.restore": {"Restore items from quarantine", "Restaurar elementos de la cuarentena", "Restaurer des éléments de la quarantaine", "Elemente aus der Quarantäne wiederherstellen", "Restaurar itens da quarentena"},
-	"cmd.restore_long": {
-		"Reads the quarantine journal and restores items moved to trash.\n" +
-			"Without arguments lists entries; with a path restores that item;\n" +
-			"--all restores everything; --expired purges expired entries; --id <id> restores by stable id.",
-		"Lee el registro de cuarentena y restaura elementos movidos a la papelera.\n" +
-			"Sin argumentos muestra entradas; con una ruta restaura ese elemento;\n" +
-			"--all restaura todo; --expired elimina entradas expiradas; --id <id> restaura por id estable.",
-		"Lit le journal de quarantaine et restaure les éléments déplacés à la corbeille.\n" +
-			"Sans arguments affiche les entrées ; avec un chemin restaure cet élément ;\n" +
-			"--all restaure tout ; --expired supprime les expirés ; --id <id> restaure par id stable.",
-		"Liest das Quarantäne-Journal und stellt Elemente wieder her, die in den Papierkorb verschoben wurden.\n" +
-			"Ohne Argumente zeigt Einträge an; mit einem Pfad stellt es dieses Element wieder her;\n" +
-			"--all stellt alles wieder; --expired löscht abgelaufene Einträge; --id <id> stellt nach stabiler ID wieder.",
-		"Lê o jornal da quarentena e restaura itens movidos para a lixeira.\n" +
-			"Sem argumentos lista entradas; com um caminho restaura esse item;\n" +
-			"--all restaura tudo; --expired elimina expirados; --id <id> restaura por id estável.",
-	},
-	"restore.empty":      {"Nothing in quarantine yet.", "Nada en cuarentena todavía.", "Rien en quarantaine pour le moment.", "Noch nichts in der Quarantäne.", "Nada na quarentena ainda."},
-	"restore.ok":         {"restored", "restaurado", "restauré", "wiederhergestellt", "restaurado"},
-	"restore.ok_all":     {"all items restored", "todos los elementos restaurados", "tous les éléments restaurés", "alle Elemente wiederhergestellt", "todos os itens restaurados"},
-	"restore.not_found":  {"%s is not in quarantine", "%s no está en cuarentena", "%s n'est pas en quarantaine", "%s befindet sich nicht in der Quarantäne", "%s não está na quarentena"},
-	"restore.all":        {"restore all", "restaurar todo", "restaurer tout", "alles wiederherstellen", "restaurar tudo"},
-	"restore.expired":    {"purge expired quarantine entries", "purgar entradas de cuarentena caducadas", "purger les entrées de quarantaine expirées", "abgelaufene Quarantäne-Einträge löschen", "purgar entradas de quarentena expiradas"},
-	"restore.id":         {"restore the quarantine entry with this id", "restaurar la entrada de cuarentena con este id", "restaurer l'entrée de quarantaine avec cet id", "den Quarantäne-Eintrag mit dieser ID wiederherstellen", "restaurar a entrada de quarentena com este id"},
-	"restore.no_expired": {"no expired entries", "ninguna entrada expirada", "aucune entrée expirée", "keine abgelaufenen Einträge", "nenhuma entrada expirada"},
-	"restore.deleted":    {"deleted permanently", "eliminado permanentemente", "supprimé définitivement", "dauerhaft gelöscht", "excluído permanentemente"},
-	"restore.hint":       {"%d items in quarantine · %s total · run \"omega restore <path>\" to restore one, or \"--all\" · \"--expired\" to purge", "%d elementos en cuarentena · %s total · ejecuta \"omega restore <ruta>\" para restaurar uno, o \"--all\" · \"--expired\" para purgar", "%d éléments en quarantaine · %s total · lancez \"omega restore <chemin>\" pour en restaurer un, ou \"--all\" · \"--expired\" pour purger", "%d Elemente in Quarantäne · %s gesamt · führe \"omega restore <pfad>\" aus, um eines wiederherzustellen, oder \"--all\" · \"--expired\" zum Bereinigen", "%d itens na quarentena · %s total · execute \"omega restore <caminho>\" para restaurar um, ou \"--all\" · \"--expired\" para purgar"},
+	"cmd.restore":          {"Restore items from quarantine", "Restaurar elementos de la cuarentena", "Restaurer des éléments de la quarantaine", "Elemente aus der Quarantäne wiederherstellen", "Restaurar itens da quarentena"},
+	"cmd.restore_long":     {"List quarantine copies. Restore the latest by path, one by ID or all pending copies with --all. Existing files are preserved.", "Lista las copias en cuarentena. Recupera la última por ruta, una por ID o las vigentes con --all. Se conservan los archivos existentes.", "Affiche les copies en quarantaine. Restaurez la dernière par chemin, une par ID ou toutes les copies valides avec --all. Les fichiers existants sont conservés.", "Zeigt Kopien in Quarantäne. Mit dem Pfad die letzte, per ID eine bestimmte oder mit --all alle gültigen Kopien wiederherstellen. Vorhandene Dateien bleiben erhalten.", "Lista as cópias em quarentena. Restaure a última por caminho, uma por ID ou todas as válidas com --all. Os arquivos existentes são preservados."},
+	"restore.migration":    {"Use omega purge --dry-run to review expired copies. Nothing deleted.", "Usa omega purge --dry-run para revisar las copias caducadas. No se ha borrado nada.", "Vérifiez les copies expirées avec omega purge --dry-run. Aucune suppression.", "Abgelaufene Kopien mit omega purge --dry-run prüfen. Nichts gelöscht.", "Confira as cópias expiradas com omega purge --dry-run. Nada foi excluído."},
+	"restore.conflict":     {"Choose only one of a path, --all, --json or --id.", "Elige una sola opción entre ruta, --all, --json o --id.", "Choisissez une seule option parmi chemin, --all, --json ou --id.", "Nur eine Option wählen (Pfad, --all, --json oder --id).", "Escolha apenas um caminho, --all, --json ou --id."},
+	"restore.open":         {"Cannot open the quarantine journal", "No se puede abrir el registro de cuarentena", "Impossible d’ouvrir le journal de quarantaine", "Quarantäneprotokoll kann nicht geöffnet werden", "Não foi possível abrir o registro de quarentena"},
+	"restore.failed":       {"Cannot restore %s", "No se puede restaurar %s", "Restauration impossible de %s", "Wiederherstellung fehlgeschlagen für %s", "Não foi possível restaurar %s"},
+	"purge.failed":         {"Cannot delete %s", "No se puede eliminar %s", "Suppression impossible de %s", "Löschen fehlgeschlagen für %s", "Não foi possível excluir %s"},
+	"restore.none_pending": {"No unexpired copies", "No quedan copias vigentes", "Aucune copie valide", "Keine gültigen Kopien", "Nenhuma cópia válida"},
+	"restore.expired_at":   {"Expired %s", "Caducó el %s", "Expirée le %s", "Abgelaufen am %s", "Expirou em %s"},
+	"restore.expires_at":   {"Expires %s", "Caduca el %s", "Expire le %s", "Ablauf am %s", "Expira em %s"},
+	"purge.json":           {"preview as JSON, delete only with --yes", "vista previa JSON, solo borra con --yes", "aperçu JSON, suppression avec --yes uniquement", "JSON-Vorschau, Löschen nur mit --yes", "prévia JSON, exclui apenas com --yes"},
+	"purge.help":           {"Permanently delete expired quarantine copies. Preview with --dry-run. Without a terminal, deletion requires --yes.", "Elimina definitivamente las copias caducadas. Usa --dry-run para revisarlas. Sin terminal se requiere --yes para borrar.", "Supprime définitivement les copies expirées. Aperçu avec --dry-run. Sans terminal, --yes est requis pour supprimer.", "Löscht abgelaufene Kopien endgültig. Vorschau mit --dry-run. Ohne Terminal ist --yes zum Löschen erforderlich.", "Exclui permanentemente as cópias expiradas. Confira com --dry-run. Sem terminal, é preciso --yes para excluir."},
+	"purge.summary":        {"Permanent deletion · %d copies · %d bytes", "Borrado definitivo · %d copias · %d bytes", "Suppression définitive · %d copies · %d octets", "Endgültiges Löschen · %d Kopien · %d Bytes", "Exclusão permanente · %d cópias · %d bytes"},
+	"purge.confirm":        {"Permanently delete these copies?", "¿Eliminar definitivamente estas copias?", "Supprimer définitivement ces copies ?", "Diese Kopien endgültig löschen?", "Excluir estas cópias permanentemente?"},
+	"purge.need_yes":       {"Deletion without a terminal requires --yes", "Para borrar sin terminal se requiere --yes", "Sans terminal, la suppression exige --yes", "Löschen ohne Terminal erfordert --yes", "A exclusão sem terminal exige --yes"},
+	"restore.empty":        {"Nothing in quarantine yet.", "Nada en cuarentena todavía.", "Rien en quarantaine pour le moment.", "Noch nichts in der Quarantäne.", "Nada na quarentena ainda."},
+	"restore.ok":           {"restored", "restaurado", "restauré", "wiederhergestellt", "restaurado"},
+	"restore.ok_all":       {"all items restored", "todos los elementos restaurados", "tous les éléments restaurés", "alle Elemente wiederhergestellt", "todos os itens restaurados"},
+	"restore.not_found":    {"%s is not in quarantine", "%s no está en cuarentena", "%s n'est pas en quarantaine", "%s befindet sich nicht in der Quarantäne", "%s não está na quarentena"},
+	"restore.all":          {"restore all", "restaurar todo", "restaurer tout", "alles wiederherstellen", "restaurar tudo"},
+	"restore.expired":      {"purge expired quarantine entries", "purgar entradas de cuarentena caducadas", "purger les entrées de quarantaine expirées", "abgelaufene Quarantäne-Einträge löschen", "purgar entradas de quarentena expiradas"},
+	"restore.id":           {"restore the quarantine entry with this id", "restaurar la entrada de cuarentena con este id", "restaurer l'entrée de quarantaine avec cet id", "den Quarantäne-Eintrag mit dieser ID wiederherstellen", "restaurar a entrada de quarentena com este id"},
+	"restore.no_expired":   {"no expired entries", "ninguna entrada expirada", "aucune entrée expirée", "keine abgelaufenen Einträge", "nenhuma entrada expirada"},
+	"restore.deleted":      {"deleted permanently", "eliminado permanentemente", "supprimé définitivement", "dauerhaft gelöscht", "excluído permanentemente"},
+	"restore.hint":         {"%d items in quarantine · %s total · run \"omega restore <path>\" to restore one, or \"--all\" · \"omega purge\" to purge", "%d elementos en cuarentena · %s total · ejecuta \"omega restore <ruta>\" para restaurar uno, o \"--all\" · \"omega purge\" para purgar", "%d éléments en quarantaine · %s total · lancez \"omega restore <chemin>\" pour en restaurer un, ou \"--all\" · \"omega purge\" pour purger", "%d Elemente in Quarantäne · %s gesamt · führe \"omega restore <pfad>\" aus, um eines wiederherzustellen, oder \"--all\" · \"omega purge\" zum Bereinigen", "%d itens na quarentena · %s total · execute \"omega restore <caminho>\" para restaurar um, ou \"--all\" · \"omega purge\" para purgar"},
 	// ---- omega plan ----
 	"cmd.plan": {"Write a content-addressed cleanup plan", "Escribir un plan de limpieza con digest", "Écrire un plan de nettoyage adressé par digest", "Einen inhaltsadressierten Aufräumplan schreiben", "Escrever um plano de limpeza com digest"},
 	"cmd.plan_long": {
@@ -827,7 +823,7 @@ var cliMessages = map[string][]string{
 	"plan.need_yes":      {"nothing applied: pass --yes without a terminal", "no se ha aplicado nada: usa --yes sin terminal", "rien appliqué : passez --yes sans terminal", "nichts angewendet: --yes ohne Terminal", "nada aplicado: usa --yes sem terminal"},
 	"plan.confirm":       {"Apply this plan (move listed paths to the Trash)?", "¿Aplicar este plan (mover las rutas a la Papelera)?", "Appliquer ce plan (déplacer les chemins vers la corbeille) ?", "Diesen Plan anwenden (Pfade in den Papierkorb)?", "Aplicar este plano (mover caminhos para a Lixeira)?"},
 	"plan.applied":       {"applied %d mutations", "aplicadas %d mutaciones", "%d mutations appliquées", "%d Mutationen angewendet", "aplicadas %d mutações"},
-	"plan.restore_hint":  {"Undo with omega restore. Purge expired with omega restore --expired.", "Deshaz con omega restore. Purga caducados con omega restore --expired.", "Annulez avec omega restore. Purgez les expirés avec omega restore --expired.", "Rückgängig mit omega restore. Abgelaufene mit omega restore --expired löschen.", "Desfaz com omega restore. Purga expirados com omega restore --expired."},
+	"plan.restore_hint":  {"Review copies with omega restore and expired copies with omega purge --dry-run.", "Revisa las copias con omega restore y las caducadas con omega purge --dry-run.", "Vérifiez les copies avec omega restore et les expirées avec omega purge --dry-run.", "Kopien mit omega restore und abgelaufene Kopien mit omega purge --dry-run prüfen.", "Confira as cópias com omega restore e as expiradas com omega purge --dry-run."},
 
 	"cmd.policy":       {"Show or check the organization policy", "Ver o comprobar la política de la organización", "Afficher ou vérifier la politique de l'organisation", "Organisationsrichtlinie anzeigen oder prüfen", "Ver ou verificar a política da organização"},
 	"cmd.policy_show":  {"Show the organization policy", "Mostrar la política de la organización", "Afficher la politique de l'organisation", "Organisationsrichtlinie anzeigen", "Mostrar a política da organização"},

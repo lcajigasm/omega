@@ -23,7 +23,7 @@ func devCmd() *cobra.Command {
 	var f runFlags
 	c := &cobra.Command{
 		Use: "dev", Short: i18n.T("cmd.dev"), Long: i18n.T("cmd.dev_long"), Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error { return runTask(agent.TaskDev, f) },
+		RunE: func(cmd *cobra.Command, args []string) error { f.ctx = cmd.Context(); return runTask(agent.TaskDev, f) },
 	}
 	bindRunFlags(c.Flags(), &f)
 	c.Flags().MarkHidden("prompt")

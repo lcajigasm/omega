@@ -72,6 +72,8 @@ func magicCmd() *cobra.Command {
 		Example: "  omega magic\n  omega magic --check\n  omega magic --review\n  omega magic --only deep,care\n  omega magic --dry-run",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			f.ctx = cmd.Context()
+
 			if err := validateSuiteFlags(cmd, f, review, only, skip); err != nil {
 				return err
 			}

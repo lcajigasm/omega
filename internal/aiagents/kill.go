@@ -1,6 +1,7 @@
 package aiagents
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -45,11 +46,12 @@ func GroupTargets(g Group) []Target {
 
 // Result says what an end did.
 type Result struct {
-	Ended   int    `json:"ended"`   // processes that are gone
-	Forced  int    `json:"forced"`  // of them, the ones that ignored the request to exit
-	Skipped int    `json:"skipped"` // gone already, or now running something else
-	Failed  []int  `json:"failed"`  // still running
-	Freed   uint64 `json:"freed"`   // bytes the ended ones held
+	SkipReasons []string `json:"skip_reasons,omitempty"`
+	Ended       int      `json:"ended"`   // processes that are gone
+	Forced      int      `json:"forced"`  // of them, the ones that ignored the request to exit
+	Skipped     int      `json:"skipped"` // gone already, or now running something else
+	Failed      []int    `json:"failed"`  // still running
+	Freed       uint64   `json:"freed"`   // bytes the ended ones held
 }
 
 // Grace is how long a process gets to exit before it is forced to.
@@ -59,16 +61,28 @@ const Grace = 2 * time.Second
 // after grace. An app's helpers exit with it; any that did not are forced.
 func Kill(targets []Target, grace time.Duration) Result {
 	res := Result{Failed: []int{}}
+	matches := func(pid int, seen string) bool {
+		reason := ""
+		if pid <= 1 || pid == selfPID() {
+			reason = "protected process"
+		} else if now := commandOf(pid); now == "" {
+			reason = "exited or command unavailable"
+		} else if !sameCommand(now, seen) {
+			reason = "command changed"
+		}
+		if reason == "" {
+			return true
+		}
+		res.Skipped++
+		res.SkipReasons = append(res.SkipReasons, fmt.Sprintf("PID %d: %s", pid, reason))
+		return false
+	}
 	var live []Target
 	for _, t := range targets {
-		if t.PID <= 1 || t.PID == selfPID() || !sameCommand(commandOf(t.PID), t.Command) {
-			res.Skipped++
-			continue
+		if matches(t.PID, t.Command) {
+			terminate(t.PID)
+			live = append(live, t)
 		}
-		live = append(live, t)
-	}
-	for _, t := range live {
-		terminate(t.PID)
 	}
 	running := func(ts []Target) []Target {
 		var out []Target
@@ -80,14 +94,23 @@ func Kill(targets []Target, grace time.Duration) Result {
 		return out
 	}
 	wait(func() bool { return len(running(live)) == 0 }, grace)
-	stubborn := running(live)
-	for _, t := range stubborn {
+	var stubborn []Target
+	changed := map[int]bool{}
+	for _, t := range running(live) {
+		if !matches(t.PID, t.Command) {
+			changed[t.PID] = true
+			continue
+		}
+		stubborn = append(stubborn, t)
 		forceKill(t.PID)
 	}
 	wait(func() bool { return len(running(stubborn)) == 0 }, time.Second)
 
 	var helpers []Helper
 	for _, t := range live {
+		if changed[t.PID] {
+			continue
+		}
 		if alive(t.PID) {
 			res.Failed = append(res.Failed, t.PID)
 			continue
@@ -111,7 +134,7 @@ func Kill(targets []Target, grace time.Duration) Result {
 			return true
 		}, time.Second)
 		for _, h := range helpers {
-			if alive(h.PID) && sameCommand(commandOf(h.PID), h.Command) {
+			if alive(h.PID) && matches(h.PID, h.Command) {
 				forceKill(h.PID)
 			}
 		}

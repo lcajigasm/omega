@@ -44,6 +44,7 @@ func TestClassify(t *testing.T) {
 
 // The activity trace counts events per second and forgets them after a while.
 func TestPulseWindow(t *testing.T) {
+	terminalProfile(t, "xterm-256color", "")
 	var p pulse
 	t0 := time.Unix(1_700_000_000, 0)
 	for i := 0; i < 5; i++ {

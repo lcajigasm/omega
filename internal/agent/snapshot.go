@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/lcajigasm/omega/internal/runner"
 )
 
 // SnapshotBudget is how long the pre-LLM machine snapshot may take.
@@ -60,7 +62,7 @@ func BuildMachineSnapshot(ctx context.Context) MachineSnapshot {
 }
 
 func snapCmd(ctx context.Context, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := runner.ProbeCommand(ctx, name, args...)
 	var buf bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &buf, &buf
 	err := cmd.Run()

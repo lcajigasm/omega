@@ -437,3 +437,37 @@ func TestUnderAnotherLiveAgent(t *testing.T) {
 		t.Fatalf("sessions = %+v, want codex holding its helper", r.Sessions)
 	}
 }
+
+func TestKillRechecksAfterExec(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("requires process inspection")
+	}
+	for _, duringGrace := range []bool{false, true} {
+		cmd := exec.Command("sh", "-c", `trap 'exec sleep 30' TERM; echo ready; read line; exec sleep 30`)
+		input, err := cmd.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		output, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { input.Close(); cmd.Process.Kill(); cmd.Wait() }()
+		if _, err := output.Read(make([]byte, 6)); err != nil {
+			t.Fatal(err)
+		}
+		pid := cmd.Process.Pid
+		target := Target{PID: pid, Command: commandOf(pid), Memory: 42}
+		if !duringGrace {
+			input.Close()
+			wait(func() bool { return commandOf(pid) == "sleep 30" }, 2*time.Second)
+		}
+		res := Kill([]Target{target}, 500*time.Millisecond)
+		if res.Skipped != 1 || res.Ended != 0 || res.Forced != 0 || res.Freed != 0 || len(res.Failed) != 0 || !strings.Contains(strings.Join(res.SkipReasons, " "), "command changed") || commandOf(pid) != "sleep 30" {
+			t.Fatalf("during grace %t: %+v", duringGrace, res)
+		}
+	}
+}

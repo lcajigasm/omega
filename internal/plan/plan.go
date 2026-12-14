@@ -8,6 +8,7 @@
 package plan
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -43,7 +44,8 @@ type Mutation struct {
 	// omitempty keeps plans written before this field readable.
 	Evidence string `json:"evidence,omitempty"`
 	// TTL is the time-to-live for quarantine entries.
-	TTL string `json:"ttl,omitempty"`
+	TTL      string    `json:"ttl,omitempty"`
+	Snapshot *Snapshot `json:"snapshot,omitempty"`
 }
 
 // DefaultApplyTTL is how long a freshly written plan stays valid for apply.
@@ -65,6 +67,24 @@ type Plan struct {
 
 // Generate creates a new plan from mutations and computes its digest.
 func Generate(mutations []Mutation, ttl time.Duration) (*Plan, error) {
+	mutations = append([]Mutation(nil), mutations...)
+	for i := range mutations {
+		m := &mutations[i]
+		if m.Snapshot != nil || m.source() == "" {
+			continue
+		}
+		switch m.Action {
+		case "restore", "purge", "quarantine", "delete":
+			snap, size, _, err := inspect(context.Background(), m.source())
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			m.Snapshot, m.Size = snap, size
+		}
+	}
 	now := time.Now()
 	plan := &Plan{
 		Version:   1,
@@ -94,7 +114,21 @@ func Load(path string) (*Plan, error) {
 
 // Save writes the plan to a JSON file.
 func (p *Plan) Save(path string) error {
+	return p.save(path, false)
+}
+
+// SaveLatest atomically replaces the managed plan only.
+func (p *Plan) SaveLatest() error { return p.save(DefaultPath(), true) }
+
+func (p *Plan) save(path string, replace bool) error {
 	dir := filepath.Dir(path)
+	if fi, err := os.Lstat(path); err == nil {
+		if !replace || !fi.Mode().IsRegular() {
+			return fmt.Errorf("refusing to overwrite %q: %w", path, os.ErrExist)
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -102,7 +136,25 @@ func (p *Plan) Save(path string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o600)
+	f, err := os.CreateTemp(dir, ".plan-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	if replace {
+		return os.Rename(f.Name(), path)
+	}
+	return os.Link(f.Name(), path)
 }
 
 // Valid checks whether the plan's digest matches and whether it has expired.
@@ -188,80 +240,78 @@ func (p *Plan) MutationsForAction(action string) []Mutation {
 // FileExists reports whether every mutation that needs a path on disk still
 // finds it. Prefer Precondition, which also checks sizes.
 func (p *Plan) FileExists() bool {
-	return p.worldOK() == nil
+	return p.worldOK(context.Background()) == nil
 }
 
-func (p *Plan) worldOK() error {
+func (p *Plan) worldOK(ctx context.Context) error {
+	if err := validatePaths(p.Mutations); err != nil {
+		return err
+	}
 	for _, m := range p.Mutations {
-		switch m.Action {
-		case "keep", "":
+		if m.Action == "" || m.Action == "keep" {
 			continue
-		case "restore", "purge":
-			path := m.Moved
-			if path == "" {
-				path = m.Original
+		}
+		if m.Snapshot == nil {
+			return fmt.Errorf("missing snapshot for %q, regenerate plan", m.source())
+		}
+		if m.Action == "restore" {
+			if _, err := os.Lstat(m.Original); !os.IsNotExist(err) {
+				return fmt.Errorf("restore destination unavailable: %q", m.Original)
 			}
-			if path == "" {
-				return fmt.Errorf("mutation %s (%s) has no path", m.ID, m.Action)
-			}
-			if _, err := os.Lstat(path); err != nil {
-				return fmt.Errorf("planned %s target missing (%s): the world changed since the plan", m.Action, path)
-			}
-		case "quarantine", "delete":
-			if m.Original == "" {
-				return fmt.Errorf("mutation %s has no original path", m.ID)
-			}
-			fi, err := os.Lstat(m.Original)
-			if err != nil {
-				return fmt.Errorf("planned path missing (%s): the world changed since the plan", m.Original)
-			}
-			if m.Size > 0 {
-				got := fi.Size()
-				if fi.IsDir() {
-					got = dirSize(m.Original)
-				}
-				if got != m.Size {
-					return fmt.Errorf("planned path size changed (%s): was %d, now %d", m.Original, m.Size, got)
-				}
-			}
-		default:
-			return fmt.Errorf("unknown plan action %q", m.Action)
+		}
+		snap, size, _, err := inspect(ctx, m.source())
+		if err != nil {
+			return err
+		}
+		if size != m.Size || *snap != *m.Snapshot {
+			return fmt.Errorf("planned item changed: %q", m.source())
 		}
 	}
-	return nil
+	return ctx.Err()
 }
 
-// Precondition checks that the plan digest is intact, it has not expired,
-// and the paths it names still match what was planned.
-func (p *Plan) Precondition() error {
+// Precondition verifies the digest, expiry and all filesystem snapshots.
+func (p *Plan) Precondition() error { return p.PreconditionContext(context.Background()) }
+
+// PreconditionContext allows callers to cancel a large scan.
+func (p *Plan) PreconditionContext(ctx context.Context) error {
 	if err := p.Valid(); err != nil {
 		return err
 	}
-	return p.worldOK()
+	if err := p.worldOK(ctx); err != nil {
+		return err
+	}
+	return p.Valid()
 }
 
-// FromPaths builds a quarantine plan for the given absolute paths.
+// FromPaths builds a quarantine plan for absolute paths.
 func FromPaths(paths []string, category, reason string) (*Plan, error) {
+	return FromPathsContext(context.Background(), paths, category, reason)
+}
+
+// FromPathsContext refuses incomplete or cancelled scans.
+func FromPathsContext(ctx context.Context, paths []string, category, reason string) (*Plan, error) {
 	var muts []Mutation
 	for _, p := range paths {
-		fi, err := os.Lstat(p)
-		if err != nil {
-			return nil, err
-		}
-		size := fi.Size()
-		if fi.IsDir() {
-			size = dirSize(p)
-		}
 		h := sha256.Sum256([]byte(p))
 		muts = append(muts, Mutation{
 			ID:       hex.EncodeToString(h[:8]),
 			Action:   "quarantine",
 			Original: p,
 			Category: category,
-			Size:     size,
 			Reason:   reason,
-			Evidence: fileEvidence(fi, size),
 		})
+	}
+	if err := validatePaths(muts); err != nil {
+		return nil, err
+	}
+	for i := range muts {
+		m := &muts[i]
+		snap, size, fi, err := inspect(ctx, m.Original)
+		if err != nil {
+			return nil, err
+		}
+		m.Snapshot, m.Size, m.Evidence = snap, size, fileEvidence(fi, size)
 	}
 	return Generate(muts, DefaultApplyTTL)
 }
@@ -287,17 +337,6 @@ func ageOf(mod time.Time) string {
 	}
 }
 
-func dirSize(path string) int64 {
-	var total int64
-	_ = filepath.Walk(path, func(_ string, info os.FileInfo, err error) error {
-		if err == nil && info != nil && !info.IsDir() {
-			total += info.Size()
-		}
-		return nil
-	})
-	return total
-}
-
 // SizeBytes returns the JSON size of the plan on disk.
 func (p *Plan) SizeBytes() int {
 	data, _ := json.Marshal(p)
@@ -316,4 +355,17 @@ func ReadableBytes(n int64) string {
 		return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
 	}
 	return fmt.Sprintf("%.1f GB", float64(n)/(1024*1024*1024))
+}
+
+// Pending preserves the original review time, expiry and snapshots on retry.
+func (p *Plan) Pending(failed map[string]bool) *Plan {
+	retry := *p
+	retry.Mutations = nil
+	for _, m := range p.Mutations {
+		if failed[m.ID] && m.Action != "" && m.Action != "keep" {
+			retry.Mutations = append(retry.Mutations, m)
+		}
+	}
+	retry.Digest = digest(&retry)
+	return &retry
 }

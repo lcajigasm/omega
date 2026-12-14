@@ -128,13 +128,27 @@ codex mcp add omega -- omega mcp
 | `omega_assistants` | the configuration checks, of every tool or one (read-only) |
 | `omega_set_limit` | `omega disk limits set <check> <value>` |
 | `omega_apply_check` | `omega assist apply <check> [value]`; never one that deletes files |
-| `omega_free_space` | `omega disk limits enforce`: only lists what it would free unless `dry_run` is false; marked destructive |
+| `omega_free_space` | previews disk cleanup and moves the approved selection to Trash (destructive) |
 | `omega_doctor`, `omega_analyze`, `omega_agents` | `omega doctor`, `omega analyze --json`, `omega agents --json` (read-only) |
 | `omega_large_files`, `omega_logs` | `omega disk large`, `omega logs` (read-only) |
 | `omega_docs`, `omega_help` | the manual's sections for a question, a command's `--help` (read-only) |
 
-Each tool runs the omega command a person would type, without a terminal, so
-nothing can wait for an answer. Arguments are plain words: no flags, no shell.
+Call `omega_free_space` with `{}` to preview. Show the summary to the user.
+After approval, send `{"dry_run":false,"preview_id":"<returned ID>"}` in the
+same session. Only the latest preview is valid. It expires after five minutes
+and can be used once. If the selection changes, preview again and ask for
+approval again. MCP skips external cleanup such as Homebrew because the
+external command chooses its own files. Use the CLI for those checks.
+MCP stops if it cannot move an item to Trash. Earlier moves may have succeeded.
+
+The stdio server supports MCP versions `2024-11-05`, `2025-03-26` and
+`2025-06-18`. Other version strings receive `2025-06-18` during negotiation.
+Tool calls run in order. A client can still ping or send
+`notifications/cancelled` with the original `requestId` while a call runs.
+Disconnecting cancels outstanding calls. Command output is limited to
+60,000 characters, with a cut marker when truncated.
+
+Tools run without a terminal. Arguments are plain words: no flags, no shell.
 There is no tool to run an omega task, the model loop or an arbitrary command.
 The agent's client shows you each call before it runs.
 

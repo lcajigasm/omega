@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -47,7 +48,7 @@ func scheduleCmd() *cobra.Command {
 			// Say what will run unattended, and where its output goes.
 			r.Detail(i18n.T("schedule.runs", task) + " " + scheduler.Describe(task))
 			if next := nextRun(interval, hour, minute, time.Now()); !next.IsZero() {
-				r.Detail(i18n.T("schedule.next_at", next.Format("2006-01-02 15:04")))
+				r.Detail(i18n.T("schedule.forecast", next.Format("2006-01-02 15:04")))
 			}
 			if runtime.GOOS == "darwin" {
 				r.Detail(i18n.T("schedule.log_in", tildePath(scheduler.LogDir())))
@@ -101,20 +102,21 @@ func scheduleCmd() *cobra.Command {
 
 // scheduleView is what schedule status says.
 type scheduleView struct {
-	Installed bool      `json:"installed"`
-	Platform  string    `json:"platform"`
-	Task      string    `json:"task,omitempty"`
-	Interval  string    `json:"interval,omitempty"` // daily, weekly, monthly
-	Time      string    `json:"time,omitempty"`     // HH:MM
-	Next      time.Time `json:"next,omitempty"`
-	Job       string    `json:"job,omitempty"` // the job file or task name
-	Details   string    `json:"details,omitempty"`
-	// LastRun and LastResult come from the system's record of the job
-	// (launchd's last exit code, systemd's) and from its log.
-	LastRun    time.Time `json:"last_run,omitempty"`
-	LastResult string    `json:"last_result,omitempty"`
-	LastExit   *int      `json:"last_exit,omitempty"`
-	Log        string    `json:"log,omitempty"`
+	Installed      bool      `json:"installed"`
+	Platform       string    `json:"platform"`
+	Task           string    `json:"task,omitempty"`
+	Interval       string    `json:"interval,omitempty"` // daily, weekly, monthly
+	Time           string    `json:"time,omitempty"`     // HH:MM
+	Next           time.Time `json:"next,omitzero"`
+	Job            string    `json:"job,omitempty"` // the job file or task name
+	Details        string    `json:"details,omitempty"`
+	NextEstimated  bool      `json:"next_estimated"`
+	Missed         bool      `json:"missed"`
+	LastDurationMS *int64    `json:"last_duration_ms,omitempty"`
+	LastRun        time.Time `json:"last_run,omitzero"`
+	LastResult     string    `json:"last_result,omitempty"`
+	LastExit       *int      `json:"last_exit,omitempty"`
+	Log            string    `json:"log,omitempty"`
 }
 
 // scheduleRun runs a read-only question to the system. Tests replace it.
@@ -167,10 +169,6 @@ func describeSchedule(st *scheduler.ScheduleStatus, goos string, now time.Time) 
 				v.LastExit = &n
 			}
 		}
-		if fi, err := os.Stat(v.Log); err == nil && fi.Size() > 0 {
-			v.LastRun = fi.ModTime()
-			v.LastResult = lastLine(v.Log)
-		}
 	case "linux":
 		if data, err := os.ReadFile(st.Target); err == nil {
 			if m := onCalendar.FindStringSubmatch(string(data)); m != nil {
@@ -213,57 +211,90 @@ func describeSchedule(st *scheduler.ScheduleStatus, goos string, now time.Time) 
 			}
 		}
 	}
+	if !st.Installed {
+		return v
+	}
+	var installed time.Time
+	if fi, err := os.Stat(st.Target); err == nil {
+		installed = fi.ModTime()
+	}
+	if goos == "windows" {
+		if i, err := scheduler.InstalledSchedule(); err == nil {
+			v.Task, v.Interval, hour, minute, installed = i.Task, i.Interval, i.Hour, i.Minute, i.InstalledAt
+		}
+	}
+	if v.LastRun.Before(installed) && !v.LastRun.IsZero() {
+		v.LastRun = time.Time{}
+		v.LastExit = nil
+	}
+	if run, err := scheduler.LastRun(); err == nil && run.Task == v.Task && !run.Started.IsZero() && !run.Started.Before(installed) && !run.Started.After(now) {
+		// A newer OS exit (e.g. killed before writing the record) takes priority.
+		end := run.Started.Add(time.Duration(run.DurationMS) * time.Millisecond)
+		if !v.LastRun.After(end.Add(time.Second)) && (v.LastExit == nil || *v.LastExit == run.Exit || goos != "darwin") {
+			v.LastRun = run.Started
+			v.LastExit = &run.Exit
+			v.LastDurationMS = &run.DurationMS
+		}
+	}
+	if v.LastExit != nil {
+		v.LastResult = "success"
+		if *v.LastExit != 0 {
+			v.LastResult = "failed"
+		}
+	}
 	if hour >= 0 {
 		v.Time = fmt.Sprintf("%02d:%02d", hour, minute)
-		if st.Installed {
-			v.Next = nextRun(v.Interval, hour, minute, now)
-		}
+		v.Next = nextRun(v.Interval, hour, minute, now)
+		v.NextEstimated = !v.Next.IsZero()
+		due := calendarSlot(v.Interval, hour, minute, now, -1)
+		v.Missed = !installed.IsZero() && due.After(installed) && v.LastRun.Before(due)
 	}
 	return v
 }
 
-// lastLine is the last line with text of a file, read from its end.
-func lastLine(path string) string {
-	f, err := os.Open(path)
+func recordScheduledRun(task string, started time.Time, err error) error {
+	exit := 0
 	if err != nil {
-		return ""
+		exit = 1
+		var code interface{ ExitCode() int }
+		if errors.As(err, &code) {
+			exit = code.ExitCode()
+		}
 	}
-	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return ""
-	}
-	off := max(0, fi.Size()-4096)
-	buf := make([]byte, fi.Size()-off)
-	if _, err := f.ReadAt(buf, off); err != nil && err != io.EOF {
-		return ""
-	}
-	lines := strings.Split(strings.TrimSpace(string(buf)), "\n")
-	return strings.TrimSpace(lines[len(lines)-1])
+	return (scheduler.Run{Task: task, Started: started, DurationMS: time.Since(started).Milliseconds(), Exit: exit}).Save()
 }
 
-// nextRun is the next time a schedule runs after now: every day at
-// hour:minute, on Saturdays (weekly) or on the 1st (monthly).
 func nextRun(interval string, hour, minute int, now time.Time) time.Time {
-	at := time.Date(now.Year(), now.Month(), now.Day(), hour, minute, 0, 0, now.Location())
-	switch interval {
-	case "daily":
-		if !at.After(now) {
-			at = at.AddDate(0, 0, 1)
+	return calendarSlot(interval, hour, minute, now, 1)
+}
+
+// Rebuild wall time for each date. Skip nonexistent spring-forward times
+// and count a repeated autumn hour once.
+func calendarSlot(interval string, hour, minute int, now time.Time, direction int) time.Time {
+	for d := 0; d <= 62; d++ {
+		day := time.Date(now.Year(), now.Month(), now.Day()+direction*d, 12, 0, 0, 0, now.Location())
+		switch interval {
+		case "weekly":
+			if day.Weekday() != time.Saturday {
+				continue
+			}
+		case "monthly":
+			if day.Day() != 1 {
+				continue
+			}
+		case "daily":
+		default:
+			return time.Time{}
 		}
-	case "weekly":
-		for at.Weekday() != time.Saturday || !at.After(now) {
-			at = at.AddDate(0, 0, 1)
+		at := time.Date(day.Year(), day.Month(), day.Day(), hour, minute, 0, 0, now.Location())
+		if at.Hour() != hour || at.Minute() != minute {
+			continue
 		}
-	case "monthly":
-		at = time.Date(now.Year(), now.Month(), 1, hour, minute, 0, 0, now.Location())
-		if !at.After(now) {
-			at = at.AddDate(0, 1, 0)
+		if at.After(now) == (direction > 0) {
+			return at
 		}
-	default:
-		return time.Time{}
 	}
-	return at
+	return time.Time{}
 }
 
 // intervalWord is an interval as the user reads it.
@@ -287,7 +318,7 @@ func writeSchedule(w io.Writer, v scheduleView) {
 	const lw = 14
 	r.Check(ui.MarkOK, i18n.T("schedule.label_state"), lw, i18n.T("schedule.active"))
 	if v.Task != "" {
-		r.Check(ui.MarkNone, i18n.T("schedule.label_task"), lw, "omega "+v.Task+" --yes --no-tui --no-ai")
+		r.Check(ui.MarkNone, i18n.T("schedule.label_task"), lw, "omega "+v.Task+" --yes --no-tui --no-ai "+scheduler.FlagScheduled)
 	}
 	if v.Interval != "" {
 		when := intervalWord(v.Interval)
@@ -297,18 +328,21 @@ func writeSchedule(w io.Writer, v scheduleView) {
 		r.Check(ui.MarkNone, i18n.T("schedule.label_when"), lw, when)
 	}
 	if !v.Next.IsZero() {
-		r.Check(ui.MarkNone, i18n.T("schedule.label_next"), lw, v.Next.Format("2006-01-02 15:04"))
+		r.Check(ui.MarkNone, i18n.T("schedule.estimate"), lw, v.Next.Format("2006-01-02 15:04"))
 	}
 	switch {
 	case v.LastExit != nil && *v.LastExit != 0:
 		r.Check(ui.MarkErr, i18n.T("schedule.label_last"), lw, i18n.T("schedule.last_failed", *v.LastExit, lastWhen(v.LastRun)))
-	case !v.LastRun.IsZero():
+	case v.LastExit != nil:
 		r.Check(ui.MarkOK, i18n.T("schedule.label_last"), lw, i18n.T("schedule.last_ok", lastWhen(v.LastRun)))
 	default:
-		r.Check(ui.MarkOff, i18n.T("schedule.label_last"), lw, i18n.T("schedule.never"))
+		r.Check(ui.MarkOff, i18n.T("schedule.label_last"), lw, i18n.T("schedule.unconfirmed"))
 	}
-	if v.LastResult != "" {
-		r.Detail(v.LastResult)
+	if v.LastDurationMS != nil {
+		r.Detail(i18n.T("schedule.elapsed", (time.Duration(*v.LastDurationMS) * time.Millisecond).String()))
+	}
+	if v.Missed {
+		r.Check(ui.MarkWarn, i18n.T("schedule.missed"), 0, "")
 	}
 	if v.Log != "" {
 		r.Check(ui.MarkNone, i18n.T("schedule.label_log"), lw, tildePath(v.Log))

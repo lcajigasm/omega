@@ -243,7 +243,9 @@ cost is known or the provider is local (`ollama`, `lmstudio`, `custom`).
 omega [task] [options]
 ```
 
-`update`, `clean`, `analyze`, `health` and `tune` are commands of their own, like `full`, `quick` and `fix`: `omega health --help` shows the help of the health check. `omega update` still works as it always did, and `omega update brew and npm` (three words or more) is still a request in your own words. Every help is in your language, and its options come in groups: the command's own, **Agent options** (the run with a model) and **Options without AI** (with `--no-ai`). A flag of the runs without AI given to a run with the model (`-v`, `--fail-on-*`) is ignored, and omega says so on stderr.
+`update`, `clean`, `analyze`, `health` and `tune` are commands of their own, like `full`, `quick` and `fix`: `omega health --help` shows the help of the health check. `omega update` still works as it always did, and `omega update brew and npm` (three words or more) is still a request in your own words. Every help is in your language, and its options come in groups: the command's own, **Agent options** (the run with a model) and **Options without AI** (with `--no-ai`). For routine tasks, `--no-ai`, `--json`, `--format json` and scheduled runs select the built-in steps. Explicit `--format text`, `-q`, `-v` and `--fail-on-*` require this mode. For example, use `omega health --no-ai --format text --fail-on-warning`. Combining `--json` with `--format text` is invalid. Ambiguous options exit with 64 before hooks or provider lookup, even when no key is configured. Without those options, a missing key still allows supported routine tasks to fall back to built-in steps.
+
+Ctrl+C or SIGTERM cancels the active inventory probe, hook or installation and skips the remaining steps. Changes already made are kept.
 
 | Flag | Description |
 |---|---|
@@ -269,7 +271,7 @@ omega [task] [options]
 | `--fail-on-warning` | with `--no-ai`: exit with 2 if a check warns |
 | `--fail-on-outdated` | with `--no-ai`: exit with 2 if outdated packages are found |
 | `--fail-on-critical` | with `--no-ai`: exit with 1 if any step fails, checks included (a step that changes something and fails already does) |
-| `--max-cost` | stop at this estimated session cost in USD; `0` (the default) is no limit |
+| `--max-cost` | finite, nonnegative estimated session cost in USD. `0` (the default) is unlimited. NaN and infinities exit with 64 |
 | `--max-turns` | stop after this many turns of the model; `0` is no limit. When omitted, `max_turns` in `config.toml` applies, else `80` (`200` for a single-session `omega full`) |
 
 ### Exit status
@@ -343,8 +345,9 @@ The run without AI speaks your language, its summary included. The JSON report k
 | `omega uninstall <app>` | finds one app by its exact name and what it left behind (preferences, caches, app support), and moves it all to the Trash after asking |
 | `omega schedule install\|status\|uninstall` | automated background maintenance with native daemons (launchd, systemd, Windows Task Scheduler); `--interval daily\|weekly\|monthly`, `--task quick\|update\|clean\|full\|analyze\|health\|custom`. The job runs `omega <task> --yes --no-tui --no-ai`: the built-in steps, never the model, and it never empties the Trash |
 | `omega rollback` | inspect and restore safety filesystem snapshots (APFS, Btrfs, Windows System Restore) |
-| `omega restore [path]` | list or restore items omega moved to the Trash (`--all`, `--id`, `--expired`, `--json`) |
-| `omega plan [path…]` | write a content-addressed cleanup plan (SHA-256); `omega plan show`; `omega plan apply [--yes] [file]` moves paths to Trash if the digest and sizes still match |
+| `omega restore [path]` | list copies or restore the latest by path, one generation with `--id`, or unexpired copies with `--all`. Occupied destinations are preserved. |
+| `omega purge` | permanently remove expired copies after confirmation. Preview with `--dry-run` or `--json`. Without a terminal, deletion requires `--yes`. The old `omega restore --expired` exits with 64 without deleting anything. |
+| `omega plan [path…]` | write a content-addressed cleanup plan (SHA-256); `omega plan show`; `omega plan apply [--yes] [file]` checks the digest, identities and contents before acting. Purge actions require `--allow-purge`. Older plans without snapshots must be regenerated. Use `omega plan check --json` for a read-only check (validity and cause, exit 0 or 1) |
 | `omega export [file]` | write the machine's blueprint to omega-blueprint.json (mode `0600`): Homebrew formulae and casks, global npm packages, pipx packages, the developer tools found (for reference), omega's settings and your routines (`custom.toml`). What could not be listed is named |
 | `omega export diff <a.json> <b.json>` | packages and settings in one blueprint and not the other (hostname, date and version ignored); `--json` |
 | `omega rescue [--log file] [--snapshot]` | name the first failed catalogue step in a run transcript. `--snapshot` creates a restore point; restoring stays `omega rollback` |
@@ -354,7 +357,7 @@ The run without AI speaks your language, its summary included. The JSON report k
 | `omega bootstrap <file> [-n] [-y] [-f]` | show what a blueprint would install and restore, then do it after a yes at the terminal (or with `-y`); `-n` shows the plan only. Routines that differ from this machine's `custom.toml` replace it only after a yes at the terminal or with `--force` (the old file stays as `custom.toml.bak`) |
 | `omega shell` | interactive maintenance REPL console |
 | `omega man [--output dir]` | the man page (in English in every language): shown with `man` at a terminal, printed as troff anywhere else (`omega man > omega.1`); `--output` writes `dir/omega.1` |
-| `omega fix ["error…"]`, `… \| omega fix -`, `omega fix --log <file>` | the model diagnoses an error and fixes it: one you describe or paste, one read from stdin, or a log file; with nothing given, why topgrade fails. Agent options only |
+| `omega fix ["error…"]`, `… \| omega fix -`, `omega fix --log <file>` | the model diagnoses an error and fixes it: one you describe or paste, one read from stdin, or a log file; with nothing given, why topgrade fails. Choose one source, including `--prompt`. Empty input or more than 256 KiB (262144 bytes) exits with 64. Select a smaller excerpt yourself. Omega masks recognized credentials before sending or recording the input. Review logs for other sensitive data and prefer stdin to keep text out of shell history. Agent options only |
 
 `omega logs --json` and `omega history --json` give each run with `n` (the number `logs view` takes), `file`, `path`, `when`, `task`, `model`, `cost_usd`, `failed_tools`, `ended` and `bytes`. `omega pending --json` gives the items as they are stored (`id`, `text`, `status`, `first_seen`, `last_seen`, `seen`, `until`); `omega notes --json` the notes with `day` and `text`.
 
@@ -366,7 +369,11 @@ The run without AI speaks your language, its summary included. The JSON report k
 
 `omega doctor --json` prints one JSON document and nothing else: `ok`, `lines` (the report as text), `version`, `config` (`path`, `ok`, and `error` when it is not), `provider` (`name`, `ok`), `custom_step_problems` and `steps` (the same list as `omega steps --json`). It exits with status 1 when `ok` is false.
 
-`omega bootstrap` refuses a blueprint in which a package name is anything but a name (letters, digits and `@ / . _ + -`, not starting with `-`), and never runs anything without showing it first. It restores omega's settings except `approval` and a provider's `base_url`, which keep the value this machine has, and keeps the previous file as `config.toml.bak`. The developer tools listed in a blueprint are not installed; `omega dev install` does that. It exits with an error when an installation fails.
+`omega restore --json` always returns an array, including `[]` for an empty journal. Each entry has `id`, `original`, `moved`, `size` in bytes, `category`, `moved_at`, `expires_at` and `expired`. Optional `size_incomplete` is true when the size understates the tree (unreadable paths during the walk). Dates use RFC 3339. A zero TTL uses the default retention. Moving the same path again creates a separate generation. For conflicts, move the current file somewhere safe before retrying by ID.
+
+`omega purge --json` reports `dry_run`, total `size` and `entries`. With `--yes`, check each entry’s `deleted` flag and optional `error`. The optional `audit_error` indicates an incomplete audit trail. Failed items stay in the journal and the command exits with 1. Check the audit log with `omega doctor --json`. If a plan partially succeeds, review the printed pending plan before retrying.
+
+`omega bootstrap` inventories the requested package managers on every run. Already installed packages are skipped. If a listing fails, fix the indicated manager and rerun the same blueprint. `omega bootstrap` refuses a blueprint in which a package name is anything but a name (letters, digits and `@ / . _ + -`, not starting with `-`), and never runs anything without showing it first. It restores omega's settings except `approval` and a provider's `base_url`, which keep the value this machine has, and keeps the previous file as `config.toml.bak`. The developer tools listed in a blueprint are not installed; `omega dev install` does that. It exits with an error when an installation fails.
 
 Your own steps live in `~/.config/omega/steps.d/*.toml`. A step needs an `id` and a `command`; `category` is `check`, `update`, `clean` (the default) or `backend`, and `risk` is `read-only`, `normal` (the default) or `dangerous`. A step whose command the safety policy blocks, or whose `id` is one of omega's own steps, is left out, and a file that another user of the machine can write (or that belongs to another user) is not read. That, a file that does not parse, or a step with another category or risk, is reported on stderr when omega starts and by `omega doctor` and `omega config check`. The same files may hold `[hooks]`: `pre_<task>` runs before a task and stops it when it fails, `post_<task>` runs after it, and `on_error` runs when the task failed. Hooks run with and without `--no-ai`; under `--dry-run` they are named, not run. A request in your own words has no hooks.
 

@@ -2,9 +2,10 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"regexp"
 	"strings"
@@ -16,13 +17,11 @@ import (
 	"github.com/lcajigasm/omega/internal/agent"
 	"github.com/lcajigasm/omega/internal/appupdate"
 	"github.com/lcajigasm/omega/internal/config"
-	"github.com/lcajigasm/omega/internal/display"
 	"github.com/lcajigasm/omega/internal/hardware"
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/llm"
 	"github.com/lcajigasm/omega/internal/runner"
 	"github.com/lcajigasm/omega/internal/safety"
-	"github.com/lcajigasm/omega/internal/secrets"
 	"github.com/lcajigasm/omega/internal/steps"
 	"github.com/lcajigasm/omega/internal/ui"
 )
@@ -147,8 +146,26 @@ func (f runFlags) validate() error {
 	if f.maxTurns < 0 {
 		return fmt.Errorf("%s", i18n.T("err.negative", "--max-turns"))
 	}
+	if math.IsNaN(f.maxCost) || math.IsInf(f.maxCost, 0) {
+		return errors.New(i18n.T("err.cost_finite"))
+	}
 	if f.maxCost < 0 {
 		return fmt.Errorf("%s", i18n.T("err.negative", "--max-cost"))
+	}
+	return nil
+}
+
+func (f runFlags) validateMode() error {
+	if err := f.validate(); err != nil {
+		return err
+	}
+	if f.json && strings.EqualFold(f.format, "text") {
+		return errors.New(i18n.T("err.sources", "--json, --format text"))
+	}
+	if !f.deterministic() {
+		if flags := f.noAIOnly(); len(flags) > 0 {
+			return errors.New(i18n.T("err.needs_noai", strings.Join(flags, ", ")))
+		}
 	}
 	return nil
 }
@@ -166,17 +183,6 @@ func hasDeterministic(task string) bool {
 // schedule install --task custom` creates: it runs `omega custom`, and a
 // run without the AI may be asked for it by name too.
 const taskCustom = "custom"
-
-// writeJSON prints a value as the one JSON document of a --json answer.
-// Secrets (API keys, private key blocks) are scrubbed before writing.
-func writeJSON(w io.Writer, v any) error {
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	_, err = w.Write(append([]byte(display.SafeText(secrets.Scrub(string(b)))), '\n'))
-	return err
-}
 
 // runDeterministic runs a task without the model, between its hooks. A
 // request in the user's own words and a task only the model can do are
@@ -225,7 +231,7 @@ func detTask(task string, f runFlags) error {
 		// A question would be printed in the middle of the document.
 		d.tty = false
 	}
-	err = d.run(context.Background(), task)
+	err = d.run(f.context(), task)
 	if f.wantsJSON() {
 		if encErr := writeJSON(os.Stdout, d.report); encErr != nil {
 			return encErr
@@ -272,6 +278,9 @@ func (d *detRun) run(ctx context.Context, task string) error {
 		return d.custom(ctx)
 	default:
 		return fmt.Errorf("%s", i18n.T("err.task_needs_ai", task))
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if task != agent.TaskQuick {
 		d.closing()
@@ -501,9 +510,15 @@ func (d *detRun) checkOutput(s steps.Step, res runner.Result) {
 }
 
 func (d *detRun) update(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
 	d.heading("det.h_update")
 	before := len(d.report.StepsRun)
 	for _, s := range steps.For(goos) {
+		if ctx.Err() != nil {
+			return
+		}
 		if s.Category != steps.Update || !s.Available() || d.cfg.Skipped(s.ID) {
 			continue
 		}
@@ -513,9 +528,15 @@ func (d *detRun) update(ctx context.Context) {
 }
 
 func (d *detRun) clean(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
 	d.heading("det.h_clean")
 	before := len(d.report.StepsRun)
 	for _, s := range steps.For(goos) {
+		if ctx.Err() != nil {
+			return
+		}
 		if s.Category != steps.Clean || !s.Available() || d.cfg.Skipped(s.ID) {
 			continue
 		}
@@ -615,9 +636,15 @@ lines:
 }
 
 func (d *detRun) analyze(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
 	d.heading("det.h_analyze")
 	checks := 0
 	for _, s := range steps.For(goos) {
+		if ctx.Err() != nil {
+			return
+		}
 		if s.Category != steps.Check {
 			continue
 		}
@@ -635,8 +662,13 @@ func (d *detRun) analyze(ctx context.Context) {
 	d.report.Summary = i18n.T("det.sum_analyze", checks, d.report.OutdatedCount)
 }
 
+var scanInstalledApps = appupdate.Scan
+
 func (d *detRun) scanAppUpdates(ctx context.Context) {
-	rep := appupdate.Scan(ctx, appupdate.Options{DryRun: true, MaxChecks: 12})
+	if ctx.Err() != nil {
+		return
+	}
+	rep := scanInstalledApps(ctx, appupdate.Options{DryRun: true, MaxChecks: 12})
 	if rep.Limitation != "" {
 		return
 	}
@@ -655,11 +687,17 @@ func (d *detRun) scanAppUpdates(ctx context.Context) {
 }
 
 func (d *detRun) health(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
 	d.heading("det.h_health")
 	if bat, _ := batteryInfo(ctx); bat != nil && bat.Supported {
 		d.rep().Check(ui.MarkOK, i18n.T("det.battery"), 0, bat.Text())
 	}
 	for _, s := range steps.For(goos) {
+		if ctx.Err() != nil {
+			return
+		}
 		if s.ID != "health" && s.ID != "security" && s.ID != "disk" {
 			continue
 		}
@@ -674,6 +712,9 @@ func (d *detRun) health(ctx context.Context) {
 // the disk and what is outdated. Its last line says what was looked at and
 // what went wrong, and nothing more: it does not call a machine healthy.
 func (d *detRun) quick(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
 	r := d.rep()
 	r.Line(r.Muted(i18n.T("det.quick_intro")))
 	r.Blank()
@@ -684,9 +725,15 @@ func (d *detRun) quick(ctx context.Context) {
 	// same rules as every other step: --dry-run shows it, --yes or an
 	// answer at the terminal allows it.
 	for _, id := range []string{"trash", "thumbnail-cache", "temp-files"} {
+		if ctx.Err() != nil {
+			return
+		}
 		if s, ok := steps.Find(id); ok && s.Available() && !d.cfg.Skipped(s.ID) {
 			d.change(ctx, s, 30*time.Second)
 		}
+	}
+	if ctx.Err() != nil {
+		return
 	}
 	cleaned := len(d.report.StepsRun)
 
@@ -701,6 +748,9 @@ func (d *detRun) quick(ctx context.Context) {
 	// out what skip_steps turned off like any other run.
 	diskSeen, outdatedChecks, checksFailed := false, 0, 0
 	for _, s := range steps.For(goos) {
+		if ctx.Err() != nil {
+			return
+		}
 		outdated := strings.HasSuffix(s.ID, "-outdated")
 		if s.ID != "disk" && !outdated {
 			continue

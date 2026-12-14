@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
@@ -75,7 +76,7 @@ func flagSections(c *cobra.Command) string {
 	var b strings.Builder
 	section := func(title string, fs *pflag.FlagSet) {
 		if fs.HasAvailableFlags() {
-			fmt.Fprintf(&b, "\n\n%s:\n%s", title, strings.TrimRight(fs.FlagUsages(), " \n"))
+			fmt.Fprintf(&b, "\n\n%s:\n%s", title, strings.TrimRight(fs.FlagUsagesWrapped(80), " \n"))
 		}
 	}
 	plain := pflag.NewFlagSet("plain", pflag.ContinueOnError)
@@ -144,7 +145,7 @@ func usageTemplate() string {
 // add in English: the help flag, the help command, the usage template and
 // the errors of a command line that does not parse.
 func finishTree(root *cobra.Command) {
-	root.SetUsageTemplate(usageTemplate() + "\n" + i18n.T("help.ask") + "\n")
+	root.SetUsageTemplate(usageTemplate() + "\n" + ansi.Wordwrap(i18n.T("help.ask"), 80, "") + "\n")
 	root.SetFlagErrorFunc(flagError)
 	root.SetHelpCommand(helpCmd(root))
 	if root.Version != "" && root.Flags().Lookup("version") == nil {

@@ -17,6 +17,7 @@ import (
 	"github.com/lcajigasm/omega/internal/customsteps"
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/llm"
+	"github.com/lcajigasm/omega/internal/quarantine"
 	"github.com/lcajigasm/omega/internal/secrets"
 	"github.com/lcajigasm/omega/internal/steps"
 	"github.com/lcajigasm/omega/internal/ui"
@@ -64,6 +65,7 @@ type DoctorInfo struct {
 		Name string `json:"name"`
 		OK   bool   `json:"ok"`
 	} `json:"provider"`
+	AuditError         string     `json:"audit_error,omitempty"`
 	CustomStepProblems []string   `json:"custom_step_problems"`
 	Steps              []StepInfo `json:"steps"`
 }
@@ -78,6 +80,7 @@ func doctorInfo() DoctorInfo {
 			info.Lines = append(info.Lines, l)
 		}
 	}
+	info.AuditError = facts.auditErr
 	info.Config.Path, info.Config.OK, info.Config.Error = config.Path(), facts.configErr == "", facts.configErr
 	info.Provider.Name, info.Provider.OK = facts.provider, facts.providerOK
 	info.CustomStepProblems = append(info.CustomStepProblems, facts.custom...)
@@ -89,6 +92,7 @@ func doctorInfo() DoctorInfo {
 
 // doctorFacts is what the doctor found, beside the lines it wrote.
 type doctorFacts struct {
+	auditErr   string
 	configErr  string // why the configuration is not usable, or ""
 	provider   string
 	providerOK bool
@@ -189,17 +193,25 @@ func doctorCheck(w io.Writer, withSteps bool) (doctorFacts, error) {
 	doctorVersion(w)
 	doctorWindowsElevated(w)
 	doctorMacAccess(w)
+	auditPath := quarantine.DefaultAuditPath()
+	if err := quarantine.CheckAudit(auditPath); err != nil {
+		facts.auditErr = err.Error()
+		doctorLine(w, ui.MarkErr, fmt.Sprintf("%s: %v", auditPath, err))
+		problems++
+	} else {
+		doctorLine(w, ui.MarkOK, auditPath)
+	}
 	cfg, err := config.Load()
 	if err != nil {
-		facts.configErr = err.Error()
+		facts.configErr = secrets.Scrub(err.Error())
 		doctorLine(w, ui.MarkErr, i18n.T("doctor.config_bad", err.Error()))
 		if withSteps {
 			fmt.Fprint(w, doctorSteps(config.Default()))
 		}
-		return facts, fmt.Errorf("%s", i18n.N("doctor.failed", 1))
+		return facts, fmt.Errorf("%s", i18n.N("doctor.failed", problems+1))
 	}
 	if err := cfg.Validate(); err != nil {
-		facts.configErr = err.Error()
+		facts.configErr = secrets.Scrub(err.Error())
 		doctorLine(w, ui.MarkErr, i18n.T("doctor.config_bad", err.Error()))
 		problems++
 	} else {
@@ -435,6 +447,7 @@ func doctorWindowsElevated(w io.Writer) {
 
 // doctorLine writes one check with its mark: "✓ key: ok (macOS Keychain)".
 func doctorLine(w io.Writer, m ui.Mark, text string) {
+	text = secrets.Scrub(text)
 	r := ui.NewReport(w)
 	label, rest, ok := strings.Cut(text, ":")
 	if ok && len([]rune(label)) <= 14 {

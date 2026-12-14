@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/lcajigasm/omega/internal/config"
+	"github.com/lcajigasm/omega/internal/secrets"
 )
 
 const (
@@ -38,6 +39,8 @@ var allowed = map[string]bool{
 // nameOK is a second gate in front of the allowlist: slashes, spaces and
 // home shortcuts never match, even if a name were added by mistake.
 var nameOK = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+
+var versionOK = regexp.MustCompile(`^v?[0-9]+(?:\.[0-9]+){0,2}(?:-(?:alpha|beta|rc)[.0-9]*)?$`)
 
 // Event is one line of telemetry.jsonl.
 type Event struct {
@@ -67,9 +70,9 @@ func Record(consent, name, version string) error {
 	}
 	name = strings.TrimSpace(name)
 	if !nameOK.MatchString(name) || strings.ContainsAny(name, "/\\~ ") || !allowed[name] {
-		return fmt.Errorf("telemetry: event %q is not recorded", name)
+		return fmt.Errorf("telemetry: event is not recorded")
 	}
-	if version == "" {
+	if !versionOK.MatchString(version) {
 		version = "dev"
 	}
 	line, err := json.Marshal(Event{
@@ -80,16 +83,16 @@ func Record(consent, name, version string) error {
 		Time:    time.Now().UTC().Format(time.RFC3339),
 	})
 	if err != nil {
-		return err
+		return secrets.ScrubError(err)
 	}
 	if err := os.MkdirAll(config.StateDir(), 0o700); err != nil {
-		return err
+		return secrets.ScrubError(err)
 	}
 	f, err := os.OpenFile(Path(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
-		return err
+		return secrets.ScrubError(err)
 	}
 	defer f.Close()
 	_, err = f.Write(append(line, '\n'))
-	return err
+	return secrets.ScrubError(err)
 }

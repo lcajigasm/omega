@@ -10,7 +10,6 @@ import (
 
 	"github.com/lcajigasm/omega/internal/cleaner"
 	"github.com/lcajigasm/omega/internal/i18n"
-	"github.com/lcajigasm/omega/internal/quarantine"
 	"github.com/lcajigasm/omega/internal/ui"
 )
 
@@ -57,6 +56,7 @@ func uninstallCmd() *cobra.Command {
 
 			question := i18n.T("uninstall.ask_trash")
 			if runtime.GOOS == "windows" {
+				r.Check(ui.MarkWarn, i18n.T("cleanup.permanent"), 0, "")
 				question = i18n.T("uninstall.ask_delete")
 			}
 			if !yes {
@@ -75,7 +75,10 @@ func uninstallCmd() *cobra.Command {
 			if app.AppBundle != "" {
 				paths = append([]string{app.AppBundle}, paths...)
 			}
-			journal, _ := quarantine.OpenDefault()
+			journal, err := cleaner.OpenCleanupJournal()
+			if err != nil {
+				return err
+			}
 			for _, p := range paths {
 				dest, err := cleaner.RemoveJournaled(journal, p, "uninstall")
 				switch {

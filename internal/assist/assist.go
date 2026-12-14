@@ -63,8 +63,9 @@ type Check struct {
 	Note        string `json:"note,omitempty"`
 	Blocked     string `json:"blocked,omitempty"` // why it cannot be changed right now
 
-	set   func(value string) (string, error)
-	clean func() (string, error)
+	set       func(value string) (string, error)
+	clean     func() (string, error)
+	selection *limitSelection
 }
 
 // Settable reports whether Apply can change the check.

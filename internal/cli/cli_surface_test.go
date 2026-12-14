@@ -83,8 +83,8 @@ func TestHelpText(t *testing.T) {
 			t.Errorf("%s: --model shows the value as %q (%s)", lang, name, usage)
 		}
 		long := i18n.T("cli.long")
-		if !strings.Contains(long, "\n  quick ") || !strings.Contains(long, "\n  health ") {
-			t.Errorf("%s: the long help leaves out quick or health", lang)
+		if !strings.Contains(long, "omega clean --no-ai --dry-run") || !strings.Contains(long, "omega health --no-ai") {
+			t.Errorf("%s: missing offline examples", lang)
 		}
 	}
 	i18n.Init("en")

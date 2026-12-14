@@ -11,6 +11,7 @@ import (
 )
 
 func TestSessionPanel(t *testing.T) {
+	terminalProfile(t, "xterm-256color", "")
 	m := testModel(t)
 	m.panel = true
 	m.header.Task, m.header.Model = "full", "fast-model"
@@ -103,6 +104,7 @@ func TestHelpCardFitsASmallTerminal(t *testing.T) {
 }
 
 func TestMenu(t *testing.T) {
+	terminalProfile(t, "xterm-256color", "")
 	testModel(t) // language and state dirs
 	key := func(m *menuModel, k tea.KeyType) tea.Cmd { _, cmd := m.Update(tea.KeyMsg{Type: k}); return cmd }
 	typeIn := func(m *menuModel, text string) {

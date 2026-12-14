@@ -2,7 +2,9 @@ package cli
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -18,13 +20,13 @@ import (
 	"github.com/lcajigasm/omega/internal/assist"
 	"github.com/lcajigasm/omega/internal/display"
 	"github.com/lcajigasm/omega/internal/i18n"
+	"github.com/lcajigasm/omega/internal/secrets"
 )
 
 // omega mcp is a Model Context Protocol server on stdin and stdout, so AI
 // agents (Claude Code, Claude Desktop, Codex, Cursor, Gemini CLI, VS Code)
-// can use omega instead of improvising commands. Each tool runs an omega
-// command, the same one a person would type, with no terminal: nothing it
-// starts can wait for an answer. What only reads is marked read-only; what
+// can use omega instead of improvising commands. Commands run without a terminal,
+// so nothing they start can wait for an answer. What only reads is marked read-only; what
 // writes a setting keeps a copy of the file first; what removes files is
 // marked destructive and only says what it would do unless asked again.
 // The model never gets a way to run an arbitrary command or omega task.
@@ -34,8 +36,8 @@ import (
 //  - modify configuration files (with backup copies)
 //  - query system state (read-only)
 //  - run disk cleanup with dry_run=true as the default; actual removal
-//    requires the agent to pass dry_run=false explicitly AND the user to
-//    confirm via the disk limits enforce flow.
+//    requires the agent to pass dry_run=false explicitly with a current
+//    preview ID after obtaining user approval.
 // No MCP tool exposes: rm, purge, delete, approve-by-typing, or arbitrary
 // shell execution. Adding a permanent-purge tool to this list is a security
 // violation, not a feature.
@@ -118,6 +120,7 @@ func word(args map[string]any, key string, required bool) (string, error) {
 }
 
 func mcpTools() []mcpTool {
+	var approval cleanupApproval
 	return []mcpTool{
 		{
 			Name: "omega_disk_limits", Title: "Disk limits",
@@ -156,6 +159,9 @@ func mcpTools() []mcpTool {
 				if err != nil {
 					return "", err
 				}
+				if v == "now" {
+					return "", fmt.Errorf("use omega_free_space for cleanup")
+				}
 				return runOmega(ctx, "disk", "limits", "set", id, v)
 			},
 		},
@@ -189,15 +195,10 @@ func mcpTools() []mcpTool {
 		},
 		{
 			Name: "omega_free_space", Title: "Free space within the limits",
-			Description: "Removes the old versions updaters leave behind (Claude Code, Cursor's agent...) and empties the folders that are over the budget the user set (Claude Desktop's VM image, app caches, DerivedData), never while their app is open. With dry_run true (the default) it only lists what it would remove; call it again with dry_run false once the user agrees.",
-			InputSchema: schema(map[string]any{"dry_run": map[string]any{"type": "boolean", "description": "Only list what would be freed (default true)"}}),
+			Description: "Removes the old versions updaters leave behind (Claude Code, Cursor's agent...) and empties the folders that are over the budget the user set (Claude Desktop's VM image, app caches, DerivedData), never while their app is open. With dry_run true (the default) it only lists what it would remove; call it again with dry_run false and the returned preview_id after user approval. A changed or expired selection needs a new review.",
+			InputSchema: schema(map[string]any{"dry_run": map[string]any{"type": "boolean", "description": "Preview only (default true)"}, "preview_id": str("Single-use preview ID from this session, required for dry_run false")}),
 			Annotations: writes("Free space within the limits", true),
-			call: func(ctx context.Context, args map[string]any) (string, error) {
-				if v, ok := args["dry_run"].(bool); ok && !v {
-					return runOmega(ctx, "disk", "limits", "enforce", "--yes")
-				}
-				return runOmega(ctx, "disk", "limits", "enforce", "--dry-run")
-			},
+			call:        approval.call,
 		},
 		{
 			Name: "omega_doctor", Title: "omega doctor",
@@ -314,12 +315,11 @@ var runOmega = func(ctx context.Context, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, exe, args...)
 	cmd.Env = append(os.Environ(), "OMEGA_MCP=1", "NO_COLOR=1", "TERM=dumb")
 	cmd.Stdin = nil
-	out, err := cmd.CombinedOutput()
-	text := strings.TrimSpace(stripANSI(string(out)))
-	const max = 60000
-	if r := []rune(text); len(r) > max {
-		text = string(r[:max]) + "\n… (cut)"
-	}
+	var out mcpOutput
+	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.WaitDelay = time.Second
+	err = cmd.Run()
+	text := out.text()
 	if err != nil {
 		if text == "" {
 			return "", err
@@ -355,92 +355,317 @@ type rpcResponse struct {
 	Error   *rpcError       `json:"error,omitempty"`
 }
 
-// serveMCP answers JSON-RPC messages, one per line, until in ends.
+type cleanupApproval struct {
+	id      string
+	expires time.Time
+	plan    assist.LimitPlan
+}
+
+func (a *cleanupApproval) call(ctx context.Context, args map[string]any) (string, error) {
+	dry, _ := args["dry_run"].(bool)
+	if _, ok := args["dry_run"]; !ok || dry {
+		*a = cleanupApproval{}
+		plan, err := assistScan().PreviewLimits(ctx)
+		if err != nil {
+			return "", err
+		}
+		*a = cleanupApproval{rand.Text(), time.Now().Add(5 * time.Minute), plan}
+		return plan.Summary + "\npreview_id: " + a.id, nil
+	}
+	if a.id == "" || args["preview_id"] != a.id || !time.Now().Before(a.expires) {
+		return "", fmt.Errorf("missing, invalid or expired preview_id; preview again and request approval")
+	}
+	approved := *a
+	*a = cleanupApproval{}
+	current, err := assistScan().PreviewLimits(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !time.Now().Before(approved.expires) {
+		return "", fmt.Errorf("preview expired; preview again and request approval")
+	}
+	return approved.plan.Apply(ctx, current)
+}
+
+const mcpMaxOutput = 60000
+
+type mcpOutput struct {
+	buf bytes.Buffer
+	cut bool
+}
+
+// Drain both pipes even after the retained prefix fills. os/exec serializes
+// writes when stdout and stderr share the same comparable writer.
+func (o *mcpOutput) Write(p []byte) (int, error) {
+	n := min(len(p), 4*mcpMaxOutput-o.buf.Len())
+	o.buf.Write(p[:n])
+	o.cut = o.cut || n < len(p)
+	return len(p), nil
+}
+func (o *mcpOutput) text() string {
+	r := []rune(strings.TrimSpace(stripANSI(o.buf.String())))
+	if o.cut || len(r) > mcpMaxOutput {
+		return string(r[:min(len(r), mcpMaxOutput)]) + "\n… (cut)"
+	}
+	return string(r)
+}
+
+func (t mcpTool) validArguments(args map[string]any) bool {
+	required, _ := t.InputSchema["required"].([]string)
+	for _, key := range required {
+		if _, ok := args[key]; !ok {
+			return false
+		}
+	}
+	props := t.InputSchema["properties"].(map[string]any)
+	for k, v := range args {
+		prop, ok := props[k].(map[string]any)
+		if !ok {
+			return false
+		}
+		switch prop["type"] {
+		case "string":
+			if _, ok := v.(string); !ok {
+				return false
+			}
+		case "boolean":
+			if _, ok := v.(bool); !ok {
+				return false
+			}
+		case "integer":
+			if n, ok := v.(float64); !ok || n != float64(int(n)) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func mcpReply(ctx context.Context, req rpcRequest, tools []mcpTool, byName map[string]mcpTool) rpcResponse {
+	resp := rpcResponse{JSONRPC: "2.0", ID: req.ID}
+	invalid := &rpcError{-32602, "invalid params"}
+	var params map[string]json.RawMessage
+	if len(req.Params) > 0 && (json.Unmarshal(req.Params, &params) != nil || params == nil) {
+		resp.Error = invalid
+		return resp
+	}
+	switch req.Method {
+	case "initialize":
+		var p struct {
+			ProtocolVersion string         `json:"protocolVersion"`
+			Capabilities    map[string]any `json:"capabilities"`
+			ClientInfo      *struct {
+				Name    string
+				Version string
+			} `json:"clientInfo"`
+		}
+		if json.Unmarshal(req.Params, &p) != nil || strings.TrimSpace(p.ProtocolVersion) == "" ||
+			string(params["capabilities"]) == "null" ||
+			(params["clientInfo"] != nil && (p.ClientInfo == nil || p.ClientInfo.Name == "" || p.ClientInfo.Version == "")) {
+			resp.Error = invalid
+			break
+		}
+		v := mcpProtocol
+		switch p.ProtocolVersion {
+		case "2024-11-05", "2025-03-26", mcpProtocol:
+			v = p.ProtocolVersion
+		}
+		resp.Result = map[string]any{
+			"protocolVersion": v,
+			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
+			"serverInfo":      map[string]any{"name": "omega", "title": "omega", "version": version},
+			"instructions": "omega maintains this computer. Use omega_docs before guessing an omega command. " +
+				"omega_disk_limits and omega_assistants read; omega_set_limit and omega_apply_check change a tool's configuration " +
+				"(ask the user first); omega_free_space removes files and only lists them unless dry_run is false and a current preview_id is supplied after approval.",
+		}
+	case "ping":
+		resp.Result = map[string]any{}
+	case "tools/list":
+		var cursor string
+		if raw := params["cursor"]; raw != nil && (string(raw) == "null" || json.Unmarshal(raw, &cursor) != nil) {
+			resp.Error = invalid
+			break
+		}
+		resp.Result = map[string]any{"tools": tools}
+	case "tools/call":
+		var p struct {
+			Name      string         `json:"name"`
+			Arguments map[string]any `json:"arguments"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			resp.Error = &rpcError{-32602, "invalid params"}
+			break
+		}
+		t, ok := byName[p.Name]
+		if !ok {
+			resp.Error = &rpcError{-32602, "unknown tool " + secrets.Scrub(display.SafeText(p.Name))}
+			break
+		}
+		if string(params["arguments"]) == "null" || !t.validArguments(p.Arguments) {
+			resp.Error = invalid
+			break
+		}
+		text, err := t.call(ctx, p.Arguments)
+		isErr := err != nil
+		if isErr {
+			text = err.Error()
+		}
+		// Sanitize agent-visible output to prevent escape injection.
+		text = secrets.Scrub(display.SafeText(text))
+		resp.Result = map[string]any{"content": []map[string]any{{"type": "text", "text": text}}, "isError": isErr}
+	default:
+		resp.Error = &rpcError{-32601, "method not found: " + secrets.Scrub(display.SafeText(req.Method))}
+	}
+
+	return resp
+}
+
+func mcpID(raw json.RawMessage) string {
+	var s string
+	if len(raw) > 0 && raw[0] == '"' && json.Unmarshal(raw, &s) == nil {
+		return "s" + s
+	}
+	if _, err := strconv.ParseInt(string(raw), 10, 64); err == nil {
+		return "n" + string(raw)
+	}
+	return ""
+}
+
+// Only the event loop writes responses and owns pending. Tool calls run in
+// order on one worker, leaving the reader free for ping and cancellation.
 func serveMCP(ctx context.Context, in io.Reader, out io.Writer) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	ctx, cancel := context.WithCancel(ctx)
 	tools := mcpTools()
 	byName := map[string]mcpTool{}
 	for _, t := range tools {
 		byName[t.Name] = t
 	}
 	enc := json.NewEncoder(out)
-	sc := bufio.NewScanner(in)
-	sc.Buffer(make([]byte, 1<<20), 16<<20)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
-			continue
+	lines := make(chan string)
+	scanned := make(chan error, 1)
+	go func() {
+		sc := bufio.NewScanner(in)
+		sc.Buffer(make([]byte, 64<<10), 16<<20)
+		for sc.Scan() {
+			select {
+			case lines <- sc.Text():
+			case <-ctx.Done():
+				return
+			}
 		}
-		var req rpcRequest
-		if err := json.Unmarshal([]byte(line), &req); err != nil {
-			enc.Encode(rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{-32700, "parse error"}})
-			continue
+		scanned <- sc.Err()
+	}()
+	type call struct {
+		req    rpcRequest
+		ctx    context.Context
+		cancel context.CancelFunc
+	}
+	jobs := make(chan call, 8)
+	results := make(chan rpcResponse)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case job := <-jobs:
+				resp := rpcResponse{ID: job.req.ID}
+				if job.ctx.Err() == nil {
+					resp = mcpReply(job.ctx, job.req, tools, byName)
+				}
+				select {
+				case results <- resp:
+				case <-ctx.Done():
+					return
+				}
+			}
 		}
-		// A notification gets no answer.
-		if len(req.ID) == 0 || string(req.ID) == "null" {
-			continue
+	}()
+	defer func() {
+		cancel()
+		if closer, ok := in.(io.Closer); ok {
+			_ = closer.Close()
 		}
-		resp := rpcResponse{JSONRPC: "2.0", ID: req.ID}
-		switch req.Method {
-		case "initialize":
-			var p struct {
-				ProtocolVersion string `json:"protocolVersion"`
+		<-done
+	}()
+	pending := map[string]call{}
+	for {
+		var resp rpcResponse
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case err := <-scanned:
+			return err
+		case resp = <-results:
+			key := mcpID(resp.ID)
+			job := pending[key]
+			delete(pending, key)
+			cancelled := job.ctx.Err() != nil
+			job.cancel()
+			if cancelled {
+				continue
 			}
-			json.Unmarshal(req.Params, &p)
-			v := mcpProtocol
-			if p.ProtocolVersion != "" && p.ProtocolVersion <= mcpProtocol {
-				v = p.ProtocolVersion
+		case line := <-lines:
+			if strings.TrimSpace(line) == "" {
+				continue
 			}
-			resp.Result = map[string]any{
-				"protocolVersion": v,
-				"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
-				"serverInfo":      map[string]any{"name": "omega", "title": "omega", "version": version},
-				"instructions": "omega maintains this computer. Use omega_docs before guessing an omega command. " +
-					"omega_disk_limits and omega_assistants read; omega_set_limit and omega_apply_check change a tool's configuration " +
-					"(ask the user first); omega_free_space removes files and only lists them unless dry_run is false.",
-			}
-		case "ping":
-			resp.Result = map[string]any{}
-		case "tools/list":
-			// Sanitize tool metadata to prevent escape injection.
-			for i := range tools {
-				tools[i].Name = display.SafeText(tools[i].Name)
-				tools[i].Title = display.SafeText(tools[i].Title)
-			}
-			resp.Result = map[string]any{"tools": tools}
-		case "tools/call":
-			var p struct {
-				Name      string         `json:"name"`
-				Arguments map[string]any `json:"arguments"`
-			}
-			if err := json.Unmarshal(req.Params, &p); err != nil {
-				resp.Error = &rpcError{-32602, "invalid params"}
+			var req rpcRequest
+			resp.JSONRPC = "2.0"
+			if !json.Valid([]byte(line)) {
+				resp.Error = &rpcError{-32700, "parse error"}
 				break
 			}
-			t, ok := byName[p.Name]
-			if !ok {
-				resp.Error = &rpcError{-32602, "unknown tool " + p.Name}
+			if json.Unmarshal([]byte(line), &req) != nil || req.JSONRPC != "2.0" || req.Method == "" {
+				resp.Error = &rpcError{-32600, "invalid request"}
 				break
 			}
-			if p.Arguments == nil {
-				p.Arguments = map[string]any{}
+			if len(req.ID) == 0 || string(req.ID) == "null" {
+				if req.Method == "notifications/cancelled" {
+					var p struct {
+						RequestID json.RawMessage `json:"requestId"`
+					}
+					if json.Unmarshal(req.Params, &p) == nil {
+						if job, ok := pending[mcpID(p.RequestID)]; ok {
+							job.cancel()
+						}
+					}
+				}
+				continue
 			}
-			text, err := t.call(ctx, p.Arguments)
-			isErr := err != nil
-			if isErr {
-				text = err.Error()
+			resp.ID = req.ID
+			key := mcpID(req.ID)
+			if key == "" {
+				resp.ID = nil
+				resp.Error = &rpcError{-32600, "invalid request id"}
+				break
 			}
-			// Sanitize agent-visible output to prevent escape injection.
-			text = display.SafeText(text)
-			resp.Result = map[string]any{"content": []map[string]any{{"type": "text", "text": text}}, "isError": isErr}
-		default:
-			resp.Error = &rpcError{-32601, "method not found: " + req.Method}
+			if _, exists := pending[key]; exists {
+				resp.Error = &rpcError{-32600, "duplicate request id"}
+				break
+			}
+			if req.Method != "tools/call" {
+				resp = mcpReply(ctx, req, tools, byName)
+				break
+			}
+			child, stop := context.WithCancel(ctx)
+			job := call{req, child, stop}
+			select {
+			case jobs <- job:
+				pending[key] = job
+				continue
+			default:
+				stop()
+				resp.Error = &rpcError{-32000, "too many pending calls"}
+			}
 		}
 		if err := enc.Encode(resp); err != nil {
 			return err
 		}
 	}
-	return sc.Err()
 }
