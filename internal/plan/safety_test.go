@@ -109,9 +109,16 @@ func TestProtectedSave(t *testing.T) {
 	if err := p.SaveLatest(); err != nil {
 		t.Fatal(err)
 	}
-	next, _ := os.Stat(path)
-	if os.SameFile(fi, next) {
+	next, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Windows MoveFileEx(REPLACE) may keep the destination's file index.
+	if runtime.GOOS != "windows" && os.SameFile(fi, next) {
 		t.Fatal("in-place update")
+	}
+	if runtime.GOOS == "windows" {
+		return // creating symlinks needs elevation or developer mode
 	}
 	if err := os.Rename(path, path+".old"); err != nil {
 		t.Fatal(err)
