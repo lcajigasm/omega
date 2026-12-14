@@ -3,7 +3,10 @@ import OmegaKit
 
 struct MonitorSnap: Sendable {
     var freePct: Double = 0
+    var freeBytes: UInt64 = 0
+    var totalBytes: UInt64 = 0
     var freeHuman: String = "—"
+    var totalHuman: String = "—"
     var lastRun: String?
     var planActions: Int = 0
     var alert: String?
@@ -27,32 +30,26 @@ struct MonitorSnap: Sendable {
     var menuLabel: String {
         MonitorUtil.menuTitle(freePct: freePct, alert: alert)
     }
+
+    var usedFraction: Double {
+        guard totalBytes > 0 else { return 0 }
+        return max(0, min(1, 1.0 - (Double(freeBytes) / Double(totalBytes))))
+    }
 }
 
 extension MonitorSnap {
     init(_ raw: MonitorDTO) {
-        freePct = raw.freePct
+        freePct = raw.free_pct ?? 0
+        freeBytes = raw.free_bytes ?? 0
+        totalBytes = raw.total_bytes ?? 0
         alert = raw.alert
-        lastRun = raw.lastRun
-        planActions = raw.planActions
-        if raw.freeBytes > 0 {
-            freeHuman = ByteCountFormatter.string(fromByteCount: Int64(raw.freeBytes), countStyle: .file)
+        lastRun = raw.last_run
+        planActions = raw.plan_actions ?? 0
+        if freeBytes > 0 {
+            freeHuman = ByteCountFormatter.string(fromByteCount: Int64(freeBytes), countStyle: .file)
         }
-    }
-}
-
-struct MonitorDTO: Decodable, Sendable {
-    var freeBytes: UInt64 = 0
-    var freePct: Double = 0
-    var lastRun: String?
-    var planActions: Int = 0
-    var alert: String?
-
-    enum CodingKeys: String, CodingKey {
-        case freeBytes = "free_bytes"
-        case freePct = "free_pct"
-        case lastRun = "last_run"
-        case planActions = "plan_actions"
-        case alert
+        if totalBytes > 0 {
+            totalHuman = ByteCountFormatter.string(fromByteCount: Int64(totalBytes), countStyle: .file)
+        }
     }
 }

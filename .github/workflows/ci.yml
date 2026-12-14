@@ -346,6 +346,27 @@ jobs:
         run: make gui
       - name: gui bridge
         run: make gui-bridge
+      - name: native linux gtk4 + libadwaita gui
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev libjson-glib-dev pkg-config
+          make -C linux test
+          make gui-linux
+          test -x bin/omega-gui
+          test -x bin/omega-gui-bridge
+      - name: native windows winui3 gui and tests
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet test windows/Omega.Core.Tests/Omega.Core.Tests.csproj -c Release
+          pwsh -NoProfile -File scripts/package_windows.ps1 -Version ci -Arch amd64 -OutDir bin
+          if (-not (Test-Path bin/omega-gui-win-amd64/omega-gui.exe)) { throw 'missing omega-gui.exe' }
+          if (-not (Test-Path bin/omega-gui-win-amd64/omega-gui-bridge.exe)) { throw 'missing omega-gui-bridge.exe' }
       - name: gui bundle
         # Native SwiftUI Omega.app is what macOS releases and the cask ship.
         if: runner.os == 'macOS'

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -151,11 +152,14 @@ func TestDispatchConfirmPasswordStopWithBridge(t *testing.T) {
 	f := &fakeAgent{events: make(chan agent.Event, 8)}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	var eventsMu sync.Mutex
 	var events bytes.Buffer
 	emit := func(m gui.Message) {
 		b, _ := json.Marshal(m)
+		eventsMu.Lock()
 		events.Write(b)
 		events.WriteByte('\n')
+		eventsMu.Unlock()
 	}
 	b := gui.New(ctx, f, emit)
 	app.AttachSession(b, cancel)
@@ -163,7 +167,7 @@ func TestDispatchConfirmPasswordStopWithBridge(t *testing.T) {
 
 	confirm := agent.Event{Kind: agent.EvConfirm, Tool: "run_command", Command: "rm x", Risk: safety.Dangerous, Reply: make(chan agent.Decision, 1)}
 	f.events <- confirm
-	waitMessage(t, &events, "confirm")
+	waitMessage(t, &eventsMu, &events, "confirm")
 
 	if _, err := dispatch(app, "Confirm", json.RawMessage(`[1,"deny"]`)); err != nil {
 		t.Fatalf("Confirm: %v", err)
@@ -179,7 +183,7 @@ func TestDispatchConfirmPasswordStopWithBridge(t *testing.T) {
 
 	secret := make(chan string, 1)
 	f.events <- agent.Event{Kind: agent.EvPassword, Text: "Password:", Secret: secret}
-	waitMessage(t, &events, "password")
+	waitMessage(t, &eventsMu, &events, "password")
 
 	if _, err := dispatch(app, "Password", json.RawMessage(`[2,"hunter2"]`)); err != nil {
 		t.Fatalf("Password: %v", err)
@@ -207,11 +211,14 @@ func (f *fakeAgent) Input() chan<- string       { return nil }
 func (f *fakeAgent) Mode() agent.Mode           { return agent.ModeAsk }
 func (f *fakeAgent) SetMode(agent.Mode)         {}
 
-func waitMessage(t *testing.T, buf *bytes.Buffer, kind string) {
+func waitMessage(t *testing.T, mu *sync.Mutex, buf *bytes.Buffer, kind string) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		for _, line := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
+		mu.Lock()
+		snapshot := buf.String()
+		mu.Unlock()
+		for _, line := range strings.Split(strings.TrimSpace(snapshot), "\n") {
 			if line == "" {
 				continue
 			}
@@ -225,7 +232,10 @@ func waitMessage(t *testing.T, buf *bytes.Buffer, kind string) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatalf("no %q message in\n%s", kind, buf.String())
+	mu.Lock()
+	snapshot := buf.String()
+	mu.Unlock()
+	t.Fatalf("no %q message in\n%s", kind, snapshot)
 }
 
 func TestProtocolEncodeErrors(t *testing.T) {
@@ -265,5 +275,35 @@ func TestDispatchConfirmWrongID(t *testing.T) {
 	_, err := dispatch(app, "Confirm", json.RawMessage(`[99,"approve"]`))
 	if err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+func TestConcurrentDispatch(t *testing.T) {
+	cli.Init("test")
+	app := guiapp.New(true)
+	in := strings.NewReader(
+		`{"kind":"req","id":10,"method":"Info","params":[]}` + "\n" +
+			`{"kind":"req","id":11,"method":"Monitor","params":[]}` + "\n" +
+			`{"kind":"req","id":12,"method":"Busy","params":[]}` + "\n",
+	)
+	var out bytes.Buffer
+	if err := (&Server{App: app, In: in, Out: &out}).Run(); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[int]bool{}
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		var env Envelope
+		if err := json.Unmarshal([]byte(line), &env); err != nil {
+			t.Fatalf("decode %q: %v", line, err)
+		}
+		if env.Kind != "res" || env.Error != "" {
+			t.Fatalf("unexpected envelope: %+v", env)
+		}
+		seen[env.ID] = true
+	}
+	for _, id := range []int{10, 11, 12} {
+		if !seen[id] {
+			t.Fatalf("missing response id=%d in:\n%s", id, out.String())
+		}
 	}
 }

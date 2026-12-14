@@ -1,3 +1,5 @@
+import AppKit
+import OmegaKit
 import SwiftUI
 
 struct RootView: View {
@@ -6,36 +8,71 @@ struct RootView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $state.nav) {
-                Section {
-                    ForEach(NavItem.allCases) { item in
-                        Label(state.t(item.titleKey), systemImage: item.systemImage)
-                            .tag(item)
+                Section("Workspace") {
+                    ForEach(NavItem.workspaceItems) { item in
+                        sidebarRow(item)
+                    }
+                }
+                Section("Maintenance") {
+                    ForEach(NavItem.maintenanceItems) { item in
+                        sidebarRow(item)
+                    }
+                }
+                Section("System") {
+                    ForEach(NavItem.systemItems) { item in
+                        sidebarRow(item)
                     }
                 }
                 if let info = state.info {
                     Section {
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(info.ready ? Color.green : Color.orange)
-                                .frame(width: 8, height: 8)
-                            Text(info.provider.isEmpty ? "—" : info.provider)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                        Button {
+                            state.nav = .settings
+                        } label: {
+                            HStack(spacing: 8) {
+                                Circle()
+                                    .fill(info.ready ? Color.green : Color.orange)
+                                    .frame(width: 8, height: 8)
+                                Text(info.provider.isEmpty ? "—" : info.provider)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                            }
                         }
-                        Text("v\(info.version)")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                        if info.demo {
-                            Text(state.t("gui.demo"))
+                        .buttonStyle(.plain)
+
+                        if state.monitor.freePct > 0 {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text("Disk")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                    Spacer()
+                                    Text(state.monitor.freeHuman + " free")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                ProgressView(value: state.monitor.usedFraction)
+                                    .tint(state.monitor.alert == "critical" ? .red : (state.monitor.alert == "low" ? .orange : .accentColor))
+                            }
+                        }
+
+                        HStack {
+                            Text("v\(info.version)")
                                 .font(.caption2)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.orange.opacity(0.2), in: Capsule())
+                                .foregroundStyle(.tertiary)
+                            Spacer()
+                            if info.demo {
+                                Text(state.t("gui.demo", fallback: "Demo"))
+                                    .font(.caption2.weight(.medium))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.orange.opacity(0.2), in: Capsule())
+                            }
                         }
                     }
                 }
             }
-            .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
+            .navigationSplitViewColumnWidth(min: 190, ideal: 215, max: 270)
             .listStyle(.sidebar)
         } detail: {
             Group {
@@ -52,17 +89,78 @@ struct RootView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .overlay(alignment: .bottom) {
-            if let err = state.errorText {
-                Text(err)
-                    .padding(10)
-                    .background(.red.opacity(0.9), in: RoundedRectangle(cornerRadius: 8))
-                    .foregroundStyle(.white)
-                    .padding()
-                    .onTapGesture { state.errorText = nil }
+            .navigationTitle(state.t(state.nav.titleKey))
+            .toolbar {
+                ToolbarItem(placement: .automatic) {
+                    Button {
+                        Task { await state.refreshCurrentView() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .help("Refresh (⌘R)")
+                }
             }
         }
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 8) {
+                if let toast = state.toastText {
+                    Text(toast)
+                        .font(.callout.weight(.medium))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.regularMaterial, in: Capsule())
+                        .shadow(radius: 4)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                if let err = state.errorText {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                        Text(err)
+                            .lineLimit(3)
+                        Button {
+                            state.errorText = nil
+                        } label: {
+                            Image(systemName: "xmark")
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(.red.opacity(0.92), in: RoundedRectangle(cornerRadius: 10))
+                    .foregroundStyle(.white)
+                    .shadow(radius: 6)
+                }
+            }
+            .padding()
+            .animation(.easeInOut(duration: 0.2), value: state.toastText)
+            .animation(.easeInOut(duration: 0.2), value: state.errorText)
+        }
+    }
+
+    @ViewBuilder
+    private func sidebarRow(_ item: NavItem) -> some View {
+        HStack {
+            Label(state.t(item.titleKey), systemImage: item.systemImage)
+            Spacer()
+            if item == .session && state.sessionRunning {
+                Circle()
+                    .fill(Color.accentColor)
+                    .frame(width: 7, height: 7)
+            } else if item == .configure && state.configurePendingCount > 0 {
+                Text("\(state.configurePendingCount)")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(Color.orange.opacity(0.25), in: Capsule())
+            } else if item == .agents && state.agentsLeftoverCount > 0 {
+                Text("\(state.agentsLeftoverCount)")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(Color.orange.opacity(0.25), in: Capsule())
+            }
+        }
+        .tag(item)
     }
 }
 
@@ -72,99 +170,160 @@ struct HomeView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(state.t("gui.home.title"))
+                    Text(state.t("gui.home.title", fallback: "omega"))
                         .font(.largeTitle.weight(.semibold))
                     Text(state.info?.tagline ?? "")
+                        .font(.title3)
                         .foregroundStyle(.secondary)
                     if let last = state.info?.lastRun, !last.isEmpty {
-                        Text(last)
+                        Text("\(state.t("gui.home.last_run", fallback: "Last run")): \(last)")
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                     }
                 }
 
+                if !state.providerReady {
+                    HStack(alignment: .center, spacing: 12) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.title2)
+                            .foregroundStyle(.orange)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(state.t("gui.home.need_setup", fallback: "Configure an AI provider to start."))
+                                .font(.headline)
+                        }
+                        Spacer()
+                        Button(state.t("gui.setup_open", fallback: "Open Settings")) {
+                            state.nav = .settings
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .padding(14)
+                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                }
+
                 if state.info?.lastRun?.isEmpty != false && !tourDone {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(state.t("gui.home.tour.title")).font(.headline)
-                        Text(state.t("gui.home.tour.body")).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            Button(state.t("gui.home.tour.provider")) { state.nav = .settings }
-                            Button(state.t("gui.home.tour.look")) {
+                            Label(state.t("gui.home.tour.title", fallback: "Getting started"), systemImage: "sparkles")
+                                .font(.headline)
+                            Spacer()
+                            Button(state.t("gui.home.tour.dismiss", fallback: "Dismiss")) { tourDone = true }
+                                .buttonStyle(.borderless)
+                        }
+                        Text(state.t("gui.home.tour.body", fallback: "Choose a provider or run a read-only analysis first."))
+                            .foregroundStyle(.secondary)
+                        HStack(spacing: 10) {
+                            Button(state.t("gui.home.tour.provider", fallback: "Provider")) { state.nav = .settings }
+                            Button(state.t("gui.home.tour.look", fallback: "Analyze")) {
                                 tourDone = true
                                 Task { await state.startTask("analyze") }
                             }
-                                .disabled(!state.canStart)
-                            Button(state.t("gui.home.tour.tidy")) {
+                            .disabled(!state.canStart)
+                            Button(state.t("gui.home.tour.tidy", fallback: "Quick maintenance")) {
                                 tourDone = true
                                 Task { await state.startTask("quick") }
                             }
-                                .disabled(!state.canStart)
-                            Spacer()
-                            Button(state.t("gui.home.tour.dismiss")) { tourDone = true }
-                        }
-                    }
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-                }
-
-                if !state.providerReady {
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(state.t("gui.home.need_setup"))
-                            Button(state.t("gui.setup_open")) { state.nav = .settings }
-                                .buttonStyle(.borderedProminent)
-                        }
-                    }
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-                }
-
-                Toggle(isOn: $state.dryRun) {
-                    Text(state.t("gui.dry_run"))
-                }
-                .toggleStyle(.checkbox)
-
-                if let tasks = state.info?.tasks {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12)], spacing: 12) {
-                        ForEach(tasks) { task in
-                            Button {
-                                Task { await state.startTask(task.id) }
-                            } label: {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(task.title)
-                                        .font(.headline)
-                                        .foregroundStyle(.primary)
-                                    Text(task.detail)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .multilineTextAlignment(.leading)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(14)
-                                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-                            }
-                            .buttonStyle(.plain)
                             .disabled(!state.canStart)
                         }
                     }
+                    .padding(16)
+                    .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
                 }
 
-                HStack {
-                    TextField(state.t("gui.ask"), text: $state.homeAsk)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit { submitAsk() }
-                    Button("Run") { submitAsk() }
-                        .disabled(state.homeAsk.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.canStart)
+                if let tasks = state.info?.tasks, let lead = tasks.first {
+                    Button {
+                        Task { await state.startTask(lead.id) }
+                    } label: {
+                        HStack(spacing: 16) {
+                            Image(systemName: TaskSymbol.icon(for: lead.id))
+                                .font(.system(size: 28, weight: .medium))
+                                .foregroundStyle(.white)
+                                .frame(width: 48, height: 48)
+                                .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 12))
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(lead.title)
+                                    .font(.title3.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                Text(lead.detail)
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.leading)
+                            }
+                            Spacer()
+                            Label(state.t("gui.home.start", fallback: "Start"), systemImage: "arrow.right")
+                                .font(.callout.weight(.semibold))
+                                .foregroundStyle(Color.accentColor)
+                        }
+                        .padding(16)
+                        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .strokeBorder(Color.accentColor.opacity(0.28), lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!state.canStart)
+
+                    let rest = Array(tasks.dropFirst())
+                    if !rest.isEmpty {
+                        Text(state.t("gui.home.more", fallback: "More tasks"))
+                            .font(.headline)
+                            .foregroundStyle(.secondary)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12)], spacing: 12) {
+                            ForEach(rest) { task in
+                                Button {
+                                    Task { await state.startTask(task.id) }
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        HStack(spacing: 8) {
+                                            Image(systemName: TaskSymbol.icon(for: task.id))
+                                                .foregroundStyle(Color.accentColor)
+                                            Text(task.title)
+                                                .font(.headline)
+                                                .foregroundStyle(.primary)
+                                        }
+                                        Text(task.detail)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .multilineTextAlignment(.leading)
+                                    }
+                                    .frame(maxWidth: .infinity, minHeight: 72, alignment: .topLeading)
+                                    .padding(14)
+                                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10)
+                                            .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(!state.canStart)
+                            }
+                        }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(state.t("gui.home.ask_title", fallback: "Ask anything"))
+                        .font(.headline)
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 10) {
+                        TextField(state.t("gui.ask", fallback: "Describe what you want omega to do…"), text: $state.homeAsk)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit { submitAsk() }
+                        Button(state.t("gui.send", fallback: "Send")) { submitAsk() }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(state.homeAsk.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.canStart)
+                    }
+                    Toggle(isOn: $state.dryRun) {
+                        Text(state.t("gui.dry_run", fallback: "Dry run (make no changes)"))
+                    }
+                    .toggleStyle(.checkbox)
                 }
             }
             .padding(28)
-            .frame(maxWidth: 900, alignment: .leading)
+            .frame(maxWidth: 960, alignment: .leading)
         }
         .background(Color(nsColor: .windowBackgroundColor))
     }
@@ -181,68 +340,119 @@ struct SessionView: View {
     @EnvironmentObject private var state: AppState
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                VStack(alignment: .leading) {
-                    Text(state.sessionInfo.task?.isEmpty == false ? state.sessionInfo.task! : state.t("gui.nav.session"))
-                        .font(.headline)
-                    Text([state.sessionInfo.provider, state.sessionInfo.model, state.sessionInfo.mode]
-                        .compactMap { $0 }
-                        .filter { !$0.isEmpty }
-                        .joined(separator: " · "))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+        if !state.sessionRunning && state.messages.isEmpty {
+            VStack(spacing: 14) {
+                Image(systemName: "text.bubble")
+                    .font(.system(size: 40))
+                    .foregroundStyle(.secondary)
+                Text(state.t("gui.session.none", fallback: "No active session"))
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                Button(state.t("gui.nav.home", fallback: "Home")) {
+                    state.nav = .home
                 }
-                Spacer()
-                if state.sessionRunning {
-                    Picker("", selection: Binding(
-                        get: { state.sessionInfo.mode ?? "ask" },
-                        set: { mode in Task { await state.setMode(mode) } }
-                    )) {
-                        Text(state.t("gui.mode.ask")).tag("ask")
-                        Text(state.t("gui.mode.auto")).tag("auto")
-                        Text(state.t("gui.mode.readonly")).tag("readonly")
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(maxWidth: 280)
-                    Button(state.t("gui.stop"), role: .destructive) {
-                        Task { await state.stopSession() }
-                    }
-                }
+                .buttonStyle(.borderedProminent)
             }
-            .padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(state.sessionInfo.task?.isEmpty == false ? state.sessionInfo.task! : state.t("gui.nav.session"))
+                            .font(.headline)
+                        Text([state.sessionInfo.provider, state.sessionInfo.model, state.sessionInfo.mode]
+                            .compactMap { $0 }
+                            .filter { !$0.isEmpty }
+                            .joined(separator: " · "))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if state.sessionRunning {
+                        Picker("", selection: Binding(
+                            get: { state.sessionInfo.mode ?? "ask" },
+                            set: { mode in Task { await state.setMode(mode) } }
+                        )) {
+                            Text(state.t("gui.mode.ask", fallback: "Ask")).tag("ask")
+                            Text(state.t("gui.mode.auto", fallback: "Auto")).tag("auto")
+                            Text(state.t("gui.mode.readonly", fallback: "Read-only")).tag("readonly")
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(maxWidth: 270)
+                        Button(state.t("gui.stop", fallback: "Stop"), role: .destructive) {
+                            Task { await state.stopSession() }
+                        }
+                        .buttonStyle(.bordered)
+                    } else {
+                        Button(state.t("gui.new", fallback: "New Session")) {
+                            state.newSession()
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
 
-            Divider()
+                Divider()
 
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 10) {
-                        ForEach(state.messages, id: \.rowID) { msg in
-                            MessageRow(msg: msg)
-                                .id(msg.rowID)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 12) {
+                            ForEach(state.messages, id: \.rowID) { msg in
+                                MessageRow(msg: msg)
+                                    .id(msg.rowID)
+                            }
+                        }
+                        .padding(16)
+                    }
+                    .onChange(of: state.messages.count) { _ in
+                        if let last = state.messages.last {
+                            withAnimation(.easeOut(duration: 0.15)) {
+                                proxy.scrollTo(last.rowID, anchor: .bottom)
+                            }
                         }
                     }
-                    .padding()
                 }
-                .onChange(of: state.messages.count) { _ in
-                    if let last = state.messages.last {
-                        withAnimation { proxy.scrollTo(last.rowID, anchor: .bottom) }
+
+                Divider()
+
+                HStack(spacing: 10) {
+                    if state.sessionRunning && !state.sessionIdle {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                    Text(state.sessionStatus)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if let st = state.sessionStats {
+                        let summary = MonitorUtil.formatStats(st)
+                        if !summary.isEmpty {
+                            Text(summary)
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
-            }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+                .background(Color(nsColor: .controlBackgroundColor).opacity(0.6))
 
-            Divider()
-            HStack {
-                TextField(state.t("gui.reply"), text: $state.prompt)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { Task { await state.sendReply() } }
-                    .disabled(!state.sessionRunning)
-                Button(state.t("gui.send")) {
-                    Task { await state.sendReply() }
+                Divider()
+
+                HStack(spacing: 10) {
+                    TextField(state.t("gui.reply", fallback: "Reply to omega…"), text: $state.prompt)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { Task { await state.sendReply() } }
+                        .disabled(!state.sessionRunning)
+                    Button(state.t("gui.send", fallback: "Send")) {
+                        Task { await state.sendReply() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!state.sessionRunning || state.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                .disabled(!state.sessionRunning || state.prompt.isEmpty)
+                .padding(12)
             }
-            .padding()
         }
     }
 }
@@ -251,469 +461,229 @@ struct MessageRow: View {
     @EnvironmentObject private var state: AppState
     let msg: SessionMessage
 
+    private var isAnswered: Bool {
+        if let id = msg.id { return state.answeredIDs.contains(id) }
+        return false
+    }
+
+    private var isExpandedBinding: Binding<Bool> {
+        Binding(
+            get: { !state.collapsedToolRowIDs.contains(msg.rowID) },
+            set: { open in
+                if open { state.collapsedToolRowIDs.remove(msg.rowID) }
+                else { state.collapsedToolRowIDs.insert(msg.rowID) }
+            }
+        )
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             switch msg.kind {
-            case "assistant", "thinking", "error", "denied":
-                Text(msg.text ?? "")
+            case "assistant":
+                markdownText(msg.text ?? "")
                     .textSelection(.enabled)
-                    .foregroundStyle(msg.kind == "error" || msg.kind == "denied" ? .red : .primary)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+            case "thinking":
+                Text(msg.text ?? "")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .italic()
+                    .textSelection(.enabled)
+            case "error", "denied":
+                Label(msg.reason ?? msg.text ?? msg.kind, systemImage: "exclamationmark.octagon.fill")
+                    .foregroundStyle(.red)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
             case "tool_start", "tool_end", "output":
-                VStack(alignment: .leading, spacing: 2) {
-                    Text([msg.tool, msg.command, msg.arg].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " "))
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
+                DisclosureGroup(isExpanded: isExpandedBinding) {
                     if let text = msg.text, !text.isEmpty {
                         Text(text)
                             .font(.system(.caption, design: .monospaced))
                             .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 4)
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: msg.kind == "tool_end"
+                            ? (msg.failed == true ? "xmark.circle.fill" : "checkmark.circle.fill")
+                            : "terminal")
+                            .foregroundStyle(msg.kind == "tool_end" ? (msg.failed == true ? .red : .green) : .secondary)
+                        Text([msg.tool, msg.command, msg.arg].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " "))
+                            .font(.caption.monospaced())
+                            .lineLimit(2)
+                        Spacer()
+                        if let secs = msg.seconds, secs > 0 {
+                            Text(String(format: "%.1fs", secs))
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        if let code = msg.exitCode, msg.kind == "tool_end" && code != 0 {
+                            Text("exit \(code)")
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.red)
+                        }
                     }
                 }
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+                .padding(10)
+                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
             case "confirm":
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(msg.reason ?? msg.command ?? msg.text ?? "")
+                VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Button(state.t("ui.confirm")) {
-                            Task { await state.confirm(id: msg.id ?? 0, decision: "approve") }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        Button(state.t("ui.always_note")) {
-                            Task { await state.confirm(id: msg.id ?? 0, decision: "all") }
-                        }
-                        Button(state.t("ui.denied"), role: .destructive) {
-                            Task { await state.confirm(id: msg.id ?? 0, decision: "deny") }
+                        Label(msg.tool ?? "Confirm", systemImage: "shield.lefthalf.filled")
+                            .font(.headline)
+                        Spacer()
+                        if let risk = msg.risk, !risk.isEmpty {
+                            Text(risk)
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2)
+                                .background(Color.orange.opacity(0.25), in: Capsule())
                         }
                     }
+                    if let cmd = msg.command, !cmd.isEmpty {
+                        Text(cmd)
+                            .font(.system(.callout, design: .monospaced))
+                            .textSelection(.enabled)
+                            .padding(8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+                    }
+                    if let reason = msg.reason ?? msg.text, !reason.isEmpty {
+                        Text(reason).foregroundStyle(.secondary)
+                    }
+                    if !isAnswered {
+                        HStack(spacing: 10) {
+                            Button(state.t("ui.confirm", fallback: "Approve")) {
+                                Task { await state.confirm(id: msg.id ?? 0, decision: "approve") }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            if msg.always != true {
+                                Button(state.t("ui.always_note", fallback: "Approve all")) {
+                                    Task { await state.confirm(id: msg.id ?? 0, decision: "all") }
+                                }
+                            }
+                            Button(state.t("ui.denied", fallback: "Deny"), role: .destructive) {
+                                Task { await state.confirm(id: msg.id ?? 0, decision: "deny") }
+                            }
+                        }
+                    } else {
+                        Label("Answered", systemImage: "checkmark")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                .padding()
-                .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                .padding(14)
+                .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.orange.opacity(0.3)))
             case "choice":
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(msg.text ?? state.t("gui.choose"))
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(msg.text ?? state.t("gui.choose", fallback: "Choose"))
+                        .font(.headline)
                     ForEach(msg.choices ?? []) { c in
                         Toggle(isOn: Binding(
                             get: { state.choicePicks.contains(c.id) },
                             set: { on in
-                                if on { state.choicePicks.insert(c.id) } else { state.choicePicks.remove(c.id) }
+                                if msg.multi != true {
+                                    state.choicePicks = on ? [c.id] : []
+                                } else {
+                                    if on { state.choicePicks.insert(c.id) } else { state.choicePicks.remove(c.id) }
+                                }
                             }
                         )) {
-                            VStack(alignment: .leading) {
-                                Text(c.label)
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack {
+                                    Text(c.label).font(.body.weight(.medium))
+                                    if let impact = c.impact, !impact.isEmpty {
+                                        Text(impact).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
                                 if let d = c.detail, !d.isEmpty {
                                     Text(d).font(.caption).foregroundStyle(.secondary)
                                 }
                             }
                         }
+                        .disabled(isAnswered)
                     }
-                    Button(state.t("gui.choose")) {
-                        let picks = Array(state.choicePicks)
-                        state.choicePicks = []
-                        Task { await state.choose(id: msg.id ?? 0, picks: picks) }
+                    if !isAnswered {
+                        HStack {
+                            Button(state.t("gui.choose", fallback: "Confirm selection")) {
+                                let picks = Array(state.choicePicks)
+                                state.choicePicks = []
+                                Task { await state.choose(id: msg.id ?? 0, picks: picks) }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            Button("Skip") {
+                                state.choicePicks = []
+                                Task { await state.choose(id: msg.id ?? 0, picks: []) }
+                            }
+                        }
+                    } else {
+                        Label("Answered", systemImage: "checkmark")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.borderedProminent)
                 }
-                .padding()
-                .background(Color.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                .padding(14)
+                .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
             case "password":
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(msg.text ?? "Password")
-                    SecureField("Password", text: $state.passwordDraft)
-                    HStack {
-                        Button(state.t("gui.password_ok")) {
-                            let secret = state.passwordDraft
-                            state.passwordDraft = ""
-                            Task { await state.password(id: msg.id ?? 0, secret: secret) }
+                VStack(alignment: .leading, spacing: 10) {
+                    Label(msg.text ?? "Administrator password", systemImage: "lock.fill")
+                        .font(.headline)
+                    if !isAnswered {
+                        SecureField("Password", text: $state.passwordDraft)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit {
+                                let secret = state.passwordDraft
+                                state.passwordDraft = ""
+                                Task { await state.password(id: msg.id ?? 0, secret: secret) }
+                            }
+                        HStack {
+                            Button(state.t("gui.password_ok", fallback: "Submit")) {
+                                let secret = state.passwordDraft
+                                state.passwordDraft = ""
+                                Task { await state.password(id: msg.id ?? 0, secret: secret) }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            Button(state.t("gui.password_no", fallback: "Skip")) {
+                                state.passwordDraft = ""
+                                Task { await state.password(id: msg.id ?? 0, secret: "") }
+                            }
                         }
-                        .buttonStyle(.borderedProminent)
-                        Button(state.t("gui.password_no")) {
-                            state.passwordDraft = ""
-                            Task { await state.password(id: msg.id ?? 0, secret: "") }
-                        }
+                    } else {
+                        Label("Answered", systemImage: "checkmark")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
-                .padding()
-                .background(Color.purple.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-            default:
-                Text("\(msg.kind): \(msg.text ?? "")")
+                .padding(14)
+                .background(Color.purple.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+            case "done", "closed":
+                Label(state.t("gui.done", fallback: "Session finished"), systemImage: "checkmark.seal.fill")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            }
-        }
-    }
-}
-
-struct SystemView: View {
-    @EnvironmentObject private var state: AppState
-
-    var body: some View {
-        List {
-            if let check = state.check {
-                Section(state.t("gui.nav.system")) {
-                    Label(check.ok ? "OK" : "Issues", systemImage: check.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .foregroundStyle(check.ok ? .green : .orange)
-                    ForEach(Array(check.lines.enumerated()), id: \.offset) { _, line in
-                        Text(line).font(.caption.monospaced())
-                    }
-                }
-            }
-            if !state.notes.isEmpty {
-                Section("Notes") {
-                    Text(state.notes).textSelection(.enabled)
-                }
-            }
-            Section("Steps") {
-                ForEach(state.steps) { step in
-                    Toggle(isOn: Binding(
-                        get: { !step.skipped },
-                        set: { on in Task { await state.skipStep(id: step.id, skip: !on) } }
-                    )) {
-                        VStack(alignment: .leading) {
-                            Text(step.name)
-                            Text("\(step.category) · \(step.risk)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
+            default:
+                if let text = msg.text, !text.isEmpty {
+                    Text(text)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
         }
-        .task { await state.loadSystem() }
-    }
-}
-
-struct SettingsView: View {
-    @EnvironmentObject private var state: AppState
-
-    private var selected: ProviderStatus? {
-        state.providers.first { $0.name == state.selectedProvider }
-    }
-
-    var body: some View {
-        Form {
-            Section {
-                Text(state.t("gui.setup"))
-                    .font(.title2.weight(.semibold))
-                Text(state.t("gui.setup_intro"))
-                    .foregroundStyle(.secondary)
-                Picker(state.t("gui.home.provider"), selection: Binding(
-                    get: { state.selectedProvider },
-                    set: { state.selectProvider($0) }
-                )) {
-                    ForEach(state.providers) { p in
-                        Text(p.label + (p.current ? " ★" : "")).tag(p.name)
-                    }
-                }
-                if let p = selected {
-                    if let status = p.status, !status.isEmpty {
-                        Text(status).font(.caption).foregroundStyle(.secondary)
-                    }
-                    if !p.optionalKey || p.asksURL {
-                        SecureField(state.t("gui.password") == "gui.password" ? "API key" : "API key", text: $state.setupKey)
-                    }
-                    if p.asksURL {
-                        TextField("Base URL", text: $state.setupBaseURL)
-                            .textFieldStyle(.roundedBorder)
-                    }
-                    if let url = p.keyURL, !url.isEmpty, let link = URL(string: url) {
-                        Link("Get an API key", destination: link)
-                    }
-                }
-                Button(state.t("gui.save")) {
-                    Task { await state.saveSetup() }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(state.selectedProvider.isEmpty || state.setupBusy)
-                ForEach(state.setupNotes, id: \.self) { note in
-                    Text(note).font(.caption).foregroundStyle(.secondary)
-                }
-            } header: {
-                Text(state.t("gui.setup"))
-            }
-
-            if let s = state.settings {
-                Section {
-                    Picker("Language", selection: Binding(
-                        get: { s.language },
-                        set: { v in Task { await state.setSetting(key: "language", value: v) } }
-                    )) {
-                        ForEach(state.info?.languages ?? []) { lang in
-                            Text(lang.name).tag(lang.code)
-                        }
-                        Text("Auto").tag("auto")
-                    }
-                    Picker("Approval", selection: Binding(
-                        get: { s.approval },
-                        set: { v in Task { await state.setSetting(key: "approval", value: v) } }
-                    )) {
-                        Text(state.t("gui.approval.dangerous")).tag("dangerous")
-                        Text(state.t("gui.approval.all")).tag("all")
-                        Text(state.t("gui.approval.never")).tag("never")
-                    }
-                    LabeledContent("Model", value: s.model)
-                    LabeledContent("Timeout", value: s.timeout)
-                    LabeledContent("Config", value: s.path)
-                        .textSelection(.enabled)
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .padding()
-        .task { await state.loadSettings() }
-    }
-}
-
-struct ToolsView: View {
-    @EnvironmentObject private var state: AppState
-
-    var body: some View {
-        HSplitView {
-            List(selection: $state.selectedTool) {
-                ForEach(state.tools) { tool in
-                    VStack(alignment: .leading) {
-                        Text(tool.title ?? tool.id).font(.headline)
-                        Text(tool.detail ?? "")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .tag(Optional(tool.id))
-                }
-            }
-            .frame(minWidth: 220)
-            VStack(alignment: .leading, spacing: 12) {
-                if let id = state.selectedTool, let tool = state.tools.first(where: { $0.id == id }) {
-                    Text(tool.title ?? id).font(.title2)
-                    Text(tool.command ?? "").font(.caption.monospaced()).foregroundStyle(.secondary)
-                    if let hint = tool.arg, !hint.isEmpty {
-                        TextField(hint, text: $state.toolArg).textFieldStyle(.roundedBorder)
-                    }
-                    Button("Run") {
-                        Task { await state.runTool(id: id, arg: state.toolArg) }
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-                ScrollView {
-                    Text(state.toolOutput)
-                        .font(.system(.body, design: .monospaced))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                }
-            }
-            .padding()
-        }
-        .task { await state.loadTools() }
-    }
-}
-
-struct HistoryView: View {
-    @EnvironmentObject private var state: AppState
-
-    var body: some View {
-        HSplitView {
-            List(selection: $state.selectedRun) {
-                ForEach(state.runs) { run in
-                    VStack(alignment: .leading) {
-                        Text(run.title?.isEmpty == false ? run.title! : run.name)
-                        Text(run.ago ?? run.time ?? "")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .tag(Optional(run.name))
-                }
-            }
-            .frame(minWidth: 220)
-            ScrollView {
-                Text(state.runText)
-                    .font(.system(.body, design: .monospaced))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding()
-                    .textSelection(.enabled)
-            }
-        }
-        .task { await state.loadHistory() }
-        .onChange(of: state.selectedRun) { name in
-            if let name { Task { await state.openRun(name) } }
-        }
-    }
-}
-
-struct SkillsNativeView: View {
-    @EnvironmentObject private var state: AppState
-
-    var body: some View {
-        List {
-            if let agents = state.skillsView?.agents {
-                Section("Agents") {
-                    ForEach(agents) { a in
-                        VStack(alignment: .leading) {
-                            Text(a.name).font(.headline)
-                            Text("\(a.skills) skills · \(a.installed ? "installed" : "missing")")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
-            if let skills = state.skillsView?.skills {
-                Section("Skills") {
-                    ForEach(skills) { s in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(s.name).font(.headline)
-                            if let d = s.description, !d.isEmpty {
-                                Text(d).font(.caption).foregroundStyle(.secondary)
-                            }
-                            HStack {
-                                Button("Update") { Task { await state.skillAction("update", name: s.name) } }
-                                Button("Remove", role: .destructive) { Task { await state.skillAction("remove", name: s.name) } }
-                            }
-                        }
-                    }
-                }
-            }
-            if !state.actionOutput.isEmpty {
-                Section("Output") {
-                    Text(state.actionOutput).font(.caption.monospaced()).textSelection(.enabled)
-                }
-            }
-        }
-        .task { await state.loadSkills() }
-    }
-}
-
-struct ConfigureView: View {
-    @EnvironmentObject private var state: AppState
-
-    var body: some View {
-        List {
-            if let cfg = state.configure {
-                if let disk = cfg.disk_text, !disk.isEmpty {
-                    Section("Disk") {
-                        Text(disk)
-                        if let free = cfg.free_text, !free.isEmpty {
-                            Text(free).foregroundStyle(.secondary)
-                        }
-                        Button("Enforce budgets") { Task { await state.configureEnforce() } }
-                        ForEach(cfg.disk) { c in
-                            configureRow(c)
-                        }
-                    }
-                }
-                Section("Tools") {
-                    ForEach(cfg.tools.filter(\.installed)) { tool in
-                        DisclosureGroup {
-                            ForEach(tool.checks ?? []) { c in
-                                configureRow(c)
-                            }
-                        } label: {
-                            HStack {
-                                Text(tool.name)
-                                if let p = tool.pending, p > 0 {
-                                    Text("\(p)")
-                                        .font(.caption2)
-                                        .padding(.horizontal, 6)
-                                        .background(Color.orange.opacity(0.3), in: Capsule())
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if !state.actionOutput.isEmpty {
-                Section("Output") {
-                    Text(state.actionOutput).font(.caption.monospaced()).textSelection(.enabled)
-                }
-            }
-        }
-        .task { await state.loadConfigure() }
     }
 
     @ViewBuilder
-    private func configureRow(_ c: ConfigureCheck) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(c.title).font(.headline)
-                Spacer()
-                Image(systemName: c.ok ? "checkmark.circle.fill" : "exclamationmark.circle")
-                    .foregroundStyle(c.ok ? .green : .orange)
-            }
-            if let why = c.why, !why.isEmpty {
-                Text(why).font(.caption).foregroundStyle(.secondary)
-            }
-            Text("Now: \(c.current ?? "—")")
-                .font(.caption.monospaced())
-            if let rec = c.recommended, !rec.isEmpty, !c.ok {
-                Text("Recommended: \(rec)").font(.caption)
-                if c.blocked == nil || c.blocked?.isEmpty == true {
-                    Button("Apply") { Task { await state.configureApply(id: c.id) } }
-                } else if let b = c.blocked {
-                    Text(b).font(.caption).foregroundStyle(.red)
-                }
-            }
+    private func markdownText(_ raw: String) -> some View {
+        if let attributed = try? AttributedString(
+            markdown: raw,
+            options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        ) {
+            Text(attributed)
+        } else {
+            Text(raw)
         }
-        .padding(.vertical, 4)
-    }
-}
-
-struct AgentsNativeView: View {
-    @EnvironmentObject private var state: AppState
-
-    var body: some View {
-        List {
-            if let v = state.agentsView {
-                Section {
-                    Text("\(v.count ?? 0) leftovers · \(v.memory ?? "—")")
-                        .foregroundStyle(.secondary)
-                    if (v.count ?? 0) > 0 {
-                        Button("End all leftovers", role: .destructive) {
-                            Task { await state.agentEnd(what: "all", id: "") }
-                        }
-                    }
-                }
-                if !v.sessions.isEmpty {
-                    Section("Open sessions") {
-                        ForEach(v.sessions, id: \.rowID) { s in
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    Text(s.title?.isEmpty == false ? s.title! : (s.agent ?? "session"))
-                                    Text("pid \(s.pid) · \(s.status ?? "")")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Button("End") {
-                                    Task { await state.agentEnd(what: "session", id: "\(s.pid)") }
-                                }
-                            }
-                        }
-                    }
-                }
-                if !v.leftovers.isEmpty {
-                    Section("Leftovers") {
-                        ForEach(v.leftovers) { g in
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    Text(g.title?.isEmpty == false ? g.title! : (g.agent ?? g.id))
-                                    Text([g.memory, g.age].compactMap { $0 }.joined(separator: " · "))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Button("End", role: .destructive) {
-                                    Task { await state.agentEnd(what: "group", id: g.id) }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if !state.actionOutput.isEmpty {
-                Section("Output") {
-                    Text(state.actionOutput).font(.caption.monospaced()).textSelection(.enabled)
-                }
-            }
-        }
-        .task { await state.loadAgents() }
     }
 }

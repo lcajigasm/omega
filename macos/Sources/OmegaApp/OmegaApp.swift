@@ -1,4 +1,5 @@
 import AppKit
+import OmegaKit
 import SwiftUI
 
 @main
@@ -18,7 +19,8 @@ struct OmegaApp: App {
         WindowGroup("omega") {
             RootView()
                 .environmentObject(state)
-                .frame(minWidth: 880, minHeight: 560)
+                .frame(minWidth: 920, minHeight: 600)
+                .background(WindowCloseGuard(state: state))
                 .onAppear {
                     state.start(bridgeURL: Self.bridgeURL(), demo: Self.demo)
                     if Self.menubarOnly {
@@ -35,9 +37,48 @@ struct OmegaApp: App {
                     }
                 }
         }
+        .windowToolbarStyle(.unified)
         .commands {
-            CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .newItem) {
+                Button(state.t("gui.new", fallback: "New Session")) {
+                    state.newSession()
+                }
+                .keyboardShortcut("n", modifiers: .command)
+                .disabled(state.sessionRunning)
+            }
+            CommandMenu("Session") {
+                Button(state.t("gui.stop", fallback: "Stop Session")) {
+                    Task { await state.stopSession() }
+                }
+                .keyboardShortcut(".", modifiers: .command)
+                .disabled(!state.sessionRunning)
+
+                Toggle(state.t("gui.dry_run", fallback: "Dry Run"), isOn: $state.dryRun)
+                    .keyboardShortcut("d", modifiers: [.command, .shift])
+
+                Divider()
+
+                Button("Refresh") {
+                    Task { await state.refreshCurrentView() }
+                }
+                .keyboardShortcut("r", modifiers: .command)
+            }
+            CommandMenu("Navigate") {
+                ForEach(NavItem.allCases) { item in
+                    Button(state.t(item.titleKey)) {
+                        state.nav = item
+                    }
+                    .keyboardShortcut(item.shortcutNumber, modifiers: .command)
+                }
+            }
         }
+
+        Settings {
+            SettingsView()
+                .environmentObject(state)
+                .frame(minWidth: 560, minHeight: 520)
+        }
+
         MenuBarExtra(state.monitor.menuLabel, systemImage: menuIcon) {
             MenuBarView()
                 .environmentObject(state)
@@ -74,13 +115,7 @@ struct OmegaApp: App {
             if fm.isExecutableFile(atPath: sibling.path) {
                 return sibling
             }
-            let macOS = exec.deletingLastPathComponent()
-            let inMacOS = macOS.appendingPathComponent("omega-gui-bridge")
-            if fm.isExecutableFile(atPath: inMacOS.path) {
-                return inMacOS
-            }
         }
-        // Dev: walk up from cwd looking for bin/omega-gui-bridge
         var dir = URL(fileURLWithPath: fm.currentDirectoryPath)
         for _ in 0..<8 {
             let candidate = dir.appendingPathComponent("bin/omega-gui-bridge")
@@ -90,5 +125,51 @@ struct OmegaApp: App {
             dir = dir.deletingLastPathComponent()
         }
         return URL(fileURLWithPath: "/usr/local/bin/omega-gui-bridge")
+    }
+}
+
+/// Intercepts native macOS window close when a session is running and asks via NSAlert.
+private struct WindowCloseGuard: NSViewRepresentable {
+    let state: AppState
+
+    func makeCoordinator() -> Coordinator { Coordinator(state: state) }
+
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        DispatchQueue.main.async {
+            if let win = v.window, win.delegate !== context.coordinator {
+                win.delegate = context.coordinator
+            }
+        }
+        return v
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async {
+            if let win = nsView.window, win.delegate !== context.coordinator {
+                win.delegate = context.coordinator
+            }
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSWindowDelegate {
+        let state: AppState
+        init(state: AppState) { self.state = state }
+
+        func windowShouldClose(_ sender: NSWindow) -> Bool {
+            guard state.sessionRunning else { return true }
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = state.t("gui.quit_ask", fallback: "A session is running. Stop it and close omega?")
+            alert.addButton(withTitle: state.t("gui.quit_no", fallback: "Keep running"))
+            alert.addButton(withTitle: state.t("gui.quit_yes", fallback: "Stop and quit"))
+            let response = alert.runModal()
+            if response == .alertSecondButtonReturn {
+                state.forceQuitSession()
+                return true
+            }
+            return false
+        }
     }
 }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.lcajigasm.omega</id>
+  <name>omega</name>
+  <summary>Native GTK 4 &amp; libadwaita desktop app for omega</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>
+      omega is a native desktop assistant for system maintenance, disk cleanup,
+      diagnostics, skills management, and AI agent process control.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.lcajigasm.omega.desktop</launchable>
+  <url type="homepage">https://github.com/lcajigasm/omega</url>
+</component>

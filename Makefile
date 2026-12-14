@@ -2,7 +2,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 REPO    := lcajigasm/omega
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build build-signed install test lint clean formula cross capture gui gui-app gui-dmg gui-bridge gui-native gui-wails-app site audit-binary benchmark
+.PHONY: build build-signed install test lint clean formula cross capture gui gui-app gui-dmg gui-bridge gui-native gui-linux gui-windows gui-wails-app site audit-binary benchmark
 
 build:
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/omega ./cmd/omega
@@ -64,6 +64,14 @@ gui-bridge:
 # macOS only: native SwiftUI Omega.app (replaces the Wails bundle on Darwin).
 gui-app gui-native: gui-bridge
 	scripts/bundle_native_macos.sh "$(patsubst v%,%,$(VERSION))" "$(CURDIR)/bin/Omega.app"
+
+# Linux only: native GTK 4 + libadwaita omega-gui + Go bridge.
+gui-linux:
+	scripts/bundle_native_linux.sh "$(patsubst v%,%,$(VERSION))" "$(CURDIR)/bin"
+
+# Windows only: native WinUI 3 omega-gui.exe + Go bridge.
+gui-windows:
+	pwsh -NoProfile -File scripts/package_windows.ps1 -Version "$(patsubst v%,%,$(VERSION))" -Arch amd64 -OutDir "$(CURDIR)/bin"
 
 # macOS only: the (preferably universal) native app in a disk image.
 gui-dmg:

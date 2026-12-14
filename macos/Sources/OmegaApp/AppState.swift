@@ -1,21 +1,35 @@
+import AppKit
 import Foundation
+import OmegaKit
 import SwiftUI
 
+@MainActor
 final class AppState: ObservableObject {
     @Published var nav: NavItem = .home
     @Published var info: Info?
     @Published var messages: [SessionMessage] = []
     @Published var sessionRunning = false
+    @Published var sessionIdle = false
+    @Published var sessionStatus = ""
+    @Published var sessionStats: SessionStats?
     @Published var sessionInfo = SessionInfo()
+    @Published var answeredIDs: Set<Int> = []
     @Published var errorText: String?
+    @Published var toastText: String?
     @Published var dryRun = false
     @Published var prompt = ""
-    @Published var settings: Settings?
+    @Published var settings: AppSettings?
+    @Published var models: [ModelChoice] = []
+    @Published var customModel = ""
     @Published var steps: [StepInfo] = []
+    @Published var routinesInfo: RoutinesInfo?
+    @Published var selectedRoutineName = ""
     @Published var check: Check?
+    @Published var checkBusy = false
     @Published var notes = ""
     @Published var tools: [ToolInfo] = []
     @Published var toolOutput = ""
+    @Published var toolRunning = false
     @Published var runs: [RunInfo] = []
     @Published var runText = ""
     @Published var selectedRun: String?
@@ -26,8 +40,13 @@ final class AppState: ObservableObject {
     @Published var passwordDraft = ""
     @Published var choicePicks: Set<String> = []
     @Published var skillsView: SkillsViewData?
+    @Published var selectedSkillName: String?
+    @Published var skillInstallSource = ""
+    @Published var skillBusy = false
     @Published var configure: ConfigureReport?
+    @Published var configureBusy = false
     @Published var agentsView: AgentsViewData?
+    @Published var agentsIdleMinutes = 120
     @Published var actionOutput = ""
     @Published var providers: [ProviderStatus] = []
     @Published var selectedProvider = ""
@@ -35,28 +54,113 @@ final class AppState: ObservableObject {
     @Published var setupBaseURL = ""
     @Published var setupNotes: [String] = []
     @Published var setupBusy = false
-    /// True when Info says the provider can run (or demo mode).
     @Published var providerReady = false
     @Published var monitor = MonitorSnap()
 
+    // DiskTree scanner state
+    @Published var diskFolder = ""
+    @Published var diskAll = false
+    @Published var diskDryRun = false
+    @Published var diskBusy = false
+    @Published var diskReport: DiskTreeReport?
+    @Published var diskSelectedPaths: Set<String> = []
+    @Published var diskMoveResults: [DiskTreeMoveResult] = []
+
+    // Sidebar live badge counts
+    @Published var configurePendingCount = 0
+    @Published var agentsLeftoverCount = 0
+
+    // View UI state (kept in AppState so builds work with both Xcode and CommandLineTools)
+    @Published var historySearch = ""
+    @Published var toolsSearch = ""
+    @Published var stepSearch = ""
+    @Published var confirmRemoveSkill: String?
+    @Published var confirmEndAll = false
+    @Published var confirmTrash = false
+    @Published var confirmClearNotes = false
+    @Published var showAdvancedURL = false
+    @Published var collapsedToolRowIDs: Set<String> = []
+    @Published var newRoutineName = ""
+    @Published var draftStepIDs: [String] = []
+    @Published var draftStopOnFail: Set<String> = []
+    @Published var draftOnlyBelowGB: Double = 0
+    @Published var draftDays: Set<String> = []
+    @Published var routineDirty = false
+
+    func loadRoutineDraft() {
+        guard let r = routinesInfo?.routines.first(where: { $0.name == selectedRoutineName }) else {
+            return
+        }
+        draftStepIDs = r.steps.map(\.id)
+        draftStopOnFail = Set(r.stop_on_fail)
+        draftOnlyBelowGB = r.only_below_free_gb
+        draftDays = Set(r.days)
+        routineDirty = false
+    }
+
     private var bridge: Bridge?
     private var monitorTask: Task<Void, Never>?
+    private var toastTask: Task<Void, Never>?
 
     var t: (String) -> String {
         { key in self.info?.text[key] ?? key }
     }
 
+    func t(_ key: String, fallback: String) -> String {
+        if let v = info?.text[key], !v.isEmpty { return v }
+        return fallback
+    }
+
+    func showToast(_ message: String) {
+        toastText = message
+        toastTask?.cancel()
+        toastTask = Task {
+            try? await Task.sleep(nanoseconds: 2_600_000_000)
+            if !Task.isCancelled {
+                toastText = nil
+            }
+        }
+    }
+
+    func copyToClipboard(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        showToast(t("gui.copied", fallback: "Copied"))
+    }
+
+    func revealInFinder(_ path: String) {
+        let expanded = (path as NSString).expandingTildeInPath
+        let url = URL(fileURLWithPath: expanded)
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    func pickFolder(initial: String) -> String? {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        if !initial.isEmpty {
+            let expanded = (initial as NSString).expandingTildeInPath
+            panel.directoryURL = URL(fileURLWithPath: expanded)
+        }
+        return panel.runModal() == .OK ? panel.url?.path : nil
+    }
+
     func start(bridgeURL: URL, demo: Bool) {
+        guard bridge == nil else { return }
         do {
             let b = try Bridge(bridgeURL: bridgeURL, demo: demo)
             b.onEvent = { [weak self] name, data in
                 guard name == "omega" else { return }
-                DispatchQueue.main.async {
+                Task { @MainActor [weak self] in
                     self?.handleEvent(data)
                 }
             }
             bridge = b
-            Task { await refreshInfo() }
+            Task {
+                await refreshInfo()
+                await refreshBadges()
+            }
             startMonitorPolling()
         } catch {
             errorText = error.localizedDescription
@@ -87,6 +191,36 @@ final class AppState: ObservableObject {
         }
     }
 
+    func refreshBadges() async {
+        guard let bridge else { return }
+        if let cfg: ConfigureReport = try? await bridge.call("Configure") {
+            configure = cfg
+            let diskPending = cfg.disk.filter { !$0.ok }.count
+            let toolPending = cfg.tools.filter(\.installed).reduce(0) { $0 + ($1.pending ?? 0) }
+            configurePendingCount = diskPending + toolPending
+        }
+        if let ag: AgentsViewData = try? await bridge.call("Agents") {
+            agentsView = ag
+            agentsLeftoverCount = ag.count ?? 0
+        }
+    }
+
+    func refreshCurrentView() async {
+        await refreshInfo()
+        await refreshMonitor()
+        switch nav {
+        case .home: await refreshBadges()
+        case .session: break
+        case .history: await loadHistory()
+        case .tools: await loadTools()
+        case .skills: await loadSkills()
+        case .configure: await loadConfigure()
+        case .agents: await loadAgents()
+        case .system: await loadSystem()
+        case .settings: await loadSettings()
+        }
+    }
+
     func refreshInfo() async {
         guard let bridge else { return }
         do {
@@ -111,6 +245,10 @@ final class AppState: ObservableObject {
         guard let bridge else { return }
         do {
             messages = []
+            answeredIDs = []
+            sessionStats = nil
+            sessionIdle = false
+            sessionStatus = t("gui.working", fallback: "Working…")
             nav = .session
             let info: SessionInfo = try await bridge.call("Start", [task, prompt, dryRun])
             sessionInfo = info
@@ -122,10 +260,22 @@ final class AppState: ObservableObject {
         }
     }
 
+    func newSession() {
+        guard !sessionRunning else { return }
+        messages = []
+        answeredIDs = []
+        sessionStats = nil
+        sessionStatus = ""
+        sessionInfo = SessionInfo()
+        nav = .home
+    }
+
     func sendReply() async {
-        guard let bridge, !prompt.isEmpty else { return }
+        guard let bridge, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let text = prompt
         prompt = ""
+        sessionIdle = false
+        sessionStatus = t("gui.working", fallback: "Working…")
         do {
             try await bridge.callVoid("Send", [text])
         } catch {
@@ -135,18 +285,21 @@ final class AppState: ObservableObject {
 
     func confirm(id: Int, decision: String) async {
         guard let bridge else { return }
+        answeredIDs.insert(id)
         do { try await bridge.callVoid("Confirm", [id, decision]) }
         catch { errorText = error.localizedDescription }
     }
 
     func choose(id: Int, picks: [String]) async {
         guard let bridge else { return }
+        answeredIDs.insert(id)
         do { try await bridge.callVoid("Choose", [id, picks]) }
         catch { errorText = error.localizedDescription }
     }
 
     func password(id: Int, secret: String) async {
         guard let bridge else { return }
+        answeredIDs.insert(id)
         do { try await bridge.callVoid("Password", [id, secret]) }
         catch { errorText = error.localizedDescription }
     }
@@ -155,6 +308,16 @@ final class AppState: ObservableObject {
         guard let bridge else { return }
         do { try await bridge.callVoid("Stop") }
         catch { errorText = error.localizedDescription }
+    }
+
+    func forceQuitSession() {
+        Task {
+            if let bridge {
+                try? await bridge.callVoid("Shutdown")
+            }
+            stop()
+            NSApplication.shared.terminate(nil)
+        }
     }
 
     func setMode(_ mode: String) async {
@@ -172,6 +335,25 @@ final class AppState: ObservableObject {
         do {
             settings = try await bridge.call("Settings")
             await loadProviders()
+            await loadModels()
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    func loadModels() async {
+        guard let bridge else { return }
+        if let list: [ModelChoice] = try? await bridge.call("Models") {
+            models = list
+        }
+    }
+
+    func setModel(_ choice: String) async {
+        guard let bridge else { return }
+        do {
+            try await bridge.callVoid("SetModel", [choice])
+            settings = try await bridge.call("Settings")
+            showToast(t("gui.saved", fallback: "Saved"))
         } catch {
             errorText = error.localizedDescription
         }
@@ -213,6 +395,7 @@ final class AppState: ObservableObject {
             await refreshInfo()
             await loadProviders()
             await loadSettings()
+            showToast(t("gui.saved", fallback: "Saved"))
             errorText = nil
         } catch {
             errorText = error.localizedDescription
@@ -224,7 +407,8 @@ final class AppState: ObservableObject {
         do {
             try await bridge.callVoid("SetSetting", [key, value])
             await refreshInfo()
-            await loadSettings()
+            settings = try await bridge.call("Settings")
+            showToast(t("gui.saved", fallback: "Saved"))
         } catch {
             errorText = error.localizedDescription
         }
@@ -235,7 +419,35 @@ final class AppState: ObservableObject {
         do {
             steps = try await bridge.call("Steps")
             notes = try await bridge.call("Notes")
+            routinesInfo = try await bridge.call("Routines")
+            if selectedRoutineName.isEmpty {
+                selectedRoutineName = routinesInfo?.default ?? routinesInfo?.routines.first?.name ?? ""
+            }
+            if check == nil {
+                await runCheck()
+            }
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    func runCheck() async {
+        guard let bridge else { return }
+        checkBusy = true
+        defer { checkBusy = false }
+        do {
             check = try await bridge.call("Check")
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    func clearNotes() async {
+        guard let bridge else { return }
+        do {
+            try await bridge.callVoid("ClearNotes")
+            notes = ""
+            showToast(t("gui.system.notes_clear", fallback: "Notes cleared"))
         } catch {
             errorText = error.localizedDescription
         }
@@ -245,7 +457,49 @@ final class AppState: ObservableObject {
         guard let bridge else { return }
         do {
             try await bridge.callVoid("SkipStep", [id, skip])
-            await loadSystem()
+            steps = try await bridge.call("Steps")
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    func scanDiskTree() async {
+        guard let bridge else { return }
+        diskBusy = true
+        diskMoveResults = []
+        diskSelectedPaths = []
+        defer { diskBusy = false }
+        do {
+            diskReport = try await bridge.call("DiskTree", [diskFolder, 2, 40, diskAll])
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    func trashSelectedDiskPaths() async {
+        guard let bridge, !diskSelectedPaths.isEmpty else { return }
+        diskBusy = true
+        defer { diskBusy = false }
+        do {
+            let paths = Array(diskSelectedPaths).sorted()
+            diskMoveResults = try await bridge.call("DiskTreeTrash", [paths, diskDryRun])
+            diskSelectedPaths = []
+            if !diskDryRun {
+                diskReport = try await bridge.call("DiskTree", [diskFolder, 2, 40, diskAll])
+                await refreshMonitor()
+            }
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    func saveRoutine(name: String, ids: [String], stopOnFail: [String], onlyBelowGB: Double, days: [String]) async {
+        guard let bridge else { return }
+        do {
+            try await bridge.callVoid("SaveRoutine", [name, ids, stopOnFail, onlyBelowGB, days])
+            routinesInfo = try await bridge.call("Routines")
+            selectedRoutineName = name
+            showToast(t("gui.saved", fallback: "Saved"))
         } catch {
             errorText = error.localizedDescription
         }
@@ -253,13 +507,21 @@ final class AppState: ObservableObject {
 
     func loadTools() async {
         guard let bridge else { return }
-        do { tools = try await bridge.call("Tools") }
-        catch { errorText = error.localizedDescription }
+        do {
+            tools = try await bridge.call("Tools")
+            if selectedTool == nil {
+                selectedTool = tools.first?.id
+            }
+        } catch {
+            errorText = error.localizedDescription
+        }
     }
 
     func runTool(id: String, arg: String) async {
         guard let bridge else { return }
-        toolOutput = "…"
+        toolRunning = true
+        toolOutput = ""
+        defer { toolRunning = false }
         do {
             let out: String = try await bridge.call("RunTool", [id, arg])
             toolOutput = out
@@ -268,10 +530,22 @@ final class AppState: ObservableObject {
         }
     }
 
+    func stopTool() async {
+        guard let bridge else { return }
+        try? await bridge.callVoid("StopTool")
+        toolRunning = false
+    }
+
     func loadHistory() async {
         guard let bridge else { return }
-        do { runs = try await bridge.call("Runs") }
-        catch { errorText = error.localizedDescription }
+        do {
+            runs = try await bridge.call("Runs")
+            if selectedRun == nil, let first = runs.first?.name {
+                await openRun(first)
+            }
+        } catch {
+            errorText = error.localizedDescription
+        }
     }
 
     func openRun(_ name: String) async {
@@ -283,12 +557,20 @@ final class AppState: ObservableObject {
 
     func loadSkills() async {
         guard let bridge else { return }
-        do { skillsView = try await bridge.call("Skills") }
-        catch { errorText = error.localizedDescription }
+        do {
+            skillsView = try await bridge.call("Skills")
+            if selectedSkillName == nil {
+                selectedSkillName = skillsView?.skills.first?.name
+            }
+        } catch {
+            errorText = error.localizedDescription
+        }
     }
 
     func skillAction(_ action: String, name: String = "", arg: String = "") async {
         guard let bridge else { return }
+        skillBusy = true
+        defer { skillBusy = false }
         do {
             actionOutput = try await bridge.call("SkillAction", [action, name, arg])
             await loadSkills()
@@ -299,12 +581,23 @@ final class AppState: ObservableObject {
 
     func loadConfigure() async {
         guard let bridge else { return }
-        do { configure = try await bridge.call("Configure") }
-        catch { errorText = error.localizedDescription }
+        configureBusy = true
+        defer { configureBusy = false }
+        do {
+            let cfg: ConfigureReport = try await bridge.call("Configure")
+            configure = cfg
+            let diskPending = cfg.disk.filter { !$0.ok }.count
+            let toolPending = cfg.tools.filter(\.installed).reduce(0) { $0 + ($1.pending ?? 0) }
+            configurePendingCount = diskPending + toolPending
+        } catch {
+            errorText = error.localizedDescription
+        }
     }
 
     func configureApply(id: String, value: String = "") async {
         guard let bridge else { return }
+        configureBusy = true
+        defer { configureBusy = false }
         do {
             actionOutput = try await bridge.call("ConfigureApply", [id, value])
             await loadConfigure()
@@ -315,9 +608,12 @@ final class AppState: ObservableObject {
 
     func configureEnforce() async {
         guard let bridge else { return }
+        configureBusy = true
+        defer { configureBusy = false }
         do {
             actionOutput = try await bridge.call("ConfigureEnforce")
             await loadConfigure()
+            await refreshMonitor()
         } catch {
             errorText = error.localizedDescription
         }
@@ -325,8 +621,13 @@ final class AppState: ObservableObject {
 
     func loadAgents() async {
         guard let bridge else { return }
-        do { agentsView = try await bridge.call("Agents") }
-        catch { errorText = error.localizedDescription }
+        do {
+            let v: AgentsViewData = try await bridge.call("Agents")
+            agentsView = v
+            agentsLeftoverCount = v.count ?? 0
+        } catch {
+            errorText = error.localizedDescription
+        }
     }
 
     func agentEnd(what: String, id: String) async {
@@ -341,11 +642,38 @@ final class AppState: ObservableObject {
 
     private func handleEvent(_ data: Data) {
         guard let msg = try? JSONDecoder().decode(SessionMessage.self, from: data) else { return }
-        if msg.kind == "closed" || msg.kind == "done" {
-            sessionRunning = false
+        if let st = msg.stats {
+            sessionStats = st
         }
-        if msg.kind == "quit_ask" {
+        switch msg.kind {
+        case "closed", "done":
+            sessionRunning = false
+            sessionIdle = false
+            sessionStatus = t("gui.done", fallback: "Done")
+            Task { await refreshMonitor() }
+        case "idle":
+            sessionIdle = true
+            sessionStatus = t("gui.waiting", fallback: "Waiting for your reply")
             return
+        case "thinking":
+            sessionIdle = false
+            sessionStatus = t("gui.thinking", fallback: "Thinking…")
+            if msg.text?.isEmpty != false { return }
+        case "usage":
+            return
+        case "mode":
+            if let m = msg.mode { sessionInfo.mode = m }
+            return
+        case "model":
+            if let m = msg.text, !m.isEmpty { sessionInfo.model = m }
+            return
+        case "answered":
+            if let id = msg.id { answeredIDs.insert(id) }
+            return
+        case "quit_ask":
+            return
+        default:
+            break
         }
         if let seq = msg.seq, messages.contains(where: { $0.seq == seq }) {
             return
@@ -353,6 +681,7 @@ final class AppState: ObservableObject {
         messages.append(msg)
         if msg.kind == "confirm" || msg.kind == "choice" || msg.kind == "password" {
             nav = .session
+            NSApp.requestUserAttention(.informationalRequest)
         }
     }
 }
