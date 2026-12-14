@@ -27,15 +27,36 @@ try {
         -o (Join-Path $stage "omega-gui-bridge.exe") ./cmd/omega-gui-bridge
     if ($LASTEXITCODE -ne 0) { throw "go build omega-gui-bridge failed ($LASTEXITCODE)" }
 
-    # 2. Publish native WinUI 3 app (unpackaged, self-contained Windows App SDK)
-    dotnet publish windows/OmegaApp/OmegaApp.csproj `
-        -c Release `
-        -r $rid `
-        -p:Platform=$plat `
-        -p:SelfContained=true `
-        -p:WindowsAppSDKSelfContained=true `
-        -o $stage
-    if ($LASTEXITCODE -ne 0) { throw "dotnet publish OmegaApp failed ($LASTEXITCODE)" }
+    # 2. Publish native WinUI 3 app (unpackaged, self-contained Windows App SDK).
+    # Prefer Visual Studio's MSBuild.exe when installed (it bundles the PriGen
+    # AppxPackage tasks that `dotnet publish` lacks on some SDK versions).
+    $absStage = [System.IO.Path]::GetFullPath($stage)
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+    $msbuild = $null
+    if (Test-Path $vswhere) {
+        $msbuild = & $vswhere -latest -requires Microsoft.Component.MSBuild -find "MSBuild\**\Bin\MSBuild.exe" | Select-Object -First 1
+    }
+    if ($msbuild -and (Test-Path $msbuild)) {
+        & $msbuild windows/OmegaApp/OmegaApp.csproj `
+            /restore `
+            /t:Publish `
+            "/p:Configuration=Release" `
+            "/p:Platform=$plat" `
+            "/p:RuntimeIdentifier=$rid" `
+            "/p:SelfContained=true" `
+            "/p:WindowsAppSDKSelfContained=true" `
+            "/p:PublishDir=$absStage\"
+        if ($LASTEXITCODE -ne 0) { throw "MSBuild publish OmegaApp failed ($LASTEXITCODE)" }
+    } else {
+        dotnet publish windows/OmegaApp/OmegaApp.csproj `
+            -c Release `
+            -r $rid `
+            -p:Platform=$plat `
+            -p:SelfContained=true `
+            -p:WindowsAppSDKSelfContained=true `
+            -o $absStage
+        if ($LASTEXITCODE -ne 0) { throw "dotnet publish OmegaApp failed ($LASTEXITCODE)" }
+    }
 
     Copy-Item LICENSE (Join-Path $stage "LICENSE")
     Write-Output $stage
