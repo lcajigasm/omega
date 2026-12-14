@@ -39,6 +39,7 @@ func budget(e *env, id, title, why, root string, oldest bool, dirs ...string) Ch
 	} else {
 		c.Note = "Over budget, the folder is emptied; the app fills it again when it needs it."
 	}
+	c.selection = &limitSelection{root: root, paths: dirs, oldest: oldest, limit: limit, contents: true}
 	c.set = func(v string) (string, error) { return saveBudget(id, v) }
 	c.clean = func() (string, error) {
 		var freed int64
@@ -68,6 +69,7 @@ func cleanup(id, title, why, root string, paths []string) Check {
 	} else {
 		c.Current = fmt.Sprintf("%s to free (%d item%s)", Human(n), len(paths), plural(len(paths)))
 	}
+	c.selection = &limitSelection{root: root, paths: paths}
 	c.clean = func() (string, error) {
 		freed, err := removeAll(root, paths)
 		if err != nil {
@@ -85,6 +87,7 @@ func caches(id, name, data string) Check {
 	n := size(dirs...)
 	c := Check{ID: id, Title: name + " caches", Why: "Web caches, compiled code and GPU shaders the app builds again as it is used.", Kind: KindCleanup, Disk: true, Size: n, Free: n, OK: n < 100<<20}
 	c.Current = Human(n)
+	c.selection = &limitSelection{root: data, paths: dirs, contents: true}
 	c.clean = func() (string, error) {
 		freed, err := emptyDirs(data, dirs...)
 		if err != nil {

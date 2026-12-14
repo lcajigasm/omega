@@ -96,6 +96,7 @@ func TestAutoUsesTheLivePicksAndOverridesStillWin(t *testing.T) {
 }
 
 func TestModelsReportMarksThePicksAndListsUnknownModels(t *testing.T) {
+	terminalProfile(t, "xterm-256color", "")
 	liveStore(t)
 	info, _ := llm.Lookup("anthropic")
 	var b strings.Builder

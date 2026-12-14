@@ -13,6 +13,7 @@ import (
 
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/netdiag"
+	"github.com/lcajigasm/omega/internal/secrets"
 	"github.com/lcajigasm/omega/internal/ui"
 )
 
@@ -60,7 +61,7 @@ func netCmd() *cobra.Command {
 				// A word that is not a port used to list every port.
 				port, err := parsePortArg(args[0])
 				if err != nil {
-					return err
+					return secrets.ScrubError(err)
 				}
 				targetPort = port
 			}
@@ -70,7 +71,7 @@ func netCmd() *cobra.Command {
 			}
 			list, err := findPorts(cmd.Context(), targetPort, proto)
 			if err != nil {
-				return err
+				return secrets.ScrubError(err)
 			}
 			if asJSON {
 				if list == nil {
@@ -94,7 +95,7 @@ func netCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			port, err := parsePortArg(args[0])
 			if err != nil {
-				return err
+				return secrets.ScrubError(err)
 			}
 			return killPort(cmd.Context(), cmd.OutOrStdout(), port, yes, stdinIsTerminal(), askYesNo)
 		},
@@ -108,7 +109,7 @@ func netCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := netdiag.AuditHostsAndProxies()
 			if err != nil {
-				return err
+				return secrets.ScrubError(err)
 			}
 			if asJSON {
 				return writeJSON(cmd.OutOrStdout(), a)
@@ -127,7 +128,7 @@ func netCmd() *cobra.Command {
 			RunE: func(cmd *cobra.Command, args []string) error {
 				msg, err := netdiag.FlushDNS(cmd.Context())
 				if err != nil {
-					return err
+					return secrets.ScrubError(err)
 				}
 				r := ui.NewReport(cmd.OutOrStdout())
 				r.Check(ui.MarkOK, msg, 0, "")
@@ -142,7 +143,7 @@ func netCmd() *cobra.Command {
 func parsePortArg(s string) (int, error) {
 	port, err := strconv.Atoi(s)
 	if err != nil || port < 1 || port > 65535 {
-		return 0, fmt.Errorf("%s", i18n.T("net.bad_port", s))
+		return 0, fmt.Errorf("%s", i18n.T("net.bad_port", secrets.Scrub(s)))
 	}
 	return port, nil
 }
@@ -157,7 +158,7 @@ func writePing(w io.Writer, results []netdiag.RegistryPing) {
 		mark, status := ui.MarkOK, i18n.T("net.reachable", p.Status)
 		switch {
 		case !p.Reachable:
-			mark, status = ui.MarkErr, r.Err(i18n.T("net.unreachable", r.Clip(p.Error, 60)))
+			mark, status = ui.MarkErr, r.Err(i18n.T("net.unreachable", r.Clip(secrets.Scrub(p.Error), 60)))
 		case p.Status < 400:
 			status = i18n.T("net.ok_http", p.Status)
 		}
@@ -165,7 +166,7 @@ func writePing(w io.Writer, results []netdiag.RegistryPing) {
 		if p.Reachable {
 			latency = p.Latency.Round(time.Millisecond).String()
 		}
-		rows = append(rows, []string{p.Name, r.Muted(p.URL), latency, status})
+		rows = append(rows, []string{p.Name, r.Muted(secrets.Scrub(p.URL)), latency, status})
 		marks = append(marks, mark)
 	}
 	r.Table([]ui.Column{{Title: i18n.T("net.col_registry")}, {Title: i18n.T("net.col_endpoint")},
@@ -206,7 +207,7 @@ func writePorts(w io.Writer, ports []netdiag.PortInfo, target int, udp bool) {
 func killPort(ctx context.Context, w io.Writer, port int, yes, tty bool, confirm func(string) bool) error {
 	ports, err := findPorts(ctx, port, "tcp")
 	if err != nil {
-		return err
+		return secrets.ScrubError(err)
 	}
 	// One line per process: a process on IPv4 and IPv6 is listed once.
 	seen := map[int]bool{}
@@ -256,7 +257,7 @@ func writeNetAudit(w io.Writer, a *netdiag.NetworkAudit) {
 	r := ui.NewReport(w)
 	r.Title("omega net audit", "")
 	r.Section(i18n.T("net.hosts_section"), len(a.CustomHosts))
-	r.Line(r.Muted(a.HostsFile))
+	r.Line(r.Muted(secrets.Scrub(a.HostsFile)))
 	if len(a.CustomHosts) == 0 {
 		r.Check(ui.MarkOK, i18n.T("net.hosts_stock"), 0, "")
 	} else {
@@ -280,13 +281,13 @@ func writeNetAudit(w io.Writer, a *netdiag.NetworkAudit) {
 			width = max(width, len(k))
 		}
 		for _, k := range keys {
-			r.Check(ui.MarkInfo, k, width, a.ProxyEnv[k])
+			r.Check(ui.MarkInfo, k, width, secrets.Scrub(a.ProxyEnv[k]))
 		}
 	}
 	if len(a.Warnings) > 0 {
 		r.Section(i18n.T("net.warnings_section"), len(a.Warnings))
 		for _, wn := range a.Warnings {
-			r.Check(ui.MarkWarn, wn, 0, "")
+			r.Check(ui.MarkWarn, secrets.Scrub(wn), 0, "")
 		}
 	}
 	r.Blank()

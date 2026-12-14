@@ -28,7 +28,7 @@ tools re-download or break running apps.
 1. **Read first** — call MCP `omega_docs` (or `omega_help`) for the command you need.
 2. **Inspect** — `omega_disk_limits`, `omega_analyze`, `omega_disk large`, `omega_doctor` (read-only MCP tools).
 3. **Change limits** — `omega_set_limit` only after the user agrees (it edits tool configs).
-4. **Free space** — `omega_free_space` with **`dry_run: true`** first; set `dry_run: false` only after explicit user approval (destructive).
+4. **Free space** — `omega_free_space` with **`dry_run: true`** first; after explicit user approval, send `dry_run: false` with the returned `preview_id` (destructive). The latest preview is single-use, session-specific and valid for five minutes. If it expires or the selection changes, preview again and obtain fresh approval.
 5. **Deeper work** — CLI with JSON when orchestrating: `omega disk limits enforce --dry-run`, `omega plan … --json`, `omega disk tree` (see [`docs/AGENTS.md`](../AGENTS.md)).
 
 ## Never

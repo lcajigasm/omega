@@ -8,13 +8,11 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"os/signal"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -58,7 +56,18 @@ func (m *maxTurnsFlag) Set(s string) error {
 	return nil
 }
 
+// Guided stages copy the command context along with their options.
+func (f runFlags) context() context.Context {
+	if f.ctx != nil {
+		return f.ctx
+	}
+	return context.Background()
+}
+
+func (f runFlags) stopped() bool { return f.context().Err() != nil }
+
 type runFlags struct {
+	ctx        context.Context
 	provider   string
 	model      string
 	effort     string
@@ -177,7 +186,22 @@ func Execute(v string) error {
 	// A unique start of a command is enough: omega doc, omega mac perm.
 	cobra.EnablePrefixMatching = true
 	root.SetArgs(expandShortcut(root, os.Args[1:]))
-	return usageOf(root.Execute())
+	ctx, stop := signalContext()
+	defer stop()
+	// Restore normal signal handling for a second interrupt during shutdown.
+	context.AfterFunc(ctx, stop)
+	started := time.Now()
+	cmd, err := root.ExecuteContextC(ctx)
+	err = usageOf(err)
+	if ctx.Err() != nil {
+		err = exitCode(agent.ExitCancelled)
+	}
+	if config.Scheduled() && cmd != nil && scheduler.ValidTask(cmd.Name()) {
+		if saveErr := recordScheduledRun(cmd.Name(), started, err); saveErr != nil {
+			fmt.Fprintln(os.Stderr, i18n.T("schedule.save_error", saveErr))
+		}
+	}
+	return err
 }
 
 // flagGroupErr is cobra's error for options that cannot go together.
@@ -208,6 +232,7 @@ func newRoot(f *runFlags) *cobra.Command {
 		// No ValidArgs: the tasks are commands of their own, and complete
 		// as commands, once, with their help line.
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			f.ctx = cmd.Context()
 			// --scheduled is what the job `omega schedule install` writes
 			// says it is: the same as OMEGA_SCHEDULED=1, which a Windows
 			// task cannot set.
@@ -257,7 +282,7 @@ func newRoot(f *runFlags) *cobra.Command {
 		dockerCmd(), macCmd(), devCmd(), menuCmd(), group(configCmd()), group(policyCmd()), stepsCmd(), teachingCmd(), group(costCmd()), notesCmd(), pendingCmd(),
 		logsCmd(), doctorCmd(), group(netCmd()), group(auditCmd()), privacyCmd(), group(gitCmd()), group(diskCmd()),
 		optimizeCmd(), uninstallCmd(), skillsCmd(), agentsCmd(), assistCmd(), mcpCmd(), docsCmd(root), group(scheduleCmd()), rollbackCmd(), exportCmd(), bootstrapCmd(), shellCmd(), telemetryCmd(), rescueCmd(),
-		completionGroup(completionCmd(root)), manCmd(root), restoreCmd(), planCmd(), migrateCmd(),
+		completionGroup(completionCmd(root)), manCmd(root), restoreCmd(), purgeCmd(), planCmd(), migrateCmd(),
 	)
 	groupCommands(root)
 	finishTree(root)
@@ -271,7 +296,7 @@ var commandGroups = []struct {
 	id, title string
 	names     []string
 }{
-	{"run", "help.g.run", []string{"full", "ultra", "magic", "care", "quick", "update", "clean", "analyze", "health", "tune", "custom", "fix", "menu", "shell", "schedule", "rollback", "restore", "plan"}},
+	{"run", "help.g.run", []string{"full", "ultra", "magic", "care", "quick", "update", "clean", "analyze", "health", "tune", "custom", "fix", "menu", "shell", "schedule", "rollback", "restore", "purge", "plan"}},
 	{"tools", "help.g.tools", []string{"assist", "agents", "skills", "dev", "docker", "mac", "uninstall", "optimize"}},
 	{"system", "help.g.system", []string{"disk", "net", "git", "audit", "privacy"}},
 	{"setup", "help.g.setup", []string{"setup", "auth", "model", "models", "config", "policy", "steps", "history", "notes", "pending", "logs", "doctor", "export", "bootstrap", "migrate"}},
@@ -675,7 +700,10 @@ func prepareRun(task string, f runFlags) (*run, error) {
 		prompt += agent.AuditSuffix + f.audit.PromptSummary()
 		// Deterministic facts before the model: stops re-diagnosing catalog
 		// bugs and empty Docker/Mole loops that burned tokens on macOS.
-		snap := agent.BuildSnapshot(context.Background())
+		snap := agent.BuildSnapshot(f.context())
+		if err := f.context().Err(); err != nil {
+			return nil, err
+		}
 		prompt += agent.SnapshotSuffix(snap)
 		if snap.TopgradeOK && snap.MoleOK && task == agent.TaskFix {
 			// Fix stage with healthy backends: keep the model short.
@@ -751,7 +779,7 @@ func (r *run) agent(interactive, demoInteractive bool, sudoPassword string) *age
 		SudoPassword: sudoPassword,
 		Models: func() string {
 			info, _ := llm.Lookup(p.Name())
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			ctx, cancel := context.WithTimeout(r.f.context(), 20*time.Second)
 			defer cancel()
 			available, _ := p.Models(ctx)
 			var b strings.Builder
@@ -771,7 +799,7 @@ func (r *run) agent(interactive, demoInteractive bool, sudoPassword string) *age
 		Unattended: r.f.unattended,
 		Version:    version,
 		Task:       r.task,
-		Command:    strings.Join(os.Args, " "),
+		Command:    runner.Scrub(secrets.Scrub(strings.Join(os.Args, " "))),
 		Cache:      r.f.share.resultCache(),
 		Ultra:      r.f.ultra && !r.f.unattended,
 		Audit:      r.f.audit,
@@ -805,14 +833,14 @@ var (
 
 // runHook runs the commands a steps.d file configured for a hook. Under
 // --dry-run it only says what they are: a hook is a command like any other.
-func runHook(w io.Writer, name string, dryRun bool) error {
+func runHook(ctx context.Context, w io.Writer, name string, dryRun bool) error {
 	if dryRun {
 		for _, h := range customsteps.Hooks(name) {
 			fmt.Fprintln(w, i18n.T("hook.would_run", name, h.Command))
 		}
 		return nil
 	}
-	return hookRun(context.Background(), name)
+	return hookRun(ctx, name)
 }
 
 // withHooks runs a task between its pre_<task> and post_<task> hooks. A pre
@@ -821,6 +849,10 @@ func runHook(w io.Writer, name string, dryRun bool) error {
 // hook that fails there is shown and makes the run fail. A request in the
 // user's own words and the scripted demo are not tasks and have no hooks.
 func withHooks(task string, f runFlags, run func() error) error {
+	ctx := f.context()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if task == "" || f.prompt != "" || f.demo {
 		return run()
 	}
@@ -840,7 +872,10 @@ func withHooks(task string, f runFlags, run func() error) error {
 		}
 	}
 	hooked("pre_" + task)
-	if err := runHook(w, "pre_"+task, f.dryRun); err != nil {
+	if err := runHook(ctx, w, "pre_"+task, f.dryRun); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	err := run()
@@ -849,8 +884,11 @@ func withHooks(task string, f runFlags, run func() error) error {
 		after = []string{"on_error", "post_" + task}
 	}
 	for _, name := range after {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		hooked(name)
-		if hookErr := runHook(w, name, f.dryRun); hookErr != nil {
+		if hookErr := runHook(ctx, w, name, f.dryRun); hookErr != nil {
 			fmt.Fprintln(os.Stderr, "omega:", hookErr)
 			if err == nil {
 				err = exitCode(1) // already shown
@@ -861,18 +899,13 @@ func withHooks(task string, f runFlags, run func() error) error {
 }
 
 func runTask(task string, f runFlags) error {
-	if err := f.validate(); err != nil {
+	if err := f.validateMode(); err != nil {
 		return usageErr(nil, err.Error())
 	}
 	if f.deterministic() {
 		// The built-in steps change the machine outside any session.
 		defer f.share.changed()
 		return runDeterministic(task, f)
-	}
-	// Said, not refused: the run goes on as asked, but the flag does
-	// nothing in it.
-	if flags := f.noAIOnly(); len(flags) > 0 {
-		fmt.Fprintln(os.Stderr, "omega:", i18n.T("warn.noai_flags", strings.Join(flags, ", ")))
 	}
 	return withHooks(task, f, func() error { return runAgent(task, f) })
 }
@@ -899,7 +932,11 @@ func runAgent(task string, f runFlags) error {
 
 	stdinTTY := term.IsTerminal(int(os.Stdin.Fd()))
 
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, cancel := context.WithCancel(f.context())
+	if ctx.Err() != nil {
+		cancel()
+		return ctx.Err()
+	}
 	defer cancel()
 
 	sudoPassword := ""

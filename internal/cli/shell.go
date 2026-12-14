@@ -23,21 +23,21 @@ func shellCmd() *cobra.Command {
 
 			// Wire commands
 			r.Register("quick", func(ctx context.Context, args []string) error {
-				return runDeterministic(agent.TaskQuick, runFlags{})
+				return runDeterministic(agent.TaskQuick, runFlags{ctx: ctx})
 			})
 			// No "yes" here: a dangerous step is asked about, as it is on
 			// the command line.
 			r.Register("update", func(ctx context.Context, args []string) error {
-				return runDeterministic(agent.TaskUpdate, runFlags{})
+				return runDeterministic(agent.TaskUpdate, runFlags{ctx: ctx})
 			})
 			r.Register("clean", func(ctx context.Context, args []string) error {
-				return runDeterministic(agent.TaskClean, runFlags{})
+				return runDeterministic(agent.TaskClean, runFlags{ctx: ctx})
 			})
 			r.Register("analyze", func(ctx context.Context, args []string) error {
-				return runDeterministic(agent.TaskAnalyze, runFlags{})
+				return runDeterministic(agent.TaskAnalyze, runFlags{ctx: ctx})
 			})
 			r.Register("health", func(ctx context.Context, args []string) error {
-				return runDeterministic(agent.TaskHealth, runFlags{})
+				return runDeterministic(agent.TaskHealth, runFlags{ctx: ctx})
 			})
 			r.Register("doctor", func(ctx context.Context, args []string) error {
 				return runDoctor(os.Stdout)
@@ -119,7 +119,7 @@ func shellCmd() *cobra.Command {
 			})
 
 			fmt.Println()
-			return r.Run(context.Background())
+			return r.Run(cmd.Context())
 		},
 	}
 }

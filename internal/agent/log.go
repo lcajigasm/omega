@@ -151,6 +151,7 @@ func (a *Agent) openLog(provider string) {
 		return
 	}
 	a.log = f
+	a.logPath = f.Name()
 	// The first line keeps its old shape: the app reads the title from it.
 	fmt.Fprintf(f, "omega run %s — %s / %s\n", time.Now().Format(time.RFC3339), provider, a.opts.Model)
 	f.WriteString(a.logHeader())
@@ -581,6 +582,8 @@ func (a *Agent) costSplit() string {
 }
 
 func (a *Agent) closeLog() {
+	a.logMu.Lock()
+	defer a.logMu.Unlock()
 	if a.log != nil {
 		a.log.Close()
 		a.log = nil

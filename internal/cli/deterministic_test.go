@@ -93,22 +93,32 @@ func TestDeterministicDangerousStep(t *testing.T) {
 
 // A step that fails makes the run fail.
 func TestDeterministicExit(t *testing.T) {
-	d, _, _, out := newDet(runFlags{yes: true}, false, true)
-	d.change(context.Background(), steps.Step{ID: "x", Name: "x", Command: "fails", Risk: safety.Normal}, time.Second)
-	if err := d.exit(); err == nil {
-		t.Error("a failed step left exit status 0")
-	}
-	if !strings.Contains(out.String(), "✗") {
-		t.Errorf("the failure was not shown: %q", out.String())
-	}
-	d, _, _, _ = newDet(runFlags{}, false, true)
-	if err := d.exit(); err != nil {
-		t.Errorf("an empty run failed: %v", err)
-	}
-	d.report.OutdatedCount = 2
-	d.f.failOnOutdated = true
-	if code, ok := d.exit().(exitCode); !ok || code != 2 {
-		t.Errorf("--fail-on-outdated: %v", d.exit())
+	for _, tc := range []struct{ name, term, ascii, mark string }{
+		{"unicode", "xterm-256color", "", "✗"},
+		{"ascii", "xterm-256color", "1", "x"},
+		{"dumb", "dumb", "", "x"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			terminalProfile(t, tc.term, tc.ascii)
+
+			d, _, _, out := newDet(runFlags{yes: true}, false, true)
+			d.change(context.Background(), steps.Step{ID: "x", Name: "x", Command: "fails", Risk: safety.Normal}, time.Second)
+			if err := d.exit(); err == nil {
+				t.Error("a failed step left exit status 0")
+			}
+			if !strings.Contains(out.String(), tc.mark+" exit 3") {
+				t.Errorf("the failure was not shown: %q", out.String())
+			}
+			d, _, _, _ = newDet(runFlags{}, false, true)
+			if err := d.exit(); err != nil {
+				t.Errorf("an empty run failed: %v", err)
+			}
+			d.report.OutdatedCount = 2
+			d.f.failOnOutdated = true
+			if code, ok := d.exit().(exitCode); !ok || code != 2 {
+				t.Errorf("--fail-on-outdated: %v", d.exit())
+			}
+		})
 	}
 }
 

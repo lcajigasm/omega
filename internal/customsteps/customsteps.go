@@ -247,6 +247,9 @@ var run = runner.Run
 // one that fails.
 func RunHook(ctx context.Context, name string) error {
 	for _, h := range Hooks(name) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if res := run(ctx, h.Command, 60*time.Second, nil); res.ExitCode != 0 {
 			msg := i18n.T("custom.hook_failed", name, h.File, res.ExitCode)
 			if out := strings.TrimSpace(res.Output); out != "" {

@@ -107,6 +107,15 @@ const (
 	windowsTaskName     = "OmegaMaintenance"
 )
 
+// ValidTask reports whether a command can be run by the scheduler.
+func ValidTask(task string) bool {
+	switch task {
+	case "quick", "update", "clean", "full", "analyze", "health", "custom":
+		return true
+	}
+	return false
+}
+
 // Validate checks a schedule before anything is written: a task omega does
 // not have, or 25:00, would install a job that fails every time it runs.
 func Validate(interval, task string, hour, minute int) error {
@@ -115,9 +124,7 @@ func Validate(interval, task string, hour, minute int) error {
 	default:
 		return fmt.Errorf("interval %q: use daily, weekly or monthly", interval)
 	}
-	switch task {
-	case "quick", "update", "clean", "full", "analyze", "health", "custom":
-	default:
+	if !ValidTask(task) {
 		return fmt.Errorf("task %q: use quick, update, clean, full, analyze, health or custom", task)
 	}
 	if hour < 0 || hour > 23 {
@@ -150,12 +157,15 @@ func Install(interval, task string, hour, minute int) error {
 		omegaPath = "omega"
 	}
 	omegaPath = stablePath(omegaPath)
-
 	switch goos {
 	case "darwin":
 		return installMacLaunchAgent(omegaPath, interval, task, hour, minute)
 	case "windows":
-		return installWindowsTask(omegaPath, interval, task, hour, minute)
+		installed := Installation{task, interval, hour, minute, time.Now()}
+		if err = installWindowsTask(omegaPath, interval, task, hour, minute); err != nil {
+			return err
+		}
+		return saveState("schedule-install.json", installed)
 	default:
 		return installLinuxSystemd(omegaPath, interval, task, hour, minute)
 	}
@@ -457,6 +467,7 @@ func Status() (*ScheduleStatus, error) {
 			enabled := run(ctx, "systemctl --user is-enabled "+systemdTimerName+".timer 2>&1", 3*time.Second)
 			if st.Installed = enabled.ExitCode == 0; st.Installed {
 				active := run(ctx, "systemctl --user is-active "+systemdTimerName+".timer 2>&1", 3*time.Second)
+				st.Installed = active.ExitCode == 0
 				st.Details = strings.TrimSpace(active.Output)
 			} else {
 				st.Details = "the timer file exists but systemd has not enabled it; run 'omega schedule install' again"

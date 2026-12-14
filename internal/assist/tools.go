@@ -259,6 +259,7 @@ func grok(e *env) Tool {
 		c.OK = c.Size < 100<<20
 		c.Current = Human(c.Size)
 		dirs := append(cacheDirs(data), existing(data, "link-preview-cache", "attachment-image-cache", "link-favicon-cache", "plugin-logo-cache")...)
+		c.selection = &limitSelection{root: data, paths: dirs, contents: true}
 		c.clean = func() (string, error) {
 			freed, err := emptyDirs(data, dirs...)
 			if err != nil {

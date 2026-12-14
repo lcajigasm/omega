@@ -14,6 +14,7 @@ import (
 
 	"github.com/lcajigasm/omega/internal/agent"
 	"github.com/lcajigasm/omega/internal/i18n"
+	"github.com/lcajigasm/omega/internal/secrets"
 	"github.com/lcajigasm/omega/internal/ui"
 )
 
@@ -39,7 +40,7 @@ func logsCmd() *cobra.Command {
 			if asJSON {
 				runs, err := logEntries(lf)
 				if err != nil {
-					return err
+					return secrets.ScrubError(err)
 				}
 				return writeJSON(cmd.OutOrStdout(), runs)
 			}
@@ -121,7 +122,7 @@ func logEntries(lf logFilter) ([]logEntry, error) {
 func writeLogList(w io.Writer, lf logFilter) error {
 	all, err := agent.ListRunLogs()
 	if err != nil {
-		return err
+		return secrets.ScrubError(err)
 	}
 	if len(all) == 0 {
 		writeEmpty(w, "omega logs", "", i18n.T("logs.empty"), i18n.T("logs.empty_hint"))
@@ -129,7 +130,7 @@ func writeLogList(w io.Writer, lf logFilter) error {
 	}
 	runs, err := logEntries(lf)
 	if err != nil {
-		return err
+		return secrets.ScrubError(err)
 	}
 	r := ui.NewReport(w)
 	r.Title("omega logs", i18n.N("logs.header2", len(all), len(all), agent.MaxRunLogs))
@@ -155,11 +156,11 @@ func writeLogList(w io.Writer, lf logFilter) error {
 			cost = ui.FormatCost(e.CostUSD)
 			total += e.CostUSD
 		}
-		task := e.Task
+		task := secrets.Scrub(e.Task)
 		if task == "" {
 			task = "—"
 		}
-		rows = append(rows, []string{fmt.Sprint(e.N), e.When.Format("2006-01-02 15:04"), task, r.Muted(e.Model), cost, state})
+		rows = append(rows, []string{fmt.Sprint(e.N), e.When.Format("2006-01-02 15:04"), task, r.Muted(secrets.Scrub(e.Model)), cost, state})
 		marks = append(marks, mark)
 	}
 	r.Table([]ui.Column{
@@ -167,7 +168,7 @@ func writeLogList(w io.Writer, lf logFilter) error {
 		{Title: i18n.T("logs.col_model")}, {Title: i18n.T("logs.col_cost"), Right: true}, {Title: ""},
 	}, rows, marks)
 	r.Blank()
-	r.Line(r.Muted(i18n.T("logs.total", ui.FormatCost(total), tildePath(agent.RunsDir()))))
+	r.Line(r.Muted(i18n.T("logs.total", ui.FormatCost(total), secrets.Scrub(tildePath(agent.RunsDir())))))
 	r.Hint(i18n.T("logs.hint"))
 	return nil
 }
@@ -241,14 +242,15 @@ func writeLogView(w io.Writer, name string, tools bool) error {
 			if name == "" {
 				return fmt.Errorf("%s", i18n.T("logs.empty"))
 			}
-			return fmt.Errorf("%s", i18n.T("logs.missing", name))
+			return fmt.Errorf("%s", i18n.T("logs.missing", secrets.Scrub(name)))
 		}
-		return err
+		return secrets.ScrubError(err)
 	}
+	text := secrets.Scrub(string(b))
 	if tools {
-		b = []byte(toolLines(string(b)))
+		text = toolLines(text)
 	}
-	fmt.Fprint(w, string(b))
+	fmt.Fprint(w, text)
 	return nil
 }
 

@@ -82,11 +82,12 @@ const (
 
 // Finding is one thing omega ultra can offer to remove.
 type Finding struct {
-	ID       string   `json:"id"`
-	Category Category `json:"category"`
-	Kind     Kind     `json:"kind"`
-	Title    string   `json:"title"`
-	Path     string   `json:"path,omitempty"`
+	WorktreeState string   `json:"worktree_state,omitempty"`
+	ID            string   `json:"id"`
+	Category      Category `json:"category"`
+	Kind          Kind     `json:"kind"`
+	Title         string   `json:"title"`
+	Path          string   `json:"path,omitempty"`
 	// Repo is the main checkout a worktree belongs to.
 	Repo string `json:"repo,omitempty"`
 	// Ref is the branch, image or container a finding names.

@@ -564,7 +564,9 @@ func writeEnded(w io.Writer, res aiagents.Result) {
 		r.Detail(i18n.T("agents.forced", res.Forced))
 	}
 	if res.Skipped > 0 {
-		r.Detail(i18n.T("agents.skipped", res.Skipped))
+		for _, reason := range res.SkipReasons {
+			r.Detail(reason)
+		}
 	}
 	if len(res.Failed) > 0 {
 		var pids []string
@@ -730,6 +732,9 @@ func AgentEnd(what, id string) (string, error) {
 	}
 	res := aiagents.Kill(targets, aiagents.Grace)
 	msg := i18n.T("gui.agents.ended", res.Ended, ui.Bytes(int64(res.Freed)))
+	for _, reason := range res.SkipReasons {
+		msg += "\n" + reason
+	}
 	if len(res.Failed) > 0 {
 		return msg, fmt.Errorf("%s", i18n.T("gui.agents.failed", len(res.Failed)))
 	}

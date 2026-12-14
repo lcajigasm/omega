@@ -23,6 +23,10 @@ func careCmd(f *runFlags) *cobra.Command {
 		Example: "  omega care\n  omega care --no-ai --yes",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			f.noAI = true
+			if err := f.validateMode(); err != nil {
+				return usageErr(cmd, err.Error())
+			}
 			w := cmd.OutOrStdout()
 			r := ui.NewReport(w)
 			r.Title("omega care", i18n.T("care.subtitle"))

@@ -114,6 +114,7 @@ type Agent struct {
 	events     chan Event
 	input      chan string
 	log        *os.File
+	logPath    string // immutable after construction, including after closeLog
 	usage      llm.Usage
 	cost       float64
 	started    time.Time
@@ -253,10 +254,7 @@ func (a *Agent) Input() chan<- string { return a.input }
 
 // LogPath returns where this run's transcript is written.
 func (a *Agent) LogPath() string {
-	if a.log == nil {
-		return ""
-	}
-	return a.log.Name()
+	return a.logPath
 }
 
 func (a *Agent) emit(e Event) {

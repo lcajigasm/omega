@@ -86,6 +86,7 @@ func statuses(m *model) string {
 }
 
 func TestGuidePlanExplainsAndChooses(t *testing.T) {
+	terminalProfile(t, "xterm-256color", "")
 	m := testGuide(t, 120, 40, nil)
 	view := screen(m.View(), 120, 40)
 	for _, want := range []string{"Ω omega", "Guided run  v1.2.3", "Check omega", "omega doctor", "What runs on the Mac",
@@ -118,6 +119,7 @@ func TestGuidePlanExplainsAndChooses(t *testing.T) {
 }
 
 func TestGuideWalksTheStagesInOneInterface(t *testing.T) {
+	terminalProfile(t, "xterm-256color", "")
 	var ran []string
 	m := testGuide(t, 120, 40, func(id string, out io.Writer) error {
 		ran = append(ran, id)
@@ -284,6 +286,7 @@ func TestGuideHostsTheSessionOfAStage(t *testing.T) {
 }
 
 func TestGuideCtrlCStopsTheStageNotTheRun(t *testing.T) {
+	terminalProfile(t, "xterm-256color", "")
 	m := testGuide(t, 120, 40, nil)
 	ag := testModel(t).ag
 	press(m, "enter")
@@ -323,6 +326,7 @@ func TestGuideCtrlCStopsTheStageNotTheRun(t *testing.T) {
 // A narrow terminal has no room for the panel: the route goes on one line
 // above the transcript, and the cards still fit.
 func TestGuideOnANarrowTerminal(t *testing.T) {
+	terminalProfile(t, "xterm-256color", "")
 	m := testGuide(t, 80, 24, nil)
 	if view := screen(m.View(), 80, 24); !strings.Contains(view, "Check omega") || !strings.Contains(view, "enter start") {
 		t.Errorf("the plan on 80 columns:\n%s", view)

@@ -52,6 +52,7 @@ func omegaSkills(t *testing.T, args ...string) (string, error) {
 }
 
 func TestSkillsCommand(t *testing.T) {
+	terminalProfile(t, "xterm-256color", "")
 	home, source := skillsHome(t)
 
 	out, err := omegaSkills(t)

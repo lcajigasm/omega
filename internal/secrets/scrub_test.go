@@ -17,3 +17,16 @@ func TestScrubAPIKeysAndPrivateKey(t *testing.T) {
 		t.Fatalf("expected redaction: %s", out)
 	}
 }
+
+func TestScrubReportCredentials(t *testing.T) {
+	for in, want := range map[string]string{
+		`https://user:dummy@proxy.invalid/?access_token=dummy&ok=yes`: `https://***@proxy.invalid/?access_token=[redacted]&ok=yes`,
+		`Authorization: Bearer dummy`:                                 `Authorization: Bearer [redacted]`,
+		`{"line":"API_KEY=\"dummy\""}`:                                `{"line":"API_KEY=\"[redacted]\""}`,
+		`/tmp/password.txt https://proxy.invalid/a@b`:                 `/tmp/password.txt https://proxy.invalid/a@b`,
+	} {
+		if got := Scrub(in); got != want {
+			t.Errorf("Scrub(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -7,9 +7,11 @@ package quarantine
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -39,6 +41,15 @@ type AuditLog struct {
 
 // OpenAuditLog reads an existing audit log at path, or creates one.
 func OpenAuditLog(path string) (*AuditLog, error) {
+	lock, err := acquire(path)
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Close()
+	return readAudit(path)
+}
+
+func readAudit(path string) (*AuditLog, error) {
 	l := &AuditLog{path: path, entries: make([]AuditEntry, 1)} // sentinel at index 0
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return l, l.save()
@@ -76,8 +87,7 @@ func OpenAuditLog(path string) (*AuditLog, error) {
 		return nil, fmt.Errorf("read audit log: %w", err)
 	}
 	if len(entries) == 0 {
-		// Empty or whitespace-only file: keep the in-memory sentinel.
-		return l, l.save()
+		return nil, errors.New("empty audit log: missing sentinel")
 	}
 	l.entries = entries
 	// Verify chain integrity on load so a corrupt log fails closed.
@@ -95,11 +105,23 @@ func (l *AuditLog) Path() string { return l.path }
 func (l *AuditLog) Append(action, target, category, details string) (*AuditEntry, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	prev := l.lastEntry()
-	l.seq++
+	lock, err := acquire(l.path)
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Close()
+	if err := auditWritable(l.path); err != nil {
+		return nil, err
+	}
+	current, err := readAudit(l.path)
+	if err != nil {
+		return nil, err
+	}
+	prev := current.lastEntry()
+	current.seq++
 	now := time.Now().UTC().Format(time.RFC3339)
 	tmp := AuditEntry{
-		Seq:      l.seq,
+		Seq:      current.seq,
 		Time:     now,
 		PrevSeq:  prev.Seq,
 		Action:   action,
@@ -114,10 +136,11 @@ func (l *AuditLog) Append(action, target, category, details string) (*AuditEntry
 	h := sha256.New()
 	h.Write(prevJSON)
 	tmp.Digest = hex.EncodeToString(h.Sum(nil))
-	l.entries = append(l.entries, tmp)
-	if err := l.save(); err != nil {
+	current.entries = append(current.entries, tmp)
+	if err := current.save(); err != nil {
 		return nil, fmt.Errorf("write audit log: %w", err)
 	}
+	l.entries, l.seq = current.entries, current.seq
 	return &tmp, nil
 }
 
@@ -164,9 +187,14 @@ func (l *AuditLog) lastEntry() AuditEntry {
 }
 
 func (l *AuditLog) verifyChain() error {
-	// Skip sentinel at index 0.
+	if len(l.entries) == 0 || l.entries[0] != (AuditEntry{}) {
+		return errors.New("invalid audit sentinel")
+	}
 	for i := 1; i < len(l.entries); i++ {
 		cur := l.entries[i]
+		if cur.Seq != int64(i) {
+			return fmt.Errorf("invalid audit sequence %d at index %d", cur.Seq, i)
+		}
 		prev := l.entries[i-1]
 		prevJSON, err := json.Marshal(prev)
 		if err != nil {
@@ -186,31 +214,42 @@ func (l *AuditLog) verifyChain() error {
 }
 
 func (l *AuditLog) save() error {
-	dir := filepath.Dir(l.path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("create audit log dir: %w", err)
-	}
-	f, err := os.OpenFile(l.path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return fmt.Errorf("open audit log for write: %w", err)
-	}
-	defer f.Close()
+	var data bytes.Buffer
+	enc := json.NewEncoder(&data)
 	for _, e := range l.entries {
-		b, err := json.Marshal(e)
-		if err != nil {
-			f.Close()
-			return fmt.Errorf("marshal audit entry: %w", err)
-		}
-		if _, err := f.Write(b); err != nil {
-			f.Close()
-			return err
-		}
-		if _, err := f.Write([]byte{'\n'}); err != nil {
-			f.Close()
+		if err := enc.Encode(e); err != nil {
 			return err
 		}
 	}
-	return nil
+	return atomicWrite(l.path, data.Bytes())
+}
+
+func auditWritable(path string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+// CheckAudit checks chain integrity and whether a replacement can be written.
+func CheckAudit(path string) error {
+	lock, err := acquire(path)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if _, err := readAudit(path); err != nil {
+		return err
+	}
+	if err := auditWritable(path); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".audit-check-*")
+	if err != nil {
+		return err
+	}
+	return errors.Join(f.Close(), os.Remove(f.Name()))
 }
 
 func xdgStateHome() string {

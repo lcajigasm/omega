@@ -6,10 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -157,8 +155,8 @@ func ultraSuiteConfig() suiteConfig {
 }
 
 func validateSuiteFlags(cmd *cobra.Command, f runFlags, review bool, only, skip []string) error {
-	if err := f.validate(); err != nil {
-		return err
+	if err := f.validateMode(); err != nil {
+		return usageErr(cmd, err.Error())
 	}
 	// Ultra/magic are the runs where a person chooses every change: the
 	// flags that answer for them or override stage prompts have no place.
@@ -206,6 +204,8 @@ func ultraCmd() *cobra.Command {
 		Example: "  omega ultra\n  omega ultra --review\n  omega ultra --only deep,care\n  omega ultra --skip update,mac\n  omega ultra --dry-run",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			f.ctx = cmd.Context()
+
 			if err := validateSuiteFlags(cmd, f, review, only, skip); err != nil {
 				return err
 			}
@@ -262,7 +262,10 @@ func runSuite(w io.Writer, here []fullStage, chosen map[string]bool, f runFlags,
 			break
 		}
 	}
-	snap := agent.BuildSnapshot(context.Background())
+	snap := agent.BuildSnapshot(f.context())
+	if err := f.context().Err(); err != nil {
+		return err
+	}
 	if snap.TopgradeOK && snap.MoleOK && chosen["fix"] && !onlyFix {
 		chosen["fix"] = false
 		fmt.Fprintln(w, "omega: skipping fix stage — machine snapshot says topgrade and Mole dry-runs are OK")
@@ -304,9 +307,7 @@ func runSuite(w io.Writer, here []fullStage, chosen map[string]bool, f runFlags,
 			fmt.Fprintln(w, line)
 		}
 	} else {
-		stopped := interrupted()
-		defer stopped.stop()
-		res = runFull(w, stages, func(id string) error { return runStage(byID[id], f, w) }, nil, stopped.check)
+		res = runFull(w, stages, func(id string) error { return runStage(byID[id], f, w) }, nil, f.stopped)
 	}
 	fullSummary(w, stages, res)
 	if stoppedRun(res) {
@@ -560,9 +561,7 @@ func executePlan(w io.Writer, plan *agent.Plan, todo []agent.PlannedAction, f ru
 			return err
 		}
 	} else {
-		stopped := interrupted()
-		defer stopped.stop()
-		res = runFull(w, stages, func(id string) error { return run(id, w) }, nil, stopped.check)
+		res = runFull(w, stages, func(id string) error { return run(id, w) }, nil, f.stopped)
 	}
 	if err := plan.Save(); err != nil {
 		fmt.Fprintln(w, "omega:", err)
@@ -672,7 +671,7 @@ func runPlanned(acts []agent.PlannedAction, f runFlags, plan *agent.Plan) error 
 		opts.Provider, opts.Exec, opts.SkipDetect = "anthropic", demo.Exec, true
 	}
 	ag := agent.NewExecutor(opts)
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, cancel := context.WithCancel(f.context())
 	defer cancel()
 	go ag.RunPlanned(ctx, acts, plan.Mark)
 	if ui.Piloted() {
@@ -687,28 +686,6 @@ func runPlanned(acts []agent.PlannedAction, f runFlags, plan *agent.Plan) error 
 		return exitCode(code)
 	}
 	return nil
-}
-
-// interrupt notices ctrl+c in a run without the screen.
-type interrupt struct {
-	sig chan os.Signal
-}
-
-func interrupted() interrupt {
-	i := interrupt{sig: make(chan os.Signal, 1)}
-	signal.Notify(i.sig, os.Interrupt)
-	return i
-}
-
-func (i interrupt) stop() { signal.Stop(i.sig) }
-
-func (i interrupt) check() bool {
-	select {
-	case <-i.sig:
-		return true
-	default:
-		return false
-	}
 }
 
 // ultraStagesHere are the ultra stages that apply to this machine.

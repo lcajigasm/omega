@@ -157,6 +157,11 @@ func TestMergedAgainstTheDefaultBranch(t *testing.T) {
 	if got := strings.Join(st.MergedBranches, ","); got != "old" {
 		t.Errorf("merged branches offered: %q, want only old", got)
 	}
+	run("branch", "-f", "old", "HEAD")
+	if done, err := DeleteMergedBranches(ctx, repo, st.MergedBranches); len(done) != 0 || err == nil || !strings.Contains(err.Error(), "merged into main") {
+		t.Fatalf("moved branch: %v, %v", done, err)
+	}
+	run("branch", "-f", "old", "main")
 	// Deleting works while HEAD is elsewhere, and a protected name is
 	// never deleted even when asked for.
 	deleted, err := DeleteMergedBranches(ctx, repo, []string{"old", "develop2"})

@@ -108,21 +108,6 @@ func border() lipgloss.Border {
 	return lipgloss.RoundedBorder()
 }
 
-// setGlyphs switches the set; tests use it. It rebuilds the styles that
-// draw a border.
-func setGlyphs(ascii bool) {
-	if ascii {
-		gl = asciiGlyphs
-	} else {
-		gl = unicodeGlyphs
-	}
-	b := lipgloss.RoundedBorder()
-	if ascii {
-		b = lipgloss.ASCIIBorder()
-	}
-	applyBorder(b)
-}
-
 // spinFrame is the spinner at frame n; a single still frame when motion is
 // reduced.
 func spinFrame(n int) string {
@@ -130,4 +115,16 @@ func spinFrame(n int) string {
 		return gl.Running
 	}
 	return gl.Spin[n%len(gl.Spin)]
+}
+
+// UseTerminalGlyphs refreshes the process-wide glyphs and borders after a
+// terminal environment change. Call only while no UI is running.
+func UseTerminalGlyphs() func() {
+	previous, frame := gl, cardStyle.GetBorderStyle()
+	gl = pickGlyphs()
+	applyBorder(border())
+	return func() {
+		gl = previous
+		applyBorder(frame)
+	}
 }

@@ -416,7 +416,8 @@ func proxyAddress(value string) (string, error) {
 	}
 	u, err := url.Parse(value)
 	if err != nil {
-		return "", err
+		// url.Error includes the raw URL, potentially with credentials.
+		return "", errors.New("invalid proxy URL")
 	}
 	if u.Hostname() == "" {
 		return "", errors.New("no host in it")

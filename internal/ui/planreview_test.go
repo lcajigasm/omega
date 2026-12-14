@@ -98,8 +98,8 @@ func TestReviewFoldsAndLeaves(t *testing.T) {
 // Every width draws: side by side, one above the other, a modal, ASCII.
 func TestReviewViewFitsEveryWidth(t *testing.T) {
 	i18n.Init("en")
-	for _, ascii := range []bool{false, true} {
-		setGlyphs(ascii)
+	for _, ascii := range []string{"1", "0"} {
+		terminalProfile(t, "xterm-256color", ascii)
 		for _, w := range []int{40, 72, 96, 140} {
 			m := newReviewModel(PlanReviewInfo{Version: "v1", DryRun: w == 72}, reviewActs())
 			m.Update(tea.WindowSizeMsg{Width: w, Height: 30})
@@ -122,7 +122,6 @@ func TestReviewViewFitsEveryWidth(t *testing.T) {
 			}
 		}
 	}
-	setGlyphs(false)
 	m := newReviewModel(PlanReviewInfo{}, reviewActs())
 	m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
 	plain := ansi.Strip(m.View())

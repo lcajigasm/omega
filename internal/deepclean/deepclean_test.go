@@ -422,3 +422,41 @@ func TestScanAndApplyStaleTempFiles(t *testing.T) {
 		t.Errorf("protected omega-* temp file must stay")
 	}
 }
+
+func TestWorktreeRecheckDirtyAndBusy(t *testing.T) {
+	fakeEnv(t)
+	main, run := repo(t)
+	wt := filepath.Join(filepath.Dir(main), "dirty")
+	run(main, "worktree", "add", "-q", "-b", "dirty", wt)
+	file := filepath.Join(wt, "a.txt")
+	if err := os.WriteFile(file, []byte("first"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	f := finding(t, scan(t, main), wt)
+	if f.Verdict != Review {
+		t.Fatal(f)
+	}
+	if err := os.WriteFile(file, []byte("later"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Apply(context.Background(), f); err == nil || !strings.Contains(err.Error(), "local files changed") {
+		t.Fatalf("dirty worktree: %v", err)
+	}
+	if b, err := os.ReadFile(file); err != nil || string(b) != "later" {
+		t.Fatalf("lost changes: %q %v", b, err)
+	}
+	f = finding(t, scan(t, main), wt)
+	if _, err := exec.LookPath("lsof"); err != nil {
+		t.Skip("requires lsof")
+	}
+	cmd := exec.Command("sleep", "30")
+	cmd.Dir = wt
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cmd.Process.Kill(); cmd.Wait() }()
+	busyDirs = processDirs
+	if _, err := Apply(context.Background(), f); err == nil || !strings.Contains(err.Error(), "running process") {
+		t.Fatalf("busy worktree: %v", err)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,7 +22,6 @@ import (
 	"github.com/lcajigasm/omega/internal/cleaner"
 	"github.com/lcajigasm/omega/internal/gitops"
 	"github.com/lcajigasm/omega/internal/i18n"
-	"github.com/lcajigasm/omega/internal/quarantine"
 	"github.com/lcajigasm/omega/internal/ui"
 )
 
@@ -518,7 +518,8 @@ func treeTrash(w io.Writer, tree *cleaner.DirNode, limit int, yes, dryRun bool) 
 		r.Hint(i18n.T("disk.tree_dry"))
 		return nil
 	}
-	if !yes && !askYesNo(i18n.N("disk.tree_confirm", len(chosen))) {
+	question := cleanupQuestion(w, i18n.N("disk.tree_confirm", len(chosen)))
+	if !yes && !askYesNo(question) {
 		say(w, ui.MarkSkip, i18n.T("disk.tree_cancelled"))
 		return nil
 	}
@@ -526,7 +527,7 @@ func treeTrash(w io.Writer, tree *cleaner.DirNode, limit int, yes, dryRun bool) 
 	for i, c := range chosen {
 		paths[i] = c.Path
 	}
-	results, err := DiskTreeTrash(paths, false)
+	results, err := diskTreeMove(paths, false, runtime.GOOS == "windows")
 	if err != nil {
 		r := ui.NewReport(w)
 		for _, res := range results {
@@ -695,10 +696,13 @@ func diskArtifactsCmd() *cobra.Command {
 				for _, a := range chosen {
 					size += a.Size
 				}
-				if !askYesNo(i18n.N("disk.artifacts_confirm", len(chosen), len(chosen), ui.Bytes(size))) {
+				if !askYesNo(cleanupQuestion(w, i18n.N("disk.tree_confirm", len(chosen))+" ("+ui.Bytes(size)+")")) {
 					say(w, ui.MarkSkip, i18n.T("tools.nothing_done"))
 					return nil
 				}
+			}
+			if yes && runtime.GOOS == "windows" {
+				say(w, ui.MarkWarn, i18n.T("cleanup.permanent"))
 			}
 			return pruneArtifacts(w, chosen)
 		},
@@ -748,27 +752,57 @@ func pickArtifacts(found []cleaner.ArtifactDir) ([]cleaner.ArtifactDir, error) {
 }
 
 func pruneArtifacts(w io.Writer, chosen []cleaner.ArtifactDir) error {
-	journal, err := quarantine.OpenDefault()
+	journal, err := cleaner.OpenCleanupJournal()
 	if err != nil {
-		journal, _ = quarantine.Open(filepath.Join(os.TempDir(), "omega-journal-temp.json"))
+		return err
 	}
 	r := ui.NewReport(w)
 	r.Blank()
 	failed := 0
-	var freed int64
+	before, ok := artifactFree()
+	var selected, moved int64
 	for _, a := range chosen {
+		selected += a.Size
 		if err := cleaner.PruneArtifactQuarantine(journal, a.Path); err != nil {
 			failed++
 			r.Check(ui.MarkErr, tildePath(a.Path), 0, err.Error())
 			continue
 		}
-		freed += a.Size
+		moved += a.Size
 		r.Check(ui.MarkOK, tildePath(a.Path), 0, ui.Bytes(a.Size))
 	}
 	r.Blank()
-	r.Line(i18n.N("disk.artifacts_done", len(chosen)-failed, len(chosen)-failed, ui.Bytes(freed)))
+	after, read := artifactFree()
+	r.Line(i18n.T("cleanup.selected", ui.Bytes(selected)))
+	if runtime.GOOS == "windows" {
+		r.Line(i18n.T("cleanup.deleted", ui.Bytes(moved)))
+	} else {
+		r.Line(i18n.T("cleanup.trashed", ui.Bytes(moved)))
+	}
+	change := i18n.T("cleanup.unknown")
+	if ok && read {
+		switch {
+		case after < before:
+			change = "-" + ui.Bytes(int64(before-after))
+		case after > before:
+			change = "+" + ui.Bytes(int64(after-before))
+		default:
+			change = ui.Bytes(0)
+		}
+	}
+	r.Line(i18n.T("cleanup.delta", change))
 	if failed > 0 {
 		return fmt.Errorf("%s", i18n.T("disk.artifacts_failed", failed, len(chosen)))
 	}
 	return nil
+}
+
+var artifactFree = systemFree
+
+func cleanupQuestion(w io.Writer, question string) string {
+	if runtime.GOOS == "windows" {
+		say(w, ui.MarkWarn, i18n.T("cleanup.permanent"))
+		return i18n.T("uninstall.ask_delete")
+	}
+	return question
 }

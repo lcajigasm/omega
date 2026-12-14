@@ -2,7 +2,9 @@ package deepclean
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -197,9 +199,13 @@ func inspectWorktree(ctx context.Context, repo, def string, wt worktree, busy []
 		}
 	}
 
-	st, err := command(ctx, wt.path, "git", "status", "--porcelain=v1", "-z", "--untracked-files=normal")
+	st, err := command(ctx, wt.path, "git", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all")
 	if err != nil {
 		return keep("git could not read its state: " + err.Error())
+	}
+	f.WorktreeState, err = worktreeState(ctx, wt, st)
+	if err != nil {
+		return keep("cannot verify local changes: " + err.Error())
 	}
 	ch := parseStatus(st)
 	f.Owner = owner(wt.path, ch.scratch)
@@ -364,4 +370,50 @@ func revOf(ctx context.Context, repo, ref string) string {
 		return ""
 	}
 	return strings.TrimSpace(out)
+}
+
+// Include both index and working files so edits to an already dirty file
+// invalidate approval even when porcelain status and file size are unchanged.
+func worktreeState(ctx context.Context, wt worktree, status string) (string, error) {
+	h := sha256.New()
+	fmt.Fprintf(h, "%s\x00%s\x00%s", wt.head, wt.branch, status)
+	if status != "" {
+		index, err := command(ctx, wt.path, "git", "diff", "--cached", "--raw", "--no-abbrev", "--no-renames", "-z")
+		if err != nil {
+			return "", err
+		}
+		io.WriteString(h, index)
+		for _, entry := range strings.Split(status, "\x00") {
+			if len(entry) < 4 {
+				continue
+			}
+			path := filepath.Join(wt.path, entry[3:])
+			info, err := os.Lstat(path)
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil {
+				return "", err
+			}
+			fmt.Fprintf(h, "%s:%d:", info.Mode(), info.Size())
+			if info.Mode().IsRegular() {
+				file, err := os.Open(path)
+				if err != nil {
+					return "", err
+				}
+				_, err = io.Copy(h, file)
+				file.Close()
+				if err != nil {
+					return "", err
+				}
+			} else if info.Mode()&os.ModeSymlink != 0 {
+				link, err := os.Readlink(path)
+				if err != nil {
+					return "", err
+				}
+				io.WriteString(h, link)
+			}
+		}
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }

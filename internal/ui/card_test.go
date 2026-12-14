@@ -15,6 +15,7 @@ import (
 )
 
 func TestCardSnapshots(t *testing.T) {
+	terminalProfile(t, "xterm-256color", "")
 	i18n.Init("en")
 	m := testModel(t)
 	m.width = 72

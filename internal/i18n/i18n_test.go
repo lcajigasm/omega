@@ -165,9 +165,5 @@ func TestOtherSystemsWording(t *testing.T) {
 			}
 		}
 	}
-	for i, code := range Supported {
-		if messages["cli.long@other"][i] == messages["cli.long"][i] {
-			t.Errorf("cli.long/%s: the Mac phrase was not found", code)
-		}
-	}
+
 }

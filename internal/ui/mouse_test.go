@@ -23,37 +23,48 @@ func clickAt(view, needle string) (tea.MouseMsg, bool) {
 }
 
 func TestClickSelectsChoiceAndKeyLineOpensIt(t *testing.T) {
-	m := testModel(t)
-	picked := ""
-	m.openPicker("Model", []Option{
-		{ID: "haiku", Label: "Haiku"},
-		{ID: "sonnet", Label: "Sonnet", Detail: "stronger"},
-	}, func(id string) { picked = id })
+	for _, tc := range []struct{ name, term, ascii, mark string }{
+		{"unicode", "xterm-256color", "", "▌"},
+		{"ascii", "xterm-256color", "1", ">"},
+		{"dumb", "dumb", "", ">"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			terminalProfile(t, tc.term, tc.ascii)
 
-	view := m.View()
-	msg, ok := clickAt(view, "Sonnet")
-	if !ok {
-		t.Fatalf("Sonnet not on screen:\n%s", stripANSI(view))
-	}
-	m.Update(msg)
-	if m.picker == nil || m.picker.cursor != 1 {
-		t.Fatalf("cursor = %v, want the Sonnet row", m.picker)
-	}
-	selected := stripANSI(m.View())
-	if !strings.Contains(selected, "▌") || strings.Index(selected, "▌") > strings.Index(selected, "Sonnet") {
-		t.Fatalf("Sonnet is not the selected row:\n%s", selected)
-	}
+			m := testModel(t)
+			picked := ""
+			m.openPicker("Model", []Option{
+				{ID: "haiku", Label: "Haiku"},
+				{ID: "sonnet", Label: "Sonnet", Detail: "stronger"},
+			}, func(id string) { picked = id })
 
-	msg, ok = clickAt(m.View(), "enter choose")
-	if !ok {
-		t.Fatalf("confirm line missing:\n%s", stripANSI(m.View()))
-	}
-	m.Update(msg)
-	if picked != "sonnet" {
-		t.Fatalf("picked %q, want sonnet", picked)
-	}
-	if m.state != stIdle {
-		t.Fatalf("state %v after opening the card", m.state)
+			view := m.View()
+			msg, ok := clickAt(view, "Sonnet")
+			if !ok {
+				t.Fatalf("Sonnet not on screen:\n%s", stripANSI(view))
+			}
+			m.Update(msg)
+			if m.picker == nil || m.picker.cursor != 1 {
+				t.Fatalf("cursor = %v, want the Sonnet row", m.picker)
+			}
+			selected := stripANSI(m.View())
+			row, found := clickAt(selected, "Sonnet")
+			if !found || !strings.Contains(strings.Split(selected, "\n")[row.Y], tc.mark) {
+				t.Fatalf("Sonnet is not the selected row:\n%s", selected)
+			}
+
+			msg, ok = clickAt(m.View(), "enter choose")
+			if !ok {
+				t.Fatalf("confirm line missing:\n%s", stripANSI(m.View()))
+			}
+			m.Update(msg)
+			if picked != "sonnet" {
+				t.Fatalf("picked %q, want sonnet", picked)
+			}
+			if m.state != stIdle {
+				t.Fatalf("state %v after opening the card", m.state)
+			}
+		})
 	}
 }
 

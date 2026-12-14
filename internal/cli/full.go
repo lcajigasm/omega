@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"strings"
 	"time"
 
@@ -191,6 +190,9 @@ func upkeepStages(here []fullStage, only []string, w io.Writer) ([]fullStage, er
 
 // runStage runs one stage and returns when it has ended.
 func runStage(s fullStage, f runFlags, out io.Writer) error {
+	if f.context().Err() != nil {
+		return exitCode(agent.ExitCancelled)
+	}
 	if s.task == "" {
 		return s.report(out)
 	}
@@ -331,8 +333,10 @@ func fullCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use: "full", Aliases: []string{"all", "everything", "todo"}, Short: i18n.T("cmd.full"), Long: i18n.T("cmd.full_long"), Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := f.validate(); err != nil {
-				return err
+			f.ctx = cmd.Context()
+
+			if err := f.validateMode(); err != nil {
+				return usageErr(cmd, err.Error())
 			}
 			// Each stage would print its own document, between the banners
 			// of the guided run: that is not something a program can read.
@@ -439,20 +443,7 @@ func fullCmd() *cobra.Command {
 			} else {
 				f.once = true
 			}
-			// ctrl+c stops the stage that is running; this notices it, so an
-			// unattended run stops there instead of starting the next stage.
-			sig := make(chan os.Signal, 1)
-			signal.Notify(sig, os.Interrupt)
-			defer signal.Stop(sig)
-			stopped := func() bool {
-				select {
-				case <-sig:
-					return true
-				default:
-					return false
-				}
-			}
-			res := runFull(os.Stdout, stages, func(id string) error { return runStage(byID[id], f, os.Stdout) }, ask, stopped)
+			res := runFull(os.Stdout, stages, func(id string) error { return runStage(byID[id], f, os.Stdout) }, ask, f.stopped)
 			fullSummary(os.Stdout, stages, res)
 			if !tty && fullFailed(res) {
 				return exitCode(1)
@@ -565,19 +556,7 @@ func runUnattended(w io.Writer, stages []ui.GuideStage, byID map[string]fullStag
 		}
 		return nil
 	}
-	// ctrl+c stops the stage that is running and the run with it.
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt)
-	defer signal.Stop(sig)
-	stopped := func() bool {
-		select {
-		case <-sig:
-			return true
-		default:
-			return false
-		}
-	}
-	res := runFull(w, stages, func(id string) error { return runStage(byID[id], f, w) }, nil, stopped)
+	res := runFull(w, stages, func(id string) error { return runStage(byID[id], f, w) }, nil, f.stopped)
 	fullSummary(w, stages, res)
 	if fullFailed(res) {
 		return exitCode(1)

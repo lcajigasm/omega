@@ -9,12 +9,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/lcajigasm/omega/internal/deepclean"
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/runner"
 	"github.com/lcajigasm/omega/internal/steps"
@@ -235,9 +237,20 @@ func dockerCmd() *cobra.Command {
 				{"docker-build-cache", badge("Build Cache"), "normal"},
 				{"docker-volumes", badge("Local Volumes"), "dangerous"},
 			}
+			volumes, volumeErr := deepclean.UnusedVolumes(cmd.Context())
 			var opts []ui.Option
 			for _, p := range pickable {
 				s, _ := steps.Find(p.id)
+				if p.id == "docker-volumes" {
+					if volumeErr != nil {
+						say(w, ui.MarkWarn, "docker volume ls: "+volumeErr.Error())
+						continue
+					}
+					if len(volumes) == 0 {
+						continue
+					}
+					s.Command = "docker volume rm " + strings.Join(volumes, " ")
+				}
 				opts = append(opts, ui.Option{ID: p.id, Label: i18n.TOr("step."+p.id, s.Name),
 					Detail: s.Command, Badge: p.badge, Risk: p.risk})
 			}
@@ -250,6 +263,9 @@ func dockerCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if slices.Contains(ids, "docker-volumes") {
+				fmt.Fprintln(w, "docker volume rm "+strings.Join(volumes, " "))
+			}
 			// Docker cleanups are always confirmed, whatever the approval settings.
 			if !yes && !askYesNo(i18n.N("docker.confirm", len(ids))) {
 				say(w, ui.MarkSkip, i18n.T("docker.nothing"))
@@ -260,6 +276,10 @@ func dockerCmd() *cobra.Command {
 			for _, id := range ids {
 				s, _ := steps.Find(id)
 				r.Blank()
+				if id == "docker-volumes" {
+					failed += removeSelectedVolumes(cmd.Context(), w, volumes)
+					continue
+				}
 				r.Check(ui.MarkInfo, i18n.TOr("step."+id, s.Name), 0, r.Muted(s.Command))
 				res := runner.Run(context.Background(), s.Command, 30*time.Minute, func(l string) { r.Detail(l) })
 				if res.ExitCode != 0 {
@@ -285,4 +305,18 @@ func dockerCmd() *cobra.Command {
 	c.Flags().BoolVarP(&yes, "yes", "y", false, i18n.T("flag.docker_yes"))
 	c.AddCommand(dockerMigrateCmd())
 	return c
+}
+
+func removeSelectedVolumes(ctx context.Context, w io.Writer, volumes []string) int {
+	failed := 0
+	for _, name := range volumes {
+		_, err := deepclean.Apply(ctx, deepclean.Finding{Kind: deepclean.KindDockerVolume, Ref: name, Verdict: deepclean.Review})
+		if err != nil {
+			failed++
+			say(w, ui.MarkSkip, name+": "+err.Error())
+			continue
+		}
+		say(w, ui.MarkOK, "docker volume rm "+name)
+	}
+	return failed
 }

@@ -201,6 +201,7 @@ func TestUnknownConfigKeysAreSaid(t *testing.T) {
 // E1: the run without the AI speaks the user's language, its JSON summary
 // too; the field names stay.
 func TestDeterministicIsTranslated(t *testing.T) {
+	terminalProfile(t, "xterm-256color", "")
 	t.Cleanup(func() { i18n.Init("en") })
 	i18n.Init("es")
 	d, _, _, out := newDet(runFlags{dryRun: true}, false, true)

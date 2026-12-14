@@ -1,9 +1,12 @@
 package quarantine
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/lcajigasm/omega/internal/plan"
 )
@@ -99,5 +102,104 @@ func TestApplyPlanSizeChanged(t *testing.T) {
 	}
 	if _, err := ApplyPlan(j, p); err == nil {
 		t.Fatal("expected size-change error")
+	}
+}
+
+func TestApplyReviewedCopy(t *testing.T) {
+	dir := t.TempDir()
+	j, err := Open(filepath.Join(dir, "journal"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := filepath.Join(dir, "original")
+	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+	for _, path := range []string{a, b} {
+		if err := os.WriteFile(path, []byte("copy"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := MoveRecord(j, original, a, "test", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := MoveRecord(j, original, b, "test", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewed := plan.Mutation{Action: "purge", Original: original, Moved: a, ID: first.ID}
+	wrong := reviewed
+	wrong.ID = second.ID
+	p, err := plan.Generate([]plan.Mutation{{Action: "quarantine", Original: b, ID: "move"}, wrong}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := ApplyPlan(j, p); err == nil || n != 0 {
+		t.Fatal(n, err)
+	}
+	p, err = plan.Generate([]plan.Mutation{reviewed}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := ApplyPlan(j, p); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	if _, err := os.Stat(a); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(b); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPlanRetryFailedOnly(t *testing.T) {
+	dir := t.TempDir()
+	j, err := Open(filepath.Join(dir, "journal"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ms []plan.Mutation
+	for _, name := range []string{"a", "b", "c"} {
+		moved := filepath.Join(dir, name)
+		parent := moved + ".parent"
+		if name != "b" {
+			if err := os.Symlink(parent+".missing", parent); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(moved, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		e, err := MoveRecord(j, filepath.Join(parent, "file"), moved, "test", time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ms = append(ms, plan.Mutation{ID: e.ID, Original: e.Original, Moved: moved, Action: "restore"})
+	}
+	p, err := plan.Generate(ms, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results, err := ApplyPlanContext(context.Background(), j, p)
+	if err == nil || len(results) != 3 || len(j.Entries()) != 2 {
+		t.Fatal(results, err)
+	}
+	pending := map[string]bool{}
+	for _, result := range results {
+		if result.Err != nil {
+			if !errors.Is(err, result.Err) {
+				t.Fatal("lost error")
+			}
+			pending[result.Mutation.ID] = true
+			if err := os.Remove(filepath.Dir(result.Mutation.Original)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	retry := p.Pending(pending)
+	if retry.WrittenAt != p.WrittenAt || retry.ExpiresAt != p.ExpiresAt {
+		t.Fatal("renewed retry plan")
+	}
+	if n, err := ApplyPlan(j, retry); n != 2 || err != nil {
+		t.Fatal(n, err)
 	}
 }

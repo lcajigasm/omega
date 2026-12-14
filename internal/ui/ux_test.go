@@ -235,7 +235,7 @@ func TestNarrowScreensFit(t *testing.T) {
 
 // TERM=dumb and OMEGA_ASCII=1 draw with ASCII only.
 func TestASCIIGlyphs(t *testing.T) {
-	t.Setenv("OMEGA_ASCII", "1")
+	terminalProfile(t, "xterm-256color", "1")
 	if !asciiMode() || pickGlyphs().Tool != "*" {
 		t.Fatal("OMEGA_ASCII=1 does not pick the ASCII set")
 	}
@@ -244,8 +244,6 @@ func TestASCIIGlyphs(t *testing.T) {
 	if !asciiMode() {
 		t.Fatal("TERM=dumb does not pick the ASCII set")
 	}
-	setGlyphs(true)
-	defer setGlyphs(false)
 	m := testModel(t)
 	m.handleEvent(agent.Event{Kind: agent.EvToolStart, Tool: "run_command", Command: "ls"})
 	m.handleEvent(agent.Event{Kind: agent.EvToolEnd, Tool: "run_command", Command: "ls"})

@@ -264,3 +264,11 @@ func TestRegistriesBySystem(t *testing.T) {
 		t.Error("Ubuntu's mirrors are not checked on Linux")
 	}
 }
+
+func TestMalformedProxyDoesNotEchoCredentials(t *testing.T) {
+	const proxy = "https://tester:syntheticPass@proxy.invalid:bad"
+	_, err := proxyAddress(proxy)
+	if err == nil || strings.Contains(err.Error()+hideUserinfo(proxy), "syntheticPass") {
+		t.Fatalf("unsafe proxy error: %v", err)
+	}
+}

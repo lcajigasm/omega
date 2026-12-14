@@ -161,6 +161,7 @@ func TestFullOnlyAndSkip(t *testing.T) {
 }
 
 func TestFullRunsInOrderAndCanSkipRepeatOrStop(t *testing.T) {
+	terminalProfile(t, "xterm-256color", "")
 	stages := fullFixture(t, "darwin", true, "docker")
 	const order = "doctor analyze health update clean docker tune dev mac history"
 	var ran []string

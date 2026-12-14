@@ -5,8 +5,6 @@
 package quarantine
 
 import (
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -26,38 +24,40 @@ type Entry struct {
 	Moved string `json:"moved"`
 	// Size is the size in bytes of the moved item.
 	Size int64 `json:"size"`
+	// SizeIncomplete is true when Size could not include every path under the tree.
+	SizeIncomplete bool `json:"size_incomplete,omitempty"`
 	// MovedAt is when it was moved away.
 	MovedAt time.Time `json:"moved_at"`
 	// TTL is how long it should stay in quarantine before auto-purge,
-	// or zero for no expiry (manual delete only).
+	// or zero for the default maximum age.
 	TTL time.Duration `json:"ttl,omitempty"`
 	// Category is a high-level label (clean, disk, uninstall, deepclean).
 	Category string `json:"category,omitempty"`
 	// ID is a stable identifier for this entry across scans.
 	ID string `json:"id,omitempty"`
+	// Intent and SourceID exist only while a filesystem operation is in flight.
+	Intent   string `json:"intent,omitempty"`
+	SourceID string `json:"source_id,omitempty"`
 }
 
 // Journal stores all entries in a single JSON file.
 type Journal struct {
-	mu      sync.Mutex
-	entries []Entry
-	path    string
-	audit   *AuditLog // optional; when set, Move/Restore/Delete append here
+	mu       sync.Mutex
+	entries  []Entry
+	path     string
+	write    func(string, []byte) error
+	auditMu  sync.Mutex
+	auditErr string
+	audit    *AuditLog // optional; when set, Move/Restore/Delete append here
 }
 
 var errNotFound = errors.New("entry not found in journal")
 
 // Open reads an existing journal at path, or creates one.
 func Open(path string) (*Journal, error) {
-	data, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	j := &Journal{path: path, write: atomicWrite}
+	if err := j.transaction(nil); err != nil {
 		return nil, err
-	}
-	j := &Journal{path: path}
-	if len(data) > 0 {
-		if err := json.Unmarshal(data, &j.entries); err != nil {
-			return nil, fmt.Errorf("corrupt journal: %w", err)
-		}
 	}
 	return j, nil
 }
@@ -72,77 +72,103 @@ func OpenDefault() (*Journal, error) {
 	}
 	if a, err := OpenAuditLog(DefaultAuditPath()); err == nil {
 		j.audit = a
+	} else {
+		j.warnAudit(err)
 	}
 	return j, nil
 }
 
 // SetAudit attaches an audit log. Tests use this; OpenDefault sets the default.
-func (j *Journal) SetAudit(a *AuditLog) { j.audit = a }
+func (j *Journal) SetAudit(a *AuditLog) {
+	j.auditMu.Lock()
+	defer j.auditMu.Unlock()
+	j.audit = a
+}
 
-// Audit returns the attached audit log, or nil.
-func (j *Journal) Audit() *AuditLog { return j.audit }
+func (j *Journal) Audit() *AuditLog {
+	j.auditMu.Lock()
+	defer j.auditMu.Unlock()
+	return j.audit
+}
 
-// Path returns the journal file path.
 func (j *Journal) Path() string { return j.path }
 
+// AuditError returns a warning for structured reports, independently of mutation success.
+func (j *Journal) AuditError() string {
+	j.auditMu.Lock()
+	defer j.auditMu.Unlock()
+	return j.auditErr
+}
+
+func (j *Journal) warnAudit(err error) {
+	j.auditMu.Lock()
+	defer j.auditMu.Unlock()
+	j.auditErr = err.Error()
+	fmt.Fprintln(os.Stderr, "omega: incomplete audit:", err)
+}
 func (j *Journal) auditAppend(action, target, category, details string) {
-	if j == nil || j.audit == nil {
-		return
+	if a := j.Audit(); a != nil {
+		if _, err := a.Append(action, target, category, details); err != nil {
+			j.warnAudit(err)
+		}
 	}
-	_, _ = j.audit.Append(action, target, category, details)
 }
 
-// Save writes the journal to disk. Callers must hold j.mu.
-func (j *Journal) save() error {
-	data, err := json.Marshal(j.entries)
-	if err != nil {
-		return err
-	}
-	dir := filepath.Dir(j.path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(j.path, data, 0o600)
-}
-
-// Add records an entry. If the entry already exists (same Original), it is
-// updated with the new Moved location.
+// Add preserves previous generations of the same original path.
 func (j *Journal) Add(e Entry) error {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	for i, existing := range j.entries {
-		if existing.Original == e.Original {
-			j.entries[i] = e
-			return j.save()
+	return j.transaction(func() error {
+		if e.Intent != "" {
+			return errors.New("cannot add an unfinished operation")
 		}
-	}
-	j.entries = append(j.entries, e)
-	return j.save()
+		if e.ID == "" {
+			e.ID = newID()
+		}
+		if j.index(e.ID, true) >= 0 {
+			return fmt.Errorf("duplicate journal ID %s", e.ID)
+		}
+		j.entries = append(j.entries, e)
+		return j.save()
+	})
 }
 
-// Remove deletes an entry from the journal (does not delete the file).
-func (j *Journal) Remove(original string) error {
-	j.mu.Lock()
-	defer j.mu.Unlock()
+func (j *Journal) index(key string, byID bool) int {
+	best := -1
 	for i, e := range j.entries {
-		if e.Original == original {
-			j.entries = append(j.entries[:i], j.entries[i+1:]...)
-			return j.save()
+		if byID {
+			if e.ID == key {
+				return i
+			}
+			continue
+		}
+		if e.Original == key && (best < 0 || !e.MovedAt.Before(j.entries[best].MovedAt)) {
+			best = i
 		}
 	}
-	return errNotFound
+	return best
+}
+func (j *Journal) drop(i int) { j.entries = append(j.entries[:i], j.entries[i+1:]...) }
+
+// Remove forgets the newest generation without deleting its file.
+func (j *Journal) Remove(original string) error {
+	return j.transaction(func() error {
+		i := j.index(original, false)
+		if i < 0 {
+			return errNotFound
+		}
+		j.drop(i)
+		return j.save()
+	})
 }
 
-// Find returns the entry for a given original path.
+// Find selects the newest generation for a path.
 func (j *Journal) Find(original string) (Entry, bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	for _, e := range j.entries {
-		if e.Original == original {
-			return e, true
-		}
+	i := j.index(original, false)
+	if i < 0 {
+		return Entry{}, false
 	}
-	return Entry{}, false
+	return j.entries[i], true
 }
 
 // FindByID returns the entry for a given stable ID.
@@ -169,29 +195,22 @@ func (j *Journal) Entries() []Entry {
 	return out
 }
 
-// Expired returns entries whose TTL has elapsed, or whose TTL is zero and
-// were moved more than defaultMaxAge ago.
-func (j *Journal) Expired() []Entry {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	return j.filter(func(e Entry) bool {
-		if e.TTL > 0 && time.Now().After(e.MovedAt.Add(e.TTL)) {
-			return true
-		}
-		return time.Now().After(e.MovedAt.Add(defaultMaxAge))
-	})
+// ExpiresAt uses the default age only when no explicit TTL is set.
+func (e Entry) ExpiresAt() time.Time {
+	ttl := e.TTL
+	if ttl <= 0 {
+		ttl = defaultMaxAge
+	}
+	return e.MovedAt.Add(ttl)
 }
-
-// Pending returns entries not yet expired (for restore UI).
-func (j *Journal) Pending() []Entry {
+func (e Entry) ExpiredAt(now time.Time) bool { return !now.Before(e.ExpiresAt()) }
+func (j *Journal) Expired() []Entry          { return j.byExpiry(true) }
+func (j *Journal) Pending() []Entry          { return j.byExpiry(false) }
+func (j *Journal) byExpiry(expired bool) []Entry {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	return j.filter(func(e Entry) bool {
-		if e.TTL > 0 {
-			return time.Now().Before(e.MovedAt.Add(e.TTL))
-		}
-		return time.Now().Before(e.MovedAt.Add(defaultMaxAge))
-	})
+	now := time.Now()
+	return j.filter(func(e Entry) bool { return e.ExpiredAt(now) == expired })
 }
 
 func (j *Journal) filter(fn func(Entry) bool) []Entry {
@@ -217,10 +236,7 @@ func (j *Journal) TotalSize() int64 {
 
 // Clear removes all entries from the journal.
 func (j *Journal) Clear() error {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	j.entries = nil
-	return j.save()
+	return j.transaction(func() error { j.entries = nil; return j.save() })
 }
 
 // defaultMaxAge is how long entries survive without an explicit TTL.
@@ -268,24 +284,15 @@ func MoveTTL(journal *Journal, original, category string, ttl time.Duration) (En
 	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
 		_ = os.MkdirAll(filepath.Join(filepath.Dir(trash), "info"), 0o700)
 	}
-	moved, err := moveUnique(original, trash)
-	if err != nil {
-		return Entry{}, err
-	}
-	e := Entry{
-		Original: original,
-		Moved:    moved,
-		Size:     dirSize(moved),
-		MovedAt:  time.Now(),
-		TTL:      ttl,
-		Category: category,
-		ID:       digestID(original),
-	}
-	if err := journal.Add(e); err != nil {
-		return e, err
-	}
-	journal.auditAppend("quarantine_move", original, category, e.Moved)
-	return e, nil
+	size, incomplete := dirSize(original)
+	e := Entry{Original: original, Size: size, SizeIncomplete: incomplete, MovedAt: time.Now(), TTL: ttl, Category: category, ID: newID()}
+	err := journal.transaction(func() error {
+		return uniqueDestination(original, trash, func(dest string) error {
+			e.Moved = dest
+			return journal.perform(e, len(journal.entries), "move", func() error { return renameExclusive(original, dest) })
+		})
+	})
+	return e, err
 }
 
 // MoveMany moves multiple files/directories to the Trash, recording each
@@ -302,68 +309,98 @@ func MoveMany(journal *Journal, paths []string, category string) []Entry {
 	return entries
 }
 
-// Restore moves an item back from where the journal says it went.
-func Restore(journal *Journal, original string) error {
-	e, ok := journal.Find(original)
-	if !ok {
-		return errNotFound
+// perform persists intent before touching either path. A failed operation
+// leaves its prior journal entry intact. A failed commit leaves recoverable intent.
+func (j *Journal) perform(e Entry, i int, op string, run func() error) error {
+	action := "quarantine_" + op
+	j.auditAppend(action+"_attempt", e.Original, e.Category, e.Moved)
+	err := j.commitOperation(e, i, op, run)
+	if err != nil {
+		j.auditAppend(action+"_failed", e.Original, e.Category, err.Error())
+		return fmt.Errorf("%s %s %q (trash %q): %w", op, e.ID, e.Original, e.Moved, err)
 	}
-	if e.Moved == "" {
-		return errors.New("no moved path recorded")
-	}
-	dest := e.Original
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		return err
-	}
-	if err := os.Rename(e.Moved, dest); err != nil {
-		return err
-	}
-	if err := journal.Remove(original); err != nil {
-		return err
-	}
-	journal.auditAppend("quarantine_restore", original, e.Category, e.Moved)
+	j.auditAppend(action, e.Original, e.Category, e.Moved)
 	return nil
 }
 
-// RestoreAll restores every pending entry from the journal.
-func RestoreAll(journal *Journal) error {
-	for _, e := range journal.Pending() {
-		if err := Restore(journal, e.Original); err != nil {
-			continue // Continue with others.
+func (j *Journal) commitOperation(e Entry, i int, op string, run func() error) error {
+	if op == "move" {
+		info, err := os.Lstat(e.Original)
+		if err != nil {
+			return err
+		}
+		e.SourceID = moveIdentity(info)
+		j.entries = append(j.entries, e)
+	}
+	j.entries[i].Intent = op
+	if err := j.save(); err != nil {
+		return fmt.Errorf("record intent: %w", err)
+	}
+	err := run()
+	keep := op == "move" && err == nil || op != "move" && err != nil
+	if keep {
+		j.entries[i].Intent = ""
+		j.entries[i].SourceID = ""
+	} else {
+		j.drop(i)
+	}
+	if saveErr := j.save(); saveErr != nil {
+		if err == nil {
+			return fmt.Errorf("filesystem operation completed, reopen journal to reconcile: %w", saveErr)
+		}
+		return errors.Join(err, saveErr)
+	}
+	return err
+}
+
+func Restore(j *Journal, original string) error { return j.consume(original, false, false) }
+func RestoreID(j *Journal, id string) error     { return j.consume(id, true, false) }
+func Delete(j *Journal, original string) error  { return j.consume(original, false, true) }
+func DeleteID(j *Journal, id string) error      { return j.consume(id, true, true) }
+func (j *Journal) consume(key string, byID, remove bool) error {
+	return j.transaction(func() error {
+		i := j.index(key, byID)
+		if i < 0 {
+			return fmt.Errorf("%s: %w", key, errNotFound)
+		}
+		e := j.entries[i]
+		if e.Moved == "" {
+			return fmt.Errorf("%s: no moved path recorded", key)
+		}
+		if remove {
+			return j.perform(e, i, "delete", func() error { return os.RemoveAll(e.Moved) })
+		}
+		if e.ExpiredAt(time.Now()) {
+			return fmt.Errorf("%s: entry expired", key)
+		}
+		return j.perform(e, i, "restore", func() error {
+			if err := os.MkdirAll(filepath.Dir(e.Original), 0755); err != nil {
+				return err
+			}
+			return renameExclusive(e.Moved, e.Original)
+		})
+	})
+}
+
+func RestoreAll(j *Journal) error    { return batch(j, j.Pending(), RestoreID) }
+func DeleteExpired(j *Journal) error { return batch(j, j.Expired(), DeleteID) }
+func batch(j *Journal, entries []Entry, fn func(*Journal, string) error) error {
+	var failures []error
+	for _, e := range entries {
+		if err := fn(j, e.ID); err != nil {
+			failures = append(failures, err)
 		}
 	}
-	return nil
-}
-
-// Delete removes an entry permanently from the quarantine and the journal.
-func Delete(journal *Journal, original string) error {
-	e, ok := journal.Find(original)
-	if !ok {
-		return errNotFound
-	}
-	os.RemoveAll(e.Moved)
-	if err := journal.Remove(original); err != nil {
-		return err
-	}
-	journal.auditAppend("quarantine_delete", original, e.Category, e.Moved)
-	return nil
-}
-
-// DeleteExpired removes all expired entries from the journal and deletes
-// their moved files.
-func DeleteExpired(journal *Journal) error {
-	for _, e := range journal.Expired() {
-		if err := Delete(journal, e.Original); err != nil {
-			// Continue.
-		}
-	}
-	return nil
+	return errors.Join(failures...)
 }
 
 // MoveRecord adds a journal entry without actually moving the file.
 // Useful for tests and for plan-based workflows.
 func MoveRecord(journal *Journal, original, moved string, category string, ttl time.Duration) (Entry, error) {
-	info, _ := os.Lstat(moved)
+	info, err := os.Lstat(moved)
+	if err != nil {
+		return Entry{}, err
+	}
 	e := Entry{
 		Original: original,
 		Moved:    moved,
@@ -371,7 +408,7 @@ func MoveRecord(journal *Journal, original, moved string, category string, ttl t
 		MovedAt:  time.Now(),
 		TTL:      ttl,
 		Category: category,
-		ID:       digestID(original),
+		ID:       newID(),
 	}
 	if err := journal.Add(e); err != nil {
 		return e, err
@@ -388,7 +425,7 @@ func MoveRecordSingle(journal *Journal, original, moved string, size int64, cate
 		MovedAt:  time.Now(),
 		TTL:      ttl,
 		Category: category,
-		ID:       digestID(original),
+		ID:       newID(),
 	}
 	if err := journal.Add(e); err != nil {
 		return e, err
@@ -414,18 +451,17 @@ func trashDir() string {
 	return filepath.Join(data, "Trash", "files")
 }
 
-// moveUnique moves path into dir under a name nothing there has: its own,
-// or with " 2", " 3"… added. It never replaces what is in dir.
-func moveUnique(path, dir string) (string, error) {
+// uniqueDestination retries collisions, including names taken after Lstat.
+func uniqueDestination(path, dir string, move func(string) error) error {
 	fi, err := os.Lstat(path)
 	if err != nil {
-		return "", err
+		return err
 	}
 	base := filepath.Base(path)
 	stem, ext := base, ""
 	// The number goes before the extension of a file and of an app bundle;
 	// other folders have dots in their names that are not extensions.
-	if !fi.IsDir() || filepath.Ext(base) != "" && !fi.IsDir() {
+	if !fi.IsDir() {
 		ext = filepath.Ext(base)
 		stem = base[:len(base)-len(ext)]
 		if stem == "" {
@@ -437,55 +473,37 @@ func moveUnique(path, dir string) (string, error) {
 		if n > 1 {
 			dest = filepath.Join(dir, fmt.Sprintf("%s %d%s", stem, n, ext))
 		}
-		if fi.IsDir() {
-			if _, err := os.Lstat(dest); err == nil {
-				continue
-			}
-			err := os.Rename(path, dest)
-			if err == nil {
-				return dest, nil
-			}
-			if _, statErr := os.Lstat(path); statErr != nil {
-				return "", err
-			}
-			if _, statErr := os.Lstat(dest); statErr == nil {
-				continue // taken in the meantime
-			}
-			return "", err
+		if _, err := os.Lstat(dest); err == nil {
+			continue
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
 		}
-		// A file: hold the name with an empty file made by this call, which
-		// fails when the name is taken, and move over that.
-		hold, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		err := move(dest)
 		if errors.Is(err, fs.ErrExist) {
 			continue
 		}
-		if err != nil {
-			return "", err
-		}
-		hold.Close()
-		if err := os.Rename(path, dest); err != nil {
-			os.Remove(dest)
-			return "", err
-		}
-		return dest, nil
+		return err
 	}
-	return "", fmt.Errorf("no free name for %s in %s", base, dir)
+	return fmt.Errorf("no free name for %s in %s", base, dir)
 }
 
-func dirSize(path string) int64 {
-	var total int64
-	_ = filepath.Walk(path, func(_ string, info os.FileInfo, err error) error {
-		if err == nil && info != nil && !info.IsDir() {
+// dirSize sums regular file sizes. incomplete is true when the walk hit an
+// error or could not read a path; Size then understates the tree.
+func dirSize(path string) (total int64, incomplete bool) {
+	err := filepath.Walk(path, func(_ string, info os.FileInfo, err error) error {
+		if err != nil {
+			incomplete = true
+			return nil
+		}
+		if info != nil && !info.IsDir() {
 			total += info.Size()
 		}
 		return nil
 	})
-	return total
-}
-
-func digestID(original string) string {
-	h := sha256.Sum256([]byte(original))
-	return fmt.Sprintf("%x", h[:8]) // 8-byte hex = 16 chars
+	if err != nil {
+		incomplete = true
+	}
+	return total, incomplete
 }
 
 // ReadableBytes converts bytes to a human-readable string.

@@ -3,11 +3,11 @@ package cli
 import (
 	"context"
 	"os"
+	"runtime"
 	"time"
 
 	"github.com/lcajigasm/omega/internal/cleaner"
 	"github.com/lcajigasm/omega/internal/i18n"
-	"github.com/lcajigasm/omega/internal/quarantine"
 )
 
 // DiskTreeEntry is one row the GUI can offer for Trash.
@@ -80,7 +80,7 @@ func diskTreeEntries(tree *cleaner.DirNode, limit int) ([]DiskTreeEntry, int) {
 			Path:      c.Path,
 			Name:      c.Name,
 			Size:      c.Size,
-			Trashable: cleaner.AllowedTrashRoot(c.Path),
+			Trashable: runtime.GOOS != "windows" && cleaner.AllowedTrashRoot(c.Path),
 		})
 	}
 	return out, more
@@ -89,6 +89,11 @@ func diskTreeEntries(tree *cleaner.DirNode, limit int) ([]DiskTreeEntry, int) {
 // DiskTreeTrash moves absolute folder paths to the system Trash via the
 // quarantine journal. Paths outside the allowlist are rejected.
 func DiskTreeTrash(paths []string, dryRun bool) ([]DiskTreeMoveResult, error) {
+	return diskTreeMove(paths, dryRun, false)
+}
+
+// Only the CLI has a permanent-deletion prompt on Windows.
+func diskTreeMove(paths []string, dryRun, permanent bool) ([]DiskTreeMoveResult, error) {
 	var out []DiskTreeMoveResult
 	if len(paths) == 0 {
 		return out, nil
@@ -99,7 +104,7 @@ func DiskTreeTrash(paths []string, dryRun bool) ([]DiskTreeMoveResult, error) {
 		}
 		return out, nil
 	}
-	journal, err := quarantine.OpenDefault()
+	journal, err := cleaner.OpenCleanupJournal()
 	if err != nil {
 		return nil, err
 	}
@@ -108,6 +113,11 @@ func DiskTreeTrash(paths []string, dryRun bool) ([]DiskTreeMoveResult, error) {
 		if !cleaner.AllowedTrashRoot(p) {
 			failed++
 			out = append(out, DiskTreeMoveResult{Path: p, Detail: i18n.T("disk.tree_denied"), OK: false})
+			continue
+		}
+		if runtime.GOOS == "windows" && !permanent {
+			failed++
+			out = append(out, DiskTreeMoveResult{Path: p, Detail: i18n.T("cleanup.permanent")})
 			continue
 		}
 		dest, err := cleaner.RemoveJournaled(journal, p, "disk-tree")

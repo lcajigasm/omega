@@ -217,6 +217,7 @@ func TestRoutineEditorStopOnFailAndFreeSpace(t *testing.T) {
 }
 
 func TestRoutineEditorShowsLastRunFigures(t *testing.T) {
+	terminalProfile(t, "xterm-256color", "")
 	testModel(t)
 	e := NewRoutineEditor(RoutineSetup{Steps: routineSteps(), Current: []string{"brew"}})
 	e.Update(tea.WindowSizeMsg{Width: 110, Height: 24})

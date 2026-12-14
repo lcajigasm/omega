@@ -63,12 +63,25 @@ func Verify(ctx context.Context, f Finding) (Finding, error) {
 			switch {
 			case now.Verdict == Keep:
 				return now, fmt.Errorf("%w: %s", ErrChanged, strings.Join(now.Reasons, "; "))
+			case f.WorktreeState != now.WorktreeState:
+				return now, fmt.Errorf("%w: branch, commit or local files changed in %s; scan again", ErrChanged, f.Path)
 			case f.Verdict == Safe && now.Verdict != Safe:
 				return now, fmt.Errorf("%w: it now has work to rescue (%s); scan again and decide", ErrChanged, strings.Join(now.Rescue, "; "))
 			}
 			return now, nil
 		}
 		return f, fmt.Errorf("%w: git no longer lists the worktree", ErrChanged)
+	case KindDockerVolume:
+		volumes, err := UnusedVolumes(ctx)
+		if err != nil {
+			return f, fmt.Errorf("cannot verify volume %s: %w", f.Ref, err)
+		}
+		for _, name := range volumes {
+			if name == f.Ref {
+				return f, nil
+			}
+		}
+		return f, fmt.Errorf("%w: volume %s is in use or no longer exists", ErrChanged, f.Ref)
 	case KindAgentScratch:
 		files := scratchFiles(f.Path)
 		if len(files) == 0 {
@@ -111,6 +124,10 @@ func Apply(ctx context.Context, f Finding) (Result, error) {
 				return res, fmt.Errorf("saving its work first failed, so nothing was removed: %w", err)
 			}
 			res.Rescued = dir
+			// Copying large files can take long enough for work to resume.
+			if _, err := Verify(ctx, fresh); err != nil {
+				return res, err
+			}
 		}
 		before := fresh.Size
 		if before <= 0 {

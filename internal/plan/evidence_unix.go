@@ -15,3 +15,8 @@ func ownership(info os.FileInfo) string {
 	}
 	return fmt.Sprintf("uid %d", st.Uid)
 }
+
+func identity(_ string, info os.FileInfo) (string, error) {
+	st := info.Sys().(*syscall.Stat_t)
+	return fmt.Sprintf("%d:%d", st.Dev, st.Ino), nil
+}

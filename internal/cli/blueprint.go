@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -163,7 +162,7 @@ func bootstrapCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			b.tty = term.IsTerminal(int(os.Stdin.Fd()))
 			b.confirm = askYesNo
-			return b.run(cmd.OutOrStdout(), args[0])
+			return b.runContext(cmd.Context(), cmd.OutOrStdout(), args[0])
 		},
 	}
 	c.Flags().BoolVarP(&b.yes, "yes", "y", false, i18n.T("flag.bp_yes"))
@@ -176,6 +175,10 @@ func bootstrapCmd() *cobra.Command {
 // a blueprint is a file from somewhere else that installs software and
 // replaces settings, so nothing in it runs unasked.
 func (b bootstrapRun) run(w io.Writer, file string) error {
+	return b.runContext(context.Background(), w, file)
+}
+
+func (b bootstrapRun) runContext(ctx context.Context, w io.Writer, file string) error {
 	bp, err := blueprint.Load(file)
 	if err != nil {
 		return err
@@ -184,9 +187,12 @@ func (b bootstrapRun) run(w io.Writer, file string) error {
 	if err != nil {
 		return err
 	}
-	actions, skipped := bp.Plan()
+	actions, skipped, err := bp.PlanMissing(ctx)
+	if err != nil {
+		return err
+	}
 	newCfg, kept := bp.RestoredConfig(current)
-	if newCfg != nil && reflect.DeepEqual(newCfg, current) {
+	if newCfg != nil && newCfg.SameSettings(current) {
 		newCfg = nil // the settings are already these
 	}
 	writeRoutines, replacesRoutines := bp.RoutinesChange()
@@ -252,6 +258,9 @@ func (b bootstrapRun) run(w io.Writer, file string) error {
 	}
 	done := func(m ui.Mark, text string) { fmt.Fprintln(w, "  "+r.Glyph(m)+" "+text) }
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	failed := 0
 	if restore {
 		backup, err := blueprint.SaveConfig(newCfg)
@@ -264,6 +273,9 @@ func (b bootstrapRun) run(w io.Writer, file string) error {
 		default:
 			done(ui.MarkOK, i18n.T("bp.config_new", tildePath(config.Path())))
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if routines {
 		backup, err := bp.SaveRoutines()
@@ -278,7 +290,10 @@ func (b bootstrapRun) run(w io.Writer, file string) error {
 		}
 	}
 	if install {
-		failed += len(blueprint.Apply(context.Background(), actions, func(line string) { fmt.Fprintln(w, "  "+line) }))
+		failed += len(blueprint.Apply(ctx, actions, func(line string) { fmt.Fprintln(w, "  "+line) }))
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if failed > 0 {
 		return fmt.Errorf("%s", i18n.N("bp.failed", failed))
