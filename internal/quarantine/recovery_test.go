@@ -342,6 +342,10 @@ func TestReadOnlyAudit(t *testing.T) {
 }
 
 func TestDeleteFailureKeepsEntry(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// RemoveAll of a path under a file is not-exist on Windows and succeeds.
+		t.Skip("ENOTDIR delete failure is Unix-specific")
+	}
 	d := t.TempDir()
 	j := testJournal(t, d)
 	parent := filepath.Join(d, "file")

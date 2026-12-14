@@ -77,7 +77,8 @@ func TestMigrationRepeatPreservesLocalEdits(t *testing.T) {
 	writeFile(t, src, "[misc]\ndisable = [\"brew_cask\", \"containers\"]\n")
 	args := []string{"migrate", "from-topgrade", src, "--write"}
 	out, err := execRoot(t, args...)
-	if err != nil || !strings.Contains(out, "omega config check") {
+	// Narrow terminals wrap the merge hint between "omega" and "config check".
+	if err != nil || !strings.Contains(out, "config check") || !strings.Contains(out, "Wrote") {
 		t.Fatalf("%v: %s", err, out)
 	}
 	dest := filepath.Join(config.Dir(), "topgrade-import.toml")

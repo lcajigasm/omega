@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -90,8 +91,11 @@ func TestProtectedSave(t *testing.T) {
 		t.Fatal("overwrote explicit destination")
 	}
 	fi, err := os.Stat(path)
-	if err != nil || fi.Mode().Perm() != 0600 {
-		t.Fatal(fi, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0600 {
+		t.Fatal(fi)
 	}
 	bad := *p
 	bad.WrittenAt = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)

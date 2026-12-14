@@ -33,6 +33,13 @@ func ListRunLogs() ([]RunLog, error) {
 	entries, err := os.ReadDir(RunsDir())
 	if err != nil {
 		if os.IsNotExist(err) {
+			// Windows reports not-exist when an ancestor is a file; surface that
+			// so callers can refuse a broken XDG_STATE_HOME instead of an empty list.
+			if home := os.Getenv("XDG_STATE_HOME"); home != "" {
+				if fi, e := os.Lstat(home); e == nil && !fi.IsDir() {
+					return nil, err
+				}
+			}
 			return nil, nil
 		}
 		return nil, err

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -101,7 +102,8 @@ func TestPlanMixedPurgeConsent(t *testing.T) {
 	if err := runPlanApply(&out, path, true, false); err == nil || !strings.Contains(err.Error(), "--allow-purge") {
 		t.Fatal(err)
 	}
-	for _, part := range []string{p.Digest, src, moved, e.Original, "purge", "quarantine"} {
+	// Windows may print 8.3 short paths; match basenames and action words.
+	for _, part := range []string{p.Digest, filepath.Base(src), filepath.Base(moved), filepath.Base(e.Original), "purge", "quarantine"} {
 		if !strings.Contains(out.String(), part) {
 			t.Fatal(out.String())
 		}
@@ -110,6 +112,10 @@ func TestPlanMixedPurgeConsent(t *testing.T) {
 		if _, err := os.Stat(file); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if runtime.GOOS == "windows" {
+		// Quarantine moves need a system trash; Windows has none from Go.
+		return
 	}
 	if err := runPlanApply(&out, path, true, true); err != nil {
 		t.Fatal(err)
