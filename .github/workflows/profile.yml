@@ -1,0 +1,80 @@
+name: Release screenshot
+on:
+  release:
+    types: [published]
+  workflow_run:
+    workflows: ["release"]
+    types: [completed]
+  workflow_dispatch:
+  # Releases created by GITHUB_TOKEN do not emit a second workflow event.
+  schedule:
+    - cron: '43 */6 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: profile-${{ github.event.release.tag_name || 'latest' }}
+  cancel-in-progress: false
+jobs:
+  resolve:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release view ${TAG:+"$TAG"} --repo "$GITHUB_REPOSITORY" --json tagName,assets > release.json
+          if ! jq -e 'any(.assets[]; .name == "profile.png")' release.json; then
+            jq -r '"tag=" + .tagName' release.json >> "$GITHUB_OUTPUT"
+          fi
+  capture:
+    needs: resolve
+    if: needs.resolve.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ needs.resolve.outputs.tag }}
+          path: app
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: app/go.mod
+      - name: Render the released application
+        working-directory: app
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y ttyd ffmpeg fonts-dejavu-core
+          curl -fsSL https://github.com/charmbracelet/vhs/releases/download/v0.12.1/vhs_0.12.1_Linux_x86_64.tar.gz | sudo tar xz -C /usr/local/bin --strip-components=1 vhs_0.12.1_Linux_x86_64/vhs
+          go build -trimpath -o bin/omega ./cmd/omega
+          export OMEGA_LANG=en TERM=xterm-256color
+          unset CI
+          sed '/Screenshot docs\/assets\/confirm.png/q' docs/assets/demo.tape | sed 's@docs/assets/confirm.png@profile.png@' > profile.tape
+          vhs profile.tape
+          cp profile.png ../profile.png
+      - run: test -s profile.png && file profile.png | grep 'PNG image data'
+      - uses: actions/upload-artifact@v6
+        with:
+          name: screenshot
+          path: profile.png
+          if-no-files-found: error
+  publish:
+    needs: [resolve, capture]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: screenshot
+      - name: Attach the new screenshot without replacing existing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: gh release upload "$TAG" profile.png --repo "$GITHUB_REPOSITORY"
