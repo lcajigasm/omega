@@ -238,6 +238,24 @@ func TestCaskIndexPerPrefix(t *testing.T) {
 	}
 }
 
+func TestCaskStagedLinks(t *testing.T) {
+	old := brewPrefixes
+	defer func() { brewPrefixes = old }()
+	brewPrefixes = []string{filepath.Join(t.TempDir(), "opt/homebrew"), filepath.Join(t.TempDir(), "usr/local")}
+	for _, prefix := range brewPrefixes {
+		dir := filepath.Join(prefix, "Caskroom", "omega-fixture", "1.0")
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(prefix, "omega-test", "OmegaFixture.app"), filepath.Join(dir, "OmegaFixture.app")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if owners := brewCaskIndex(t.Context()).owners("/Applications/OmegaFixture.app"); len(owners) != 2 {
+		t.Fatal(owners)
+	}
+}
+
 func TestPartialDownloadFixtures(t *testing.T) {
 	home := t.TempDir()
 	oldHome := homeDir
@@ -360,7 +378,7 @@ func TestHostedManagers(t *testing.T) {
 	for _, path := range copies {
 		o := ownership(t.Context(), macos.App{Bundle: "org.omega.fixture", Path: path}, copies, "sparkle", casks)
 		if len(o.Architectures) == 0 || len(casks.owners(path)) != 2 || o.Owner != "choose manually" || len(o.Candidates) != 2 {
-			t.Fatal(o)
+			t.Errorf("missing ownership evidence: %+v", o)
 		}
 	}
 	app := macos.App{Bundle: "org.omega.receipt", Path: "/opt/local/share/omega-receipt/Receipt.app"}

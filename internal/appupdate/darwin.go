@@ -433,6 +433,21 @@ func brewCaskIndex(ctx context.Context) caskIndex {
 				continue
 			}
 			idx.add(t.Name(), root)
+			// A staged cask can have a token unrelated to its app name.
+			// Inspect link names without opening any application or target.
+			roomPath := filepath.Join(room, t.Name())
+			versions, _ := os.ReadDir(roomPath)
+			for _, version := range versions {
+				if !version.IsDir() || strings.HasPrefix(version.Name(), ".") {
+					continue
+				}
+				entries, _ := os.ReadDir(filepath.Join(roomPath, version.Name()))
+				for _, entry := range entries {
+					if entry.Type()&os.ModeSymlink != 0 && strings.HasSuffix(strings.ToLower(entry.Name()), ".app") {
+						idx.add(entry.Name(), root)
+					}
+				}
+			}
 			files, _ := filepath.Glob(filepath.Join(room, t.Name(), ".metadata", "*", "*", "Casks", "*"))
 			for _, f := range files {
 				b, err := readSmall(f, 1<<20)

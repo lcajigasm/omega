@@ -69,4 +69,5 @@ cask "omega-fixture" do
 end
 CASK
     "${cmd[@]}" install --cask --appdir="$root/omega-test" omega/managers/omega-fixture
+    find "$root/Caskroom/omega-fixture" -maxdepth 6 -print
 done

@@ -43,7 +43,7 @@ jobs:
       - name: Native regression tests
         if: always() && !cancelled()
         run: |
-          OMEGA_NATIVE_FIXTURES=1 go test -v -count=1 ./internal/{appupdate,macos,macrun,scheduler,cli} -run '^Test(Review.*|ScopedResetVerification|ResetPermissionRejectsUnscopedRows|ParseBTM|CaskIndexPerPrefix|DuplicateOwner|OwnershipGuard|MacScheduleUpgrade|NativeFixture.*|SelfUninstallPreservesRecovery|DescribeScheduleMac)$'
+          OMEGA_NATIVE_FIXTURES=1 go test -v -count=1 ./internal/{appupdate,macos,macrun,scheduler,cli} -run '^Test(Review.*|ScopedResetVerification|ResetPermissionRejectsUnscopedRows|ParseBTM|CaskIndexPerPrefix|CaskStagedLinks|DuplicateOwner|OwnershipGuard|MacScheduleUpgrade|NativeFixture.*|SelfUninstallPreservesRecovery|DescribeScheduleMac)$'
       - name: Upgrade previous release and check next scheduled run
         if: always() && !cancelled()
         run: |
