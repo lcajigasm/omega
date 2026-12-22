@@ -40,6 +40,7 @@ if [[ ! -x /usr/local/bin/brew ]]; then
     sudo mkdir -p /usr/local/{bin,Homebrew,Caskroom,Cellar}
     sudo chown "$(id -un)" /usr/local/{bin,Homebrew,Caskroom,Cellar}
     sudo install -d -o "$(id -un)" /usr/local/var/homebrew/{locks,linked} /usr/local/{opt,etc,share/zsh/site-functions,share/fish/vendor_completions.d,etc/bash_completion.d,lib/pkgconfig,include,sbin,share/man/man1}
+    sudo chown "$(id -un)" /usr/local/{lib,share/fish,share/man,share/zsh}
     git clone --local "$(brew --repository)" /usr/local/Homebrew
     ln -s ../Homebrew/bin/brew /usr/local/bin/brew
 fi
