@@ -4,6 +4,7 @@ package appupdate
 
 import (
 	"context"
+	"debug/macho"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -24,9 +25,9 @@ import (
 )
 
 var (
-	listApps = func() map[string]macos.App {
+	listApps = func(ctx context.Context) map[string]macos.App {
 		m := map[string]macos.App{}
-		for _, a := range macos.AppCopies() {
+		for _, a := range macos.AppCopiesContext(ctx) {
 			m[a.Path] = a
 		}
 		return m
@@ -82,7 +83,7 @@ func scanPlatform(ctx context.Context, opt Options, rep Report) Report {
 	rep.RosettaReceipt = err == nil
 	_, statErr := os.Stat(rosettaPath)
 	rep.Rosetta = rep.RosettaReceipt || statErr == nil
-	apps := listApps()
+	apps := listApps(ctx)
 	copies := map[string][]string{}
 	var paths []string
 	for path, a := range apps {
@@ -109,7 +110,7 @@ func scanPlatform(ctx context.Context, opt Options, rep Report) Report {
 		src, meta := detectFeed(app.Path)
 		o := ownership(ctx, app, copies[app.Bundle], src, casks)
 		rep.Apps = append(rep.Apps, o)
-		if src == "" {
+		if opt.OwnershipOnly || src == "" {
 			continue
 		}
 		rep.Feeds++
@@ -425,10 +426,28 @@ func brewCaskIndex(ctx context.Context) caskIndex {
 		}
 		found = true
 		for _, t := range tokens {
+			if ctx.Err() != nil {
+				return idx
+			}
 			if !t.IsDir() || strings.HasPrefix(t.Name(), ".") {
 				continue
 			}
 			idx.add(t.Name(), root)
+			// A staged cask can have a token unrelated to its app name.
+			// Inspect link names without opening any application or target.
+			roomPath := filepath.Join(room, t.Name())
+			versions, _ := os.ReadDir(roomPath)
+			for _, version := range versions {
+				if !version.IsDir() || strings.HasPrefix(version.Name(), ".") {
+					continue
+				}
+				entries, _ := os.ReadDir(filepath.Join(roomPath, version.Name()))
+				for _, entry := range entries {
+					if entry.Type()&os.ModeSymlink != 0 && strings.HasSuffix(strings.ToLower(entry.Name()), ".app") {
+						idx.add(entry.Name(), root)
+					}
+				}
+			}
 			files, _ := filepath.Glob(filepath.Join(room, t.Name(), ".metadata", "*", "*", "Casks", "*"))
 			for _, f := range files {
 				b, err := readSmall(f, 1<<20)
@@ -488,7 +507,7 @@ func asString(v any) string {
 // manages. Two managers, two Homebrew prefixes or two copies of one bundle
 // leave the choice to the user.
 func ownership(ctx context.Context, a macos.App, copies []string, src string, casks caskIndex) Ownership {
-	o := Ownership{Bundle: a.Bundle, Path: a.Path, Owner: "unknown"}
+	o := Ownership{Architectures: bundleArchitectures(a.Path), Bundle: a.Bundle, Path: a.Path, Owner: "unknown"}
 	var managers []string
 	if _, err := os.Stat(filepath.Join(a.Path, "Contents/_MASReceipt/receipt")); err == nil {
 		managers = append(managers, "app-store")
@@ -498,7 +517,15 @@ func ownership(ctx context.Context, a macos.App, copies []string, src string, ca
 		managers = append(managers, "homebrew")
 		o.Evidence = append(o.Evidence, "homebrew:"+root+" ("+brewArch(root)+")")
 	}
-	if strings.HasPrefix(a.Path, "/Applications/MacPorts/") {
+	portOwner := strings.HasPrefix(a.Path, "/Applications/MacPorts/")
+	if _, err := os.Stat("/opt/local/bin/port"); err == nil {
+		path := filepath.Join(a.Path, "Contents/Info.plist")
+		if output, err := execCombined(ctx, "/opt/local/bin/port", "provides", path); err == nil && strings.Contains(output, path+" is provided by: ") {
+			portOwner = true
+			o.Evidence = append(o.Evidence, strings.TrimSpace(output))
+		}
+	}
+	if portOwner {
 		managers = append(managers, "macports")
 	}
 	receipts, err := execCombined(ctx, "pkgutil", "--file-info", filepath.Join(a.Path, "Contents/Info.plist"))
@@ -636,4 +663,48 @@ func blockReason(in blockInput) string {
 	default:
 		return "report only: verify downloaded signature and identity in the app updater"
 	}
+}
+
+// Read the Mach-O headers without invoking the developer tools.
+func bundleArchitectures(path string) []string {
+	b, err := readSmall(filepath.Join(path, "Contents/Info.plist"), 1<<20)
+	if err != nil {
+		return nil
+	}
+	var info map[string]any
+	if _, err := plist.Unmarshal(b, &info); err != nil {
+		return nil
+	}
+	name := asString(info["CFBundleExecutable"])
+	if name == "" || name == "." || name == ".." || filepath.Base(name) != name {
+		return nil
+	}
+	binary := filepath.Join(path, "Contents/MacOS", name)
+	fi, err := os.Lstat(binary)
+	if err != nil || !fi.Mode().IsRegular() {
+		return nil
+	}
+	label := func(cpu macho.Cpu) string {
+		switch cpu {
+		case macho.CpuArm64:
+			return "arm64"
+		case macho.CpuAmd64:
+			return "x86_64"
+		}
+		return cpu.String()
+	}
+	if f, err := macho.OpenFat(binary); err == nil {
+		defer f.Close()
+		var arches []string
+		for _, a := range f.Arches {
+			arches = append(arches, label(a.Cpu))
+		}
+		sort.Strings(arches)
+		return arches
+	}
+	if f, err := macho.Open(binary); err == nil {
+		defer f.Close()
+		return []string{label(f.Cpu)}
+	}
+	return nil
 }

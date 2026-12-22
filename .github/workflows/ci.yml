@@ -95,6 +95,9 @@ jobs:
       - name: lint
         if: runner.os == 'Linux'
         run: make lint
+      - name: macOS isolated regression tests
+        if: runner.os == 'macOS'
+        run: scripts/mac_regressions.sh
       - name: test (Unicode)
         env:
           TERM: xterm-256color

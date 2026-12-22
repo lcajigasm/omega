@@ -306,7 +306,7 @@ func TestMagicPreflightCallbacksChangePermissionsAndSaveKey(t *testing.T) {
 			t.Fatalf("Fix App Management: %v", err)
 		}
 
-		// Fix Automation twice: first attempt refused, second resets and succeeds.
+		// Fix Automation twice: first attempt refused, second opens System Settings.
 		if _, _, err := info.Fix(autoItem); err != nil {
 			t.Fatalf("Fix Automation #1: %v", err)
 		}
@@ -314,7 +314,7 @@ func TestMagicPreflightCallbacksChangePermissionsAndSaveKey(t *testing.T) {
 			t.Fatalf("Fix Automation #2: %v", err)
 		}
 
-		// Reset FDA via 'x'.
+		// System permissions cannot be reset via 'x'.
 		if _, _, err := info.Reset(items[0]); err != nil {
 			t.Fatalf("Reset FDA: %v", err)
 		}
@@ -348,8 +348,8 @@ func TestMagicPreflightCallbacksChangePermissionsAndSaveKey(t *testing.T) {
 	if _, err := runMagicPreflight(&buf, runFlags{}); err != nil {
 		t.Fatalf("runMagicPreflight: %v", err)
 	}
-	if len(askResets) != 2 || askResets[0] || !askResets[1] {
-		t.Fatalf("expected Automation ask resets [false, true], got %v", askResets)
+	if len(askResets) != 1 || askResets[0] || len(openedPanes) < 2 || openedPanes[1] != "AppleEvents" {
+		t.Fatalf("expected one Automation prompt and manual review, got %v", askResets)
 	}
 	if len(openedPanes) < 2 || openedPanes[0] != "SystemPolicyAppBundles" {
 		t.Fatalf("expected Settings panes opened, got %v", openedPanes)
@@ -357,8 +357,8 @@ func TestMagicPreflightCallbacksChangePermissionsAndSaveKey(t *testing.T) {
 	if len(revealedPaths) < 2 {
 		t.Fatalf("expected Finder reveal called, got %v", revealedPaths)
 	}
-	if len(resetServices) != 1 || resetServices[0] != "SystemPolicyAllFiles@com.apple.Terminal" {
-		t.Fatalf("expected tccutil reset called, got %v", resetServices)
+	if len(resetServices) != 0 {
+		t.Fatalf("unexpected tccutil reset, got %v", resetServices)
 	}
 	if storedKey != "sk-ant-inline-test" {
 		t.Fatalf("expected key saved, got %q", storedKey)

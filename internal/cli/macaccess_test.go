@@ -91,14 +91,14 @@ func mustJSON(t *testing.T, v any) []byte {
 
 func TestMacAccessSetup(t *testing.T) {
 	i18n.Init("en")
-	// Full Disk Access: yes, Enter. Automation: yes. Developer Tools: no.
-	did := fakeAccessSetup(t, "", "", "y", "n")
+	// Full Disk Access: yes, Enter. Automation: yes, Enter. Developer Tools: no.
+	did := fakeAccessSetup(t, "", "", "y", "", "n")
 	var b bytes.Buffer
 	checks := setupAccess(&b, accessFixture())
 	got := strings.Join(*did, "\n")
 	want := strings.Join([]string{
 		"pane SystemPolicyAllFiles", "reveal /System/Applications/Utilities/Terminal.app", "recheck SystemPolicyAllFiles@com.apple.Terminal",
-		"ask com.apple.Terminal reset",
+		"pane AppleEvents", "recheck AppleEvents:com.apple.systemevents@com.apple.Terminal",
 	}, "\n")
 	if got != want {
 		t.Errorf("setup did:\n%s\nwant:\n%s", got, want)

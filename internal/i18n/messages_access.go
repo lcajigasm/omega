@@ -131,13 +131,7 @@ para a lista. O omega nunca escreve uma permissão na base de dados de privacida
 		"macOS fragen lassen, ob %s System Events steuern darf? omega fragt nur nach dessen Namen",
 		"Fazer o macOS perguntar se %s pode controlar o System Events? O omega só lhe pergunta o nome",
 	},
-	"access.setup_automation_reset": {
-		"%s was refused Automation before. Forget its earlier Automation answers (tccutil reset) so macOS asks again?",
-		"A %s se le negó Automatización antes. ¿Olvidar sus respuestas anteriores de Automatización (tccutil reset) para que macOS vuelva a preguntar?",
-		"L'Automatisation a déjà été refusée à %s. Oublier ses réponses précédentes (tccutil reset) pour que macOS redemande ?",
-		"%s wurde Automation schon verweigert. Seine früheren Antworten vergessen (tccutil reset), damit macOS erneut fragt?",
-		"A Automação já foi negada a %s. Esquecer as respostas anteriores (tccutil reset) para que o macOS volte a perguntar?",
-	},
+
 	"access.automation_refused": {
 		"Not allowed: %s cannot control System Events. Run omega mac access again to be asked once more.",
 		"No permitido: %s no puede controlar System Events. Vuelve a lanzar omega mac access para que te lo pregunte otra vez.",

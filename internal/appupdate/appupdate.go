@@ -38,10 +38,11 @@ type Entry struct {
 // Ownership names the one manager responsible for an app copy, or leaves
 // the choice to the user when several claim it.
 type Ownership struct {
-	Bundle   string   `json:"bundle"`
-	Path     string   `json:"path"`
-	Owner    string   `json:"owner"` // app-store | homebrew | macports | installer-receipt | sparkle | electron | github | unknown | choose manually
-	Evidence []string `json:"evidence,omitempty"`
+	Architectures []string `json:"architectures,omitempty"`
+	Bundle        string   `json:"bundle"`
+	Path          string   `json:"path"`
+	Owner         string   `json:"owner"` // app-store | homebrew | macports | installer-receipt | sparkle | electron | github | unknown | choose manually
+	Evidence      []string `json:"evidence,omitempty"`
 	// Candidates lists the managers (or copies) that compete when Owner is
 	// "choose manually"; nothing updates the app until the user picks one.
 	Candidates []string `json:"candidates,omitempty"`
@@ -75,9 +76,10 @@ type Report struct {
 
 // Options tunes Scan. DryRun defaults to true (report + handoff only).
 type Options struct {
-	Channel   string // stable (default) or beta (Sparkle channel, GitHub prereleases)
-	DryRun    bool
-	MaxChecks int // ponytail: cap network checks per run (0 = 20)
+	OwnershipOnly bool   // Local inventory without contacting release feeds.
+	Channel       string // stable (default) or beta (Sparkle channel, GitHub prereleases)
+	DryRun        bool
+	MaxChecks     int // ponytail: cap network checks per run (0 = 20)
 }
 
 // Scan lists non-brew app updates where metadata allows a read-only check.

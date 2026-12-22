@@ -127,8 +127,8 @@ func TestReview4AlwaysConfirm(t *testing.T) {
 		`rm -rf ~/Library/Containers/com.docker.docker`:           true,
 		`rm -rf ~/.Trash/*`:                                       false,
 		`rm -rf ~/Library/Caches/com.google.Chrome`:               false,
-		`rm -rf ~/Library/Developer/Xcode/iOS\ DeviceSupport/*`:   false,
-		`rm -rf ~/Library/Developer/Xcode/DerivedData/*`:          false,
+		`rm -rf ~/Library/Developer/Xcode/iOS\ DeviceSupport/*`:   true,
+		`rm -rf ~/Library/Developer/Xcode/DerivedData/*`:          true,
 		`rm -rf ~/.gradle/caches/* ~/.gradle/daemon/*`:            false,
 		`rm -rf $TMPDIR/x /tmp/y /private/var/folders/ab/x`:       false,
 		`rm ~/Dev/x.txt`:                                    true, // fifth review, A2: one file of the user is asked too

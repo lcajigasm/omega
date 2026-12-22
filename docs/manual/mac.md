@@ -26,7 +26,7 @@ omega mac permissions   # privacy entries of binaries and apps that are gone
 omega mac access        # the macOS permissions omega itself needs, and their setup
 omega mac apps          # unused apps, Intel-only apps and leftovers
 omega mac policy        # your rules and omega's defaults (policy edit to change them)
-omega mac undo          # revert any change
+omega mac undo          # review reversible changes
 ```
 
 The subcommands work without AI. Each one shows a card with omega's suggestions
@@ -128,38 +128,17 @@ found in its path (`node 2.0.14`), and marks:
 | an older version of a binary that still exists, when a newer version in the same place has the same permission (`claude-code/2.0.9/node` next to `2.0.31/node`, or two nvm versions) | review (not ticked) |
 | Apple's own entries, the newest version of each binary, and anything else that still exists | keep |
 
-Removing an entry cannot be undone, and it is harmless: whatever needs the
-permission asks again. For each entry you pick, omega:
+Run `omega mac permissions --prune --dry-run` to count candidates and
+manual decisions. A path, a system decision, an Automation target, an
+ambiguous match or an unreadable policy requires individual review in
+System Settings → Privacy & Security. An unavailable database means coverage
+is incomplete. Full Disk Access cannot open a sealed database.
 
-1. runs `tccutil reset <permission> <client>`, Apple's tool. It only accepts a
-   bundle id macOS still knows, so it refuses a binary's path and an uninstalled
-   app: the very entries worth removing;
-2. if the entry is still there and belongs to your own database, saves a copy
-   of the database (`~/.local/state/omega/tcc-backup-<date>.db`) and deletes
-   that one row;
-3. reads the database again. An entry that is still listed is reported as a
-   failure, never as done, and omega opens the settings pane where you can
-   select it and press –.
-
-Step 2 and reading your own entries (App Management, Files & Folders,
-Automation, Camera, data from other apps) need **Full Disk Access** for the
-terminal that runs omega on macOS 26 and earlier. Without it omega says so and
-lists only the system-wide permissions (Full Disk Access, Accessibility, Screen
-Recording, Input Monitoring, Developer Tools). Those live in a database macOS
-protects from every app (SIP), so omega can find the stale ones but you remove
-them in System Settings: for those omega does not try and fail, it opens the
-pane and names the entry to select.
-
-**macOS 27+:** the per-user privacy database moved under a ProtectedSystem
-container. Even with Full Disk Access, no third-party tool can list or edit it.
-App Management (where Claude Desktop, Cursor and Homebrew leave a new `node`
-row on every update) therefore cannot be cleaned row by row from omega. In that
-case `omega mac permissions` offers Apple's supported cleanup:
-`tccutil reset SystemPolicyAppBundles`, which clears the whole App Management
-list; apps that still need it ask once next time. You can also open the pane and
-press – on each duplicate when the button is available. The AI cannot touch
-either database: a command that writes to `TCC.db` is blocked. The Local Network
-list is stored elsewhere and is not covered.
+A reset is irreversible. For an eligible individual app, Omega checks the
+current decision, uses Apple's per-client reset and verifies the result.
+A failed command or an unreadable result cannot count as a verified reset.
+Omega leaves the privacy databases and the privacy daemon under system control.
+The Local Network list is outside this review.
 
 ### When macOS blocks omega itself
 
@@ -174,7 +153,7 @@ does not just report it. A card names the permission and the app, and offers:
   Accessibility and the other system-wide permissions have no dialog of their
   own: this is the only way to grant them.
 - **Have macOS ask me again**, for the permissions macOS asks about itself
-  (Automation, Desktop, Documents, Downloads). omega forgets your earlier
+  (Desktop, Documents, Downloads). omega forgets your earlier
   answer for that app with `tccutil reset`, and macOS shows its dialog when
   the command is retried.
 - **Continue without it.** That part is left out and named in the summary.
@@ -223,9 +202,8 @@ time, and asks before each:
 
 - **Automation** has a dialog of its own. omega sends System Events a harmless
   Apple event (it asks its name) so macOS shows the dialog for the app running
-  omega. When you refused it before, macOS does not ask again: omega offers to
-  forget that app's Automation answers with `tccutil reset AppleEvents <app>`
-  first.
+  omega. After a refusal, review the System Events target in Settings.
+  Other Automation decisions for the same app stay in place.
 - **Full Disk Access, App Management and Developer Tools** can only be turned
   on by hand. omega opens System Settings on that list and shows the app (or the
   `omega` binary, for the scheduled job) in Finder, ready to drag into the list;
@@ -308,5 +286,64 @@ Time Machine backup and memory pressure. Review individual entries in
 `omega mac login` or `omega mac background`. Use `omega mac undo` to reverse
 recorded changes. New Dock setting and shortcut writes check for managed
 preferences. Their undo commands compare the current value with the recorded
-post-change fingerprint and stop if it changed. System shortcuts share one
-dictionary, so changing another shortcut can also prevent undo.
+post-change fingerprint and stop if it changed. System shortcut checks are scoped to the individual shortcut.
+
+
+## Diagnosing a Mac without AI
+
+Start in the terminal where you normally run Omega. These commands do not
+request new permissions. Check the holder listed for each permission. A
+scheduled process can have different access from the terminal.
+
+```bash
+omega mac access --check
+omega mac status
+omega mac review health --report
+omega mac review updates --report --share
+omega mac review assets --asset xcode-derived --report
+omega mac apps --owners
+```
+
+With `--report`, a complete review returns 0. Exit 2 means the JSON still
+contains useful data but some checks were inconclusive. Keep the report
+and inspect `sources` before deciding. Missing tools, denied permissions,
+timeouts and unexpected output require different remedies. For example,
+a failed simulator query can leave an empty filtered list.
+
+```json
+{"schema_version":1,"section":"assets","partial":true,"sources":[{"source":"xcrun simctl","status":"missing_tool"}],"data":[]}
+```
+
+Version 1 keeps the original response under `data`. Asset paths and owners
+identify local objects. Sizes use bytes and backup ages use seconds, with
+−1 for unknown age. Update `Reasons` are stable codes. Multiple blockers can
+apply to one label. Treat advice and raw tool output as display text.
+
+Use `--share` before sending a review to anyone. It replaces free text with
+references consistent within that export. Counts, booleans and status codes
+remain visible. The direct local view retains detail. The built-in asset
+steps and MCP tool `omega_mac_review` use the shared representation. Check
+`partial` in MCP responses. No approval to change the Mac follows from a review.
+
+## Preview and recovery
+
+```bash
+omega mac permissions --prune --dry-run
+omega mac undo --preview --page 1 --page-size 20
+omega mac undo --preview --filter dock
+```
+
+Copy a timestamp from the preview. Use `omega mac undo --id TIMESTAMP` to
+select one reversible operation. If interrupted, inspect `pending` first.
+For a Dock item or launchd job, `omega mac undo --recover --id TIMESTAMP`
+checks the result without repeating the command. If the state is uncertain,
+inspect the target yourself. Only after resolving it manually, use
+`omega mac undo --acknowledge --id TIMESTAMP` to retire the pending record.
+Acknowledgment removes the executable inverse and does not claim success.
+
+After a failed schedule replacement, run `omega schedule status --json`.
+Check the task and next run against the previous schedule. If launchd is
+unreachable, retry from a logged-in GUI session. Before uninstalling,
+`omega uninstall omega` lists the recovery data that remains. Review
+`omega restore --json` and remove the schedule with `omega schedule uninstall`
+before removing the executable.

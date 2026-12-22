@@ -308,3 +308,17 @@ func TestFindByAlias(t *testing.T) {
 		}
 	}
 }
+
+func TestXcodeMeasurementOnly(t *testing.T) {
+	home := fakeHome(t)
+	write(t, filepath.Join(home, "Apps/Xcode.app/Contents/Info.plist"), "")
+	path := filepath.Join(home, "Library/Developer/Xcode/DerivedData/active/index")
+	write(t, path, "active")
+	c, ok := Scan().Check("xcode.derived-data")
+	if !ok {
+		t.Fatal("missing check")
+	}
+	if _, err := c.Apply("now"); err == nil || c.Settable() || c.selection != nil || read(t, path) != "active" {
+		t.Fatal("mutable Xcode budget")
+	}
+}

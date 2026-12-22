@@ -20,6 +20,7 @@ import (
 	"github.com/lcajigasm/omega/internal/hardware"
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/llm"
+	"github.com/lcajigasm/omega/internal/macrun"
 	"github.com/lcajigasm/omega/internal/runner"
 	"github.com/lcajigasm/omega/internal/safety"
 	"github.com/lcajigasm/omega/internal/steps"
@@ -247,7 +248,7 @@ func detTask(task string, f runFlags) error {
 		out:     os.Stdout,
 		tty:     term.IsTerminal(int(os.Stdin.Fd())),
 		confirm: askYesNo,
-		exec:    runner.Run,
+		exec:    macrun.New(),
 	}
 	if !f.dryRun {
 		d.acts = openActions()

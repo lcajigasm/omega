@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/lcajigasm/omega/internal/i18n"
+	"github.com/lcajigasm/omega/internal/macpath"
 	"github.com/lcajigasm/omega/internal/quarantine"
 	"github.com/lcajigasm/omega/internal/runner"
 )
@@ -359,6 +360,9 @@ func PruneArtifact(path string) error {
 	if e := checkArtifact(path); e != nil {
 		return e
 	}
+	if err := macpath.CheckTree(path); err != nil {
+		return err
+	}
 	return os.RemoveAll(path)
 }
 
@@ -467,6 +471,11 @@ func walk(ctx context.Context, dir string, opts ScanOptions, visit func(path str
 	if !fi.IsDir() {
 		return st, fmt.Errorf("%s is not a folder", dir)
 	}
+	if fi, e := os.Stat(dir); e == nil {
+		if err := macpath.Local(dir, fi); err != nil {
+			return st, err
+		}
+	}
 	if _, err := os.ReadDir(dir); err != nil {
 		return st, err
 	}
@@ -490,6 +499,12 @@ func walk(ctx context.Context, dir string, opts ScanOptions, visit func(path str
 			return nil
 		}
 		if d.IsDir() {
+			if runtime.GOOS == "darwin" {
+				if fi, e := d.Info(); e != nil || macpath.Local(path, fi) != nil {
+					st.Skipped = append(st.Skipped, path)
+					return filepath.SkipDir
+				}
+			}
 			if abs, aerr := filepath.Abs(path); aerr == nil && skip[abs] {
 				st.Skipped = append(st.Skipped, path)
 				return filepath.SkipDir
@@ -498,6 +513,10 @@ func walk(ctx context.Context, dir string, opts ScanOptions, visit func(path str
 		} else if d.Type().IsRegular() {
 			st.Files++
 			if info, ierr := d.Info(); ierr == nil {
+				if macpath.Local(path, info) != nil {
+					st.Skipped = append(st.Skipped, path)
+					return nil
+				}
 				visit(path, info)
 			}
 		}
@@ -630,7 +649,7 @@ func FindDuplicates(ctx context.Context, dir string, opts ScanOptions) ([]Duplic
 
 func hashFilePrefix(path string, n int64) ([32]byte, error) {
 	var zero [32]byte
-	f, err := os.Open(path)
+	f, err := macpath.OpenLocal(path)
 	if err != nil {
 		return zero, err
 	}
@@ -645,7 +664,7 @@ func hashFilePrefix(path string, n int64) ([32]byte, error) {
 }
 
 func hashFile(path string) (string, error) {
-	f, err := os.Open(path)
+	f, err := macpath.OpenLocal(path)
 	if err != nil {
 		return "", err
 	}
@@ -925,6 +944,9 @@ func trashDir() string {
 // on Linux. It returns where it went, or "" when it was deleted (Windows,
 // where the Recycle Bin cannot be reached from here).
 func Remove(path string) (string, error) {
+	if err := macpath.CheckTree(path); err != nil {
+		return "", err
+	}
 	dir := trashDir()
 	if dir == "" {
 		return "", os.RemoveAll(path)

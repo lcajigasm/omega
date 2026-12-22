@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/lcajigasm/omega/internal/macpath"
 	"github.com/lcajigasm/omega/internal/quarantine"
 )
 
@@ -37,6 +38,12 @@ func fingerprint(ctx context.Context, path string) (limitTarget, error) {
 	h := sha256.New()
 	err := filepath.Walk(path, func(p string, info os.FileInfo, err error) error {
 		if err != nil {
+			return err
+		}
+		if err := macpath.Local(p, info); err != nil {
+			return err
+		}
+		if err := macpath.Mutable(p); err != nil {
 			return err
 		}
 		if p == path {

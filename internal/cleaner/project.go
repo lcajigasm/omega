@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/lcajigasm/omega/internal/macpath"
 )
 
 // versionSource says where a project pins the toolchain it builds with.
@@ -92,10 +94,10 @@ func projectVersion(root string) string {
 			}
 			path = matches[0]
 		}
-		if i, e := os.Lstat(path); e != nil || !i.Mode().IsRegular() {
+		if i, e := os.Lstat(path); e != nil || !i.Mode().IsRegular() || macpath.Local(path, i) != nil {
 			continue
 		}
-		f, e := os.Open(path)
+		f, e := macpath.OpenLocal(path)
 		if e != nil {
 			continue
 		}
@@ -112,6 +114,9 @@ func projectVersion(root string) string {
 }
 
 func protectedArtifact(path string) bool {
+	if macpath.Mutable(path) != nil {
+		return true
+	}
 	switch filepath.Base(path) {
 	case "node_modules", ".venv", "venv":
 		return true

@@ -67,6 +67,11 @@ const btmSample = `========================
  Records for UID 502 : 11111111-2222-3333-4444-555555555555
 ========================
  #1:
+                 Name: Other user's agent
+                 Type: legacy agent (0x10008)
+           Identifier: 8.example.foreign
+          Disposition: [enabled, allowed, notified] (0xb)
+ #2:
                  Name: Other user's app
                  Type: app (0x2)
           Disposition: [enabled, allowed, notified] (0xb)
@@ -223,7 +228,7 @@ func TestHotkeyChanges(t *testing.T) {
 		t.Errorf("set: %s", set.Command)
 	}
 	// Never changed before: undo restores the macOS default.
-	if !strings.Contains(set.Undo, "<true/>") || !strings.Contains(set.Undo, "<integer>1048576</integer>") {
+	if !strings.Contains(set.Undo, "removeObjectForKey") || set.Subkey != "64" {
 		t.Errorf("undo: %s", set.Undo)
 	}
 	if off := sys.DisableChange(); !strings.Contains(off.Command, "<false/>") {
@@ -507,5 +512,147 @@ func TestEnableUndoIsVerified(t *testing.T) {
 	c := it.DisableChange()
 	if !strings.Contains(c.Undo, "sudo launchctl bootstrap 'system'") || !strings.Contains(c.Undo, "launchctl print 'system/com.vendor.updater'") {
 		t.Errorf("system undo: %s", c.Undo)
+	}
+}
+
+func TestPendingJournalRecovery(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	change := Change{ID: "first", Undo: "true"}
+	e, err := Begin(change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.BeginUndo() == nil || Journal()[0].Pending != "apply" {
+		t.Fatal("unconfirmed entry can run")
+	}
+	if _, err := Begin(change); err == nil {
+		t.Fatal("blind retry of pending change")
+	}
+	if err := e.Complete(); err != nil {
+		t.Fatal(err)
+	}
+	if err := Journal()[0].BeginUndo(); err != nil {
+		t.Fatal(err)
+	}
+	if Journal()[0].BeginUndo() == nil {
+		t.Fatal("pending inverse can run twice")
+	}
+	if err := MarkUndone(map[time.Time]bool{e.Time: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(Journal()) != 1 || !Journal()[0].Undone {
+		t.Fatal(Journal())
+	}
+	if err := os.WriteFile(JournalPath(), []byte("damaged"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := MarkUndone(map[time.Time]bool{e.Time: true}); err == nil {
+		t.Fatal("corrupt journal overwritten")
+	}
+}
+
+func TestLaunchdUndoConflict(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	old := Output
+	defer func() { Output = old }()
+	state := `"app.test" => disabled`
+	Output = func(name string, args ...string) ([]byte, error) { return []byte(state), nil }
+	c := Item{Kind: KindAgent, Label: "app.test", Enabled: true}.DisableChange()
+	if err := Record(c); err != nil {
+		t.Fatal(err)
+	}
+	state = `"app.test" => enabled`
+	if Journal()[0].BeginUndo() == nil {
+		t.Fatal("user change ignored")
+	}
+}
+
+func TestDockTargetConflict(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	old := Output
+	defer func() { Output = old }()
+	app := App{Path: "/Applications/One.app", Bundle: "one.app"}
+	tiles := []any{dockTile("One", app.Bundle, app.Path)}
+	Output = func(name string, args ...string) ([]byte, error) {
+		return plist.Marshal(map[string]any{"persistent-apps": tiles, "tilesize": float64(42.5)}, plist.XMLFormat)
+	}
+	if err := Record(AddChange(app)); err != nil {
+		t.Fatal(err)
+	}
+	tiles = append(tiles, dockTile("Two", "two.app", "/Applications/Two.app"))
+	e := Journal()[0]
+	if state, err := dockItemState(app.Path); err != nil || state != e.DockAfter {
+		t.Fatal("unrelated change", state, err)
+	}
+	tiles[0] = dockTile("Other", app.Bundle, app.Path)
+	if err := e.BeginUndo(); err == nil {
+		t.Fatal("overwrote changed target")
+	}
+	c, err := (&Dock{}).SettingChange("tilesize", "50")
+	if err != nil || !strings.Contains(c.Undo, "-float '42.5'") {
+		t.Fatal(c, err)
+	}
+	c, err = (&Dock{}).SettingChange("autohide", "true")
+	if err != nil || !strings.Contains(c.Undo, "defaults delete") {
+		t.Fatal(c, err)
+	}
+}
+
+func TestRecoverInterruptedJob(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	old := Output
+	defer func() { Output = old }()
+	state := `"app.test" => enabled`
+	Output = func(name string, args ...string) ([]byte, error) {
+		if name != "launchctl" || args[0] != "print-disabled" {
+			t.Fatal(name, args)
+		}
+		return []byte(state), nil
+	}
+	c := Item{Kind: KindAgent, Label: "app.test", Enabled: true}.DisableChange()
+	e, err := Begin(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.Recover() == nil {
+		t.Fatal("unconfirmed change")
+	}
+	state = `"app.test" => disabled`
+	if err := e.Recover(); err != nil {
+		t.Fatal(err)
+	}
+	if err := Journal()[0].BeginUndo(); err != nil {
+		t.Fatal(err)
+	}
+	if Journal()[0].Recover() == nil {
+		t.Fatal("unconfirmed undo")
+	}
+	state = `"app.test" => enabled`
+	if err := Journal()[0].Recover(); err != nil {
+		t.Fatal(err)
+	}
+	if !Journal()[0].Undone {
+		t.Fatal(Journal())
+	}
+	other, err := Begin(Change{ID: "unverifiable", Undo: "false"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other.Recover() == nil {
+		t.Fatal("unverifiable result")
+	}
+	if err := other.Acknowledge(); err != nil {
+		t.Fatal(err)
+	}
+	if x := Journal()[0]; !x.Reviewed || x.Undone || x.Undo != "" || x.Pending != "" {
+		t.Fatal(x)
+	}
+}
+
+func TestRestoreOriginalShortcutFields(t *testing.T) {
+	h := Hotkey{sysID: 64, sysRaw: map[string]any{"enabled": true, "extra": int64(42)}}
+	undo := h.undoSys()
+	if !strings.Contains(undo, "-dict-add 64") || !strings.Contains(undo, "<key>extra</key><integer>42</integer>") {
+		t.Fatal(undo)
 	}
 }

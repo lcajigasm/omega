@@ -29,7 +29,7 @@ this machine and sets what is worth setting in their own files:
 | VS Code (`vscode`) | the app's caches, omega's MCP server in `mcp.json` |
 | Gemini CLI (`gemini-cli`) | chats and checkpoints in `~/.gemini/tmp`, omega's MCP server in `settings.json` |
 | Homebrew (`homebrew`) | how many days downloads are kept (`HOMEBREW_CLEANUP_MAX_AGE_DAYS` in `~/.homebrew/brew.env`), the download cache |
-| Xcode (`xcode`) | DerivedData, simulator devices |
+| Xcode (`xcode`) | DerivedData and simulator devices (measured only) |
 | Ollama (`ollama`) | the size of the downloaded models (measured only) |
 
 ```bash
@@ -73,7 +73,7 @@ A limit is one of three things:
   the tool keeps itself under it from then on. `apply` writes all the
   recommended ones.
 - **A budget** omega keeps, for a folder the tool never trims: Claude Desktop's
-  VM image, Xcode's DerivedData, Codex's session recordings, Gemini CLI's
+  VM image, Codex's session recordings, Gemini CLI's
   chats. You choose the number; omega never picks one for you. Once the folder
   holds more, `enforce` empties it (caches and images the app downloads or
   builds again) or removes its oldest files until it fits (conversations and
@@ -101,7 +101,8 @@ budgets without asking.
 | `mole.chrome-model` | action | adds `OptGuideOnDeviceModel/*` to Mole's whitelist (about 4 GB Chrome would download again) |
 | `cursor.agent-versions`, `cursor.cli-versions`, `claude-code.versions`, `claude-desktop.versions` | cleanup | removes every version but the one its link points to |
 | `*.cache` | cleanup | empties the app's web, code and GPU caches |
-| `xcode.derived-data`, `gemini-cli.tmp` | budget | empties DerivedData; removes the oldest chats |
+| `xcode.derived-data` | measured | Review workspaces with `omega mac review assets`. Existing budgets are ignored because command-line builds can run while Xcode is closed. |
+| `gemini-cli.tmp` | budget | removes the oldest chats |
 | `xcode.simulators`, `ollama.models` | measured | `xcrun simctl delete unavailable` and `ollama rm` are yours |
 
 What the limits do not cover, because no tool owns it: git worktrees left

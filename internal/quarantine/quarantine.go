@@ -14,10 +14,14 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/lcajigasm/omega/internal/macpath"
 )
 
 // Entry records one item that was moved away from its original location.
 type Entry struct {
+	Revision string `json:"revision,omitempty"`
+	ObjectID string `json:"object_id,omitempty"`
 	ParentID string `json:"parent_id,omitempty"`
 	RunID    string `json:"run_id,omitempty"`
 	// Original is the path the item had before being moved.
@@ -297,6 +301,9 @@ func moveForRun(journal *Journal, original, category string, ttl time.Duration, 
 	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
 		_ = os.MkdirAll(filepath.Join(filepath.Dir(trash), "info"), 0o700)
 	}
+	if err := macpath.CheckTree(original); err != nil {
+		return Entry{}, err
+	}
 	size, incomplete := dirSize(original)
 	e := Entry{ParentID: parentID(original), RunID: run, Original: original, Size: size, SizeIncomplete: incomplete, MovedAt: time.Now(), TTL: ttl, Category: category, ID: newID()}
 	err := journal.transaction(func() error {
@@ -349,6 +356,7 @@ func (j *Journal) commitOperation(e Entry, i int, op string, run func() error) e
 			return err
 		}
 		e.SourceID = moveIdentity(info)
+		e.ObjectID = e.SourceID
 		j.entries = append(j.entries, e)
 	}
 	j.entries[i].Intent = op
@@ -358,6 +366,13 @@ func (j *Journal) commitOperation(e Entry, i int, op string, run func() error) e
 	err := run()
 	keep := op == "move" && err == nil || op != "move" && err != nil
 	if keep {
+		if op == "move" && runtime.GOOS == "darwin" {
+			fi, statErr := os.Lstat(e.Moved)
+			if statErr != nil {
+				return fmt.Errorf("move completed, unable to verify metadata: %w", statErr)
+			}
+			j.entries[i].Revision = macpath.Revision(fi)
+		}
 		j.entries[i].Intent = ""
 		j.entries[i].SourceID = ""
 	} else {
@@ -386,10 +401,20 @@ func (j *Journal) consume(key string, byID, remove bool) error {
 		if e.Moved == "" {
 			return fmt.Errorf("%s: no moved path recorded", key)
 		}
-		if _, err := os.Lstat(e.Moved); err != nil {
+		fi, err := os.Lstat(e.Moved)
+		if err != nil {
 			return err
 		}
+		if e.ObjectID != "" && moveIdentity(fi) != e.ObjectID {
+			return fmt.Errorf("quarantined item replaced: %q", e.Moved)
+		}
+		if e.Revision != "" && macpath.Revision(fi) != e.Revision {
+			return fmt.Errorf("quarantined item or metadata changed (permissions, ACL or extended attributes), keeping %q for inspection", e.Moved)
+		}
 		if remove {
+			if err := macpath.CheckTree(e.Moved); err != nil {
+				return err
+			}
 			return j.perform(e, i, "delete", func() error { return os.RemoveAll(e.Moved) })
 		}
 		if e.ExpiredAt(time.Now()) {

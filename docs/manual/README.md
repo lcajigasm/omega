@@ -29,9 +29,8 @@ every step and every setting.
 
 - **Updates everything**: Homebrew (formulae and casks), Mac App Store, npm,
   pnpm, bun, pipx, uv, rustup, cargo, `gh` extensions, Oh My Zsh and macOS.
-- **Cleans up**: Homebrew, npm/pnpm/pip/uv/Go caches, Xcode DerivedData,
-  unavailable simulators, Docker and the Trash, measuring first and prioritising
-  what frees the most.
+- **Cleans up**: Homebrew, npm/pnpm/pip/uv/Go caches, Docker and the Trash, measuring first and prioritising
+  what frees the most. Xcode build data and simulators are reviewed only.
 - **Fixes what breaks**: reads the failure, checks the config behind it, applies
   the smallest fix and retries once. When Docker is not running it offers to
   start it, and when a cleanup needs a tool you do not have it offers to install it.
@@ -91,7 +90,7 @@ every step and every setting.
   and a limit for each, written in the tool's own configuration where it has
   one (Docker's build cache, logs and disk image, Claude Code's conversations,
   Codex's history, Homebrew's downloads) and kept by omega where it has none
-  (Claude Desktop's VM image, caches, DerivedData).
+  (Claude Desktop's VM image, caches).
 - **omega for AI agents** (`omega mcp`): an MCP server so Claude, Codex,
   Cursor and Gemini CLI use omega's commands instead of improvising them.
 - **Ask the manual** (`omega docs ask`): answers a question in your language

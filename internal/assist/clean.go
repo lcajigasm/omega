@@ -46,12 +46,8 @@ func emptyDirs(root string, dirs ...string) (int64, error) {
 }
 
 func removePath(journal *quarantine.Journal, p string) error {
-	if journal != nil {
-		if _, err := cleaner.RemoveJournaled(journal, p, "limits"); err == nil {
-			return nil
-		}
-	}
-	return os.RemoveAll(p)
+	_, err := cleaner.RemoveJournaled(journal, p, "limits")
+	return err
 }
 
 // removeOldest removes the oldest files under dirs until they hold no more

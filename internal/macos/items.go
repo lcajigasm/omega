@@ -1,6 +1,7 @@
 package macos
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"os"
@@ -112,7 +113,7 @@ func parseBTM(out, user string) []btmRecord {
 	var keep []btmRecord
 	for _, r := range recs {
 		typ := r["Type"]
-		if r["uid"] == user || strings.Contains(typ, "daemon") || strings.Contains(typ, "legacy agent") {
+		if r["uid"] == user || ((r["uid"] == "-2" || r["uid"] == "0") && (strings.Contains(typ, "daemon") || strings.Contains(typ, "legacy agent"))) {
 			keep = append(keep, r)
 		}
 	}
@@ -185,11 +186,14 @@ func readJob(p string) (launchdJob, bool) {
 	return j, j.Label != ""
 }
 
-func launchdJobs() []launchdJob {
+func launchdJobs(ctx context.Context) []launchdJob {
 	var jobs []launchdJob
 	for _, dir := range []string{filepath.Join(Home, "Library/LaunchAgents"), "/Library/LaunchAgents", "/Library/LaunchDaemons"} {
 		files, _ := filepath.Glob(filepath.Join(dir, "*.plist"))
 		for _, f := range files {
+			if ctx.Err() != nil {
+				return jobs
+			}
 			if j, ok := readJob(f); ok {
 				jobs = append(jobs, j)
 			}
@@ -201,8 +205,10 @@ func launchdJobs() []launchdJob {
 var disabledLine = regexp.MustCompile(`"([^"]+)"\s*=>\s*(disabled|true|enabled|false)`)
 
 // launchdDisabled reads the labels disabled with `launchctl disable`.
-func launchdDisabled(domain string) map[string]bool {
-	out, err := Output("launchctl", "print-disabled", domain)
+type itemOutput func(string, ...string) ([]byte, error)
+
+func launchdDisabled(output itemOutput, domain string) map[string]bool {
+	out, err := output("launchctl", "print-disabled", domain)
 	if err != nil {
 		return nil
 	}
@@ -214,8 +220,8 @@ func launchdDisabled(domain string) map[string]bool {
 }
 
 // launchdRunning returns the labels of the user's jobs that have a PID.
-func launchdRunning() map[string]bool {
-	out, err := Output("launchctl", "list")
+func launchdRunning(output itemOutput) map[string]bool {
+	out, err := output("launchctl", "list")
 	if err != nil {
 		return nil
 	}
@@ -331,18 +337,31 @@ func DumpBTM() (string, bool) {
 // with the policy's verdict on each. btm is the output of DumpBTM ("" when
 // it was not available: then only launchd jobs are listed).
 func Items(p *UserPolicy, btm string) []Item {
+	return itemsContext(context.Background(), p, btm, Output, true)
+}
+
+func itemsContext(ctx context.Context, p *UserPolicy, btm string, output itemOutput, interactive bool) []Item {
 	var items []Item
 	seen := map[string]bool{}
-	jobs := map[string]launchdJob{}
-	for _, j := range launchdJobs() {
-		jobs[j.Label] = j
+	jobKey := func(label string, system bool) string {
+		if system {
+			return "system/" + label
+		}
+		return "gui/" + label
 	}
-	userOff := launchdDisabled("gui/" + uid())
-	systemOff := launchdDisabled("system")
-	running := launchdRunning()
+	jobs := map[string]launchdJob{}
+	for _, j := range launchdJobs(ctx) {
+		jobs[jobKey(j.Label, j.System)] = j
+	}
+	userOff := launchdDisabled(output, "gui/"+uid())
+	systemOff := launchdDisabled(output, "system")
+	running := launchdRunning(output)
 
 	if btm != "" {
 		for _, r := range parseBTM(btm, uid()) {
+			if ctx.Err() != nil {
+				return nil
+			}
 			kind := btmKind(r["Type"])
 			if kind == "" {
 				continue
@@ -359,7 +378,7 @@ func Items(p *UserPolicy, btm string) []Item {
 			}
 			if kind != KindLogin {
 				it.Label = btmLabel(r["Identifier"])
-				if j, ok := jobs[it.Label]; ok {
+				if j, ok := jobs[jobKey(it.Label, kind == KindDaemon)]; ok {
 					it.Plist, it.RunAtLoad, it.KeepAlive = j.Plist, j.RunAtLoad, j.KeepAlive
 				} else if strings.HasSuffix(it.Path, ".plist") {
 					if j, ok := readJob(it.Path); ok {
@@ -371,7 +390,7 @@ func Items(p *UserPolicy, btm string) []Item {
 				}
 			}
 			it.System = kind == KindDaemon
-			if it.Label != "" && (userOff[it.Label] || (it.System && systemOff[it.Label])) {
+			if it.Label != "" && ((!it.System && userOff[it.Label]) || (it.System && systemOff[it.Label])) {
 				it.Enabled = false
 			}
 			key := kind + "|" + it.ID()
@@ -380,12 +399,12 @@ func Items(p *UserPolicy, btm string) []Item {
 			}
 			seen[key] = true
 			if it.Label != "" {
-				seen["job|"+it.Label] = true
+				seen["job|"+jobKey(it.Label, it.System)] = true
 			}
 			items = append(items, it)
 		}
 	}
-	if btm == "" {
+	if btm == "" && interactive {
 		// Without Background Task Management, the login items System
 		// Events knows still get listed, broken ones included.
 		for _, it := range SystemEventsLoginItems() {
@@ -398,23 +417,26 @@ func Items(p *UserPolicy, btm string) []Item {
 	}
 	// launchd jobs that Background Task Management does not know about.
 	for _, j := range jobs {
-		if seen["job|"+j.Label] {
+		if seen["job|"+jobKey(j.Label, j.System)] {
 			continue
 		}
 		it := Item{Name: j.Label, Label: j.Label, Plist: j.Plist, Path: j.Program, RunAtLoad: j.RunAtLoad, KeepAlive: j.KeepAlive,
-			Kind: KindAgent, System: j.System, Enabled: !userOff[j.Label] && !(j.System && systemOff[j.Label])}
+			Kind: KindAgent, System: j.System, Enabled: (j.System || !userOff[j.Label]) && !(j.System && systemOff[j.Label])}
 		if j.System {
 			it.Kind = KindDaemon
 		}
 		items = append(items, it)
 	}
 	for i := range items {
+		if ctx.Err() != nil {
+			return nil
+		}
 		it := &items[i]
 		if it.Label != "" {
-			it.Running = running[it.Label]
+			it.Running = !it.System && running[it.Label]
 		}
 		if it.Path != "" && strings.HasPrefix(it.Path, "/") {
-			if _, err := os.Stat(it.Path); err != nil {
+			if _, err := os.Stat(it.Path); os.IsNotExist(err) && !strings.HasPrefix(it.Path, "/Volumes/") {
 				it.Missing = true
 			}
 		}
@@ -474,6 +496,7 @@ func (it Item) DisableChange() Change {
 	case it.Label != "" && it.Kind != KindTask:
 		c.Section = "background"
 		d := it.launchctlDomain()
+		c.JobDomain, c.JobLabel = d, it.Label
 		sudo := ""
 		if it.System {
 			sudo = "sudo "
@@ -505,5 +528,5 @@ func (it Item) EnableChange() (Change, bool) {
 		return Change{}, false
 	}
 	d := it.DisableChange()
-	return Change{ID: "enable:" + it.ID(), Section: d.Section, Title: i18n.T("mac.act.enable", it.Name), Command: d.Undo, Undo: d.Command}, true
+	return Change{JobDomain: d.JobDomain, JobLabel: d.JobLabel, ID: "enable:" + it.ID(), Section: d.Section, Title: i18n.T("mac.act.enable", it.Name), Command: d.Undo, Undo: d.Command}, true
 }

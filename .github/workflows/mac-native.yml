@@ -1,0 +1,89 @@
+name: macOS native verification
+on:
+  push:
+    branches: [codex/macos-native-audit]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Record environment
+        run: |
+          sw_vers
+          uname -m
+          id -Gn | tr ' ' '\n' | grep -x admin
+          profiles status -type enrollment
+          brew --prefix
+      - name: Capture available updates without installation
+        timeout-minutes: 5
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          for lang in en_US es_ES; do
+            defaults write -g AppleLanguages -array "${lang%_*}"
+            defaults write -g AppleLocale -string "$lang"
+            LC_ALL="$lang.UTF-8" /usr/sbin/softwareupdate --list 2>&1 | head -80
+          done
+      - name: Inspect preference API on the disposable runner
+        run: |
+          /usr/bin/osascript -l JavaScript -e "ObjC.import('Foundation');function run(a){let x=$.NSUserDefaults.alloc.initWithSuiteName(a[0]).objectIsForcedForKeyInDomain(a[1],a[0]);return typeof x+' '+String(x)}" -- org.omega.fixture sample
+      - name: Native regression tests
+        if: always() && !cancelled()
+        run: |
+          OMEGA_NATIVE_FIXTURES=1 go test -v -count=1 ./internal/{appupdate,macos,macrun,scheduler,cli} -run '^Test(Review.*|ScopedResetVerification|ResetPermissionRejectsUnscopedRows|ParseBTM|CaskIndexPerPrefix|CaskStagedLinks|DuplicateOwner|OwnershipGuard|MacScheduleUpgrade|NativeFixture.*|SelfUninstallPreservesRecovery|DescribeScheduleMac)$'
+      - name: Upgrade previous release and check next scheduled run
+        if: always() && !cancelled()
+        run: |
+          git fetch --depth=1 origin 59f39aff8f64a4e03e4e7fe2c9b64ac7ea894305
+          git worktree add --detach "$RUNNER_TEMP/old" FETCH_HEAD
+          (cd "$RUNNER_TEMP/old" && go build -o "$RUNNER_TEMP/previous" ./cmd/omega)
+          go build -o "$RUNNER_TEMP/current" ./cmd/omega
+          prefix=$(brew --prefix)
+          python3 scripts/mac_brew_upgrade.py "$RUNNER_TEMP/previous" "$RUNNER_TEMP/current" --layout "${prefix#/}" --hosted
+  managers:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Verify native ownership with two Homebrew prefixes and MacPorts
+        run: |
+          bash scripts/mac_hosted_managers.sh
+          OMEGA_HOSTED_MANAGERS=1 go test -v -count=1 ./internal/appupdate -run '^TestHostedManagers$'
+      - name: Recheck startup and permissions as a standard user
+        if: always() && !cancelled()
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo sysadminctl -addUser omegastandard -fullName "Omega standard" -password "$(openssl rand -hex 32)"
+          sw_vers
+          uname -m
+          profiles status -type enrollment
+          id omegastandard
+          if id -Gn omegastandard | tr ' ' '\n' | grep -x admin; then exit 1; fi
+          for account in "$(id -un)" omegastandard; do
+            label="org.omega.fixture.$(id -u "$account")"
+            dir="/Users/$account/Library/LaunchAgents"
+            sudo -Hu "$account" mkdir -p "$dir"
+            echo "<plist version='1.0'><dict><key>Label</key><string>$label</string><key>Program</key><string>/usr/bin/true</string></dict></plist>" | sudo -Hu "$account" tee "$dir/$label.plist" >/dev/null
+          done
+          go test -c -o /Users/Shared/omega-tests ./internal/macos
+          cd /Users/Shared
+          OMEGA_HOSTED_USERS=1 ./omega-tests -test.v -test.run '^TestHostedUsers$'
+          sudo -Hu omegastandard env OMEGA_HOSTED_USERS=1 OMEGA_NATIVE_FIXTURES=1 ./omega-tests -test.v -test.run '^Test(HostedUsers|ParseBTM|ReviewStartupDomains|NativeFixturePreference|ResetPermissionRejectsUnscopedRows|ScopedResetVerification)$'

@@ -37,7 +37,7 @@ func TestScanSparkleOutdated(t *testing.T) {
 		listApps, httpGet, brewCasks, goos = oldList, oldGet, oldBrew, oldGOOS
 	}()
 	goos = "darwin"
-	listApps = func() map[string]macos.App {
+	listApps = func(ctx context.Context) map[string]macos.App {
 		a, ok := macos.ReadApp(app)
 		if !ok {
 			t.Fatal("ReadApp failed")
@@ -202,6 +202,28 @@ func TestCaskIndexPerPrefix(t *testing.T) {
 	defer func() { brewPrefixes = oldPrefixes }()
 	brewPrefixes = []string{arm, intel}
 	idx := brewCaskIndex(context.Background())
+	binary, err := os.ReadFile("/usr/bin/true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	copies := []string{filepath.Join(arm, "Visual Studio Code.app"), filepath.Join(intel, "Visual Studio Code.app")}
+	for _, path := range copies {
+		mustApp(t, path, map[string]any{"CFBundleIdentifier": "org.example.demo", "CFBundleExecutable": "demo"})
+		dir := filepath.Join(path, "Contents", "MacOS")
+		if err = os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(dir, "demo"), binary, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range copies {
+		o := ownership(t.Context(), macos.App{Bundle: "org.example.demo", Path: path}, copies, "sparkle", idx)
+		evidence := strings.Join(o.Evidence, " ")
+		if o.Path != path || len(o.Architectures) == 0 || o.Owner != "choose manually" || len(o.Candidates) != 2 || !strings.Contains(evidence, arm+" (arm64)") || !strings.Contains(evidence, intel+" (x86_64)") {
+			t.Fatal(o)
+		}
+	}
 	if got := idx.owners("/Applications/Visual Studio Code.app"); len(got) != 2 {
 		t.Fatalf("vscode owners %v", got)
 	}
@@ -213,6 +235,24 @@ func TestCaskIndexPerPrefix(t *testing.T) {
 	}
 	if brewArch(arm) != "arm64" || brewArch("/usr/local") != "x86_64" {
 		t.Fatal("arch")
+	}
+}
+
+func TestCaskStagedLinks(t *testing.T) {
+	old := brewPrefixes
+	defer func() { brewPrefixes = old }()
+	brewPrefixes = []string{filepath.Join(t.TempDir(), "opt/homebrew"), filepath.Join(t.TempDir(), "usr/local")}
+	for _, prefix := range brewPrefixes {
+		dir := filepath.Join(prefix, "Caskroom", "omega-fixture", "1.0")
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(prefix, "omega-test", "OmegaFixture.app"), filepath.Join(dir, "OmegaFixture.app")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if owners := brewCaskIndex(t.Context()).owners("/Applications/OmegaFixture.app"); len(owners) != 2 {
+		t.Fatal(owners)
 	}
 }
 
@@ -296,7 +336,7 @@ func TestScanBlocksIdentityChange(t *testing.T) {
 		listApps, httpGet, brewCasks, execCombined, homeDir = oldList, oldGet, oldBrew, oldExec, oldHome
 	}()
 	homeDir = func() string { return home }
-	listApps = func() map[string]macos.App {
+	listApps = func(ctx context.Context) map[string]macos.App {
 		a, _ := macos.ReadApp(app)
 		return map[string]macos.App{a.Path: a}
 	}
@@ -326,5 +366,24 @@ func TestScanBlocksIdentityChange(t *testing.T) {
 	}
 	if len(rep.Apps) != 1 || rep.Apps[0].Owner != "sparkle" {
 		t.Fatalf("ownership %+v", rep.Apps)
+	}
+}
+
+func TestHostedManagers(t *testing.T) {
+	if os.Getenv("OMEGA_HOSTED_MANAGERS") != "1" {
+		t.Skip("requires disposable Homebrew and MacPorts installations")
+	}
+	casks := brewCaskIndex(t.Context())
+	copies := []string{"/opt/homebrew/omega-test/OmegaFixture.app", "/usr/local/omega-test/OmegaFixture.app"}
+	for _, path := range copies {
+		o := ownership(t.Context(), macos.App{Bundle: "org.omega.fixture", Path: path}, copies, "sparkle", casks)
+		if len(o.Architectures) == 0 || len(casks.owners(path)) != 2 || o.Owner != "choose manually" || len(o.Candidates) != 2 {
+			t.Errorf("missing ownership evidence: %+v", o)
+		}
+	}
+	app := macos.App{Bundle: "org.omega.receipt", Path: "/opt/local/share/omega-receipt/Receipt.app"}
+	o := ownership(t.Context(), app, []string{app.Path}, "", casks)
+	if o.Owner != "macports" || !strings.Contains(strings.Join(o.Evidence, " "), "omega-receipt") {
+		t.Fatal(o)
 	}
 }

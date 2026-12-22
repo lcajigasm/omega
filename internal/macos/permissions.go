@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lcajigasm/omega/internal/config"
 	"github.com/lcajigasm/omega/internal/i18n"
 )
 
@@ -68,14 +67,6 @@ func ClassifyUserTCC() string {
 		return UserTCCMissingFDA
 	}
 	return UserTCCSealed
-}
-
-// ResetService forgets every decision of one permission for the current user.
-// It is the only supported way to clear path-keyed App Management rows when the
-// user TCC database is sealed.
-func ResetService(service string) error {
-	_, err := Output("tccutil", "reset", ShortService(service))
-	return err
 }
 
 // Permission is one entry of the privacy database (TCC): what System
@@ -184,10 +175,16 @@ func readTCC(db string, system bool) (perms []Permission, ok bool) {
 	}
 	for _, line := range strings.Split(string(out), "\n") {
 		f := strings.Split(line, "\x1f")
-		if len(f) < 6 || f[1] == "" {
+		if line == "" {
 			continue
 		}
-		auth, _ := strconv.Atoi(f[3])
+		if len(f) != 6 || f[1] == "" {
+			return nil, false
+		}
+		auth, err := strconv.Atoi(f[3])
+		if err != nil || f[0] == "" || (f[2] != "0" && f[2] != "1") {
+			return nil, false
+		}
 		p := Permission{Service: f[0], Client: f[1], IsPath: f[2] == "1", Allowed: auth >= 2, System: system}
 		if f[4] != "UNUSED" {
 			p.Target = f[4]
@@ -466,9 +463,7 @@ func (x Permission) ID() string { return ShortService(x.Service) + ":" + x.Clien
 // Label is the entry as shown on a card: who, and which permission.
 func (x Permission) Label() string { return x.Name + " · " + ServiceName(x.Service) }
 
-// sipEnabled reports whether System Integrity Protection is enabled. When SIP
-// is disabled, omega can also remove stale rows from the system-wide TCC
-// database directly with sudo sqlite3. Tests replace it.
+// System integrity protection is diagnostic only.
 var sipEnabled = func() bool {
 	out, err := Output("csrutil", "status")
 	if err != nil {
@@ -480,12 +475,10 @@ var sipEnabled = func() bool {
 // SIPEnabled reports whether System Integrity Protection is enabled.
 func SIPEnabled() bool { return sipEnabled() }
 
-// ManualOnly reports whether only System Settings can remove the entry. The
-// system-wide database is protected by SIP on macOS, and tccutil, the one tool
-// allowed to edit it, takes only the bundle id of an app that is installed:
-// it refuses a binary's path and an app that is gone, which are exactly the
-// entries left over. When SIP is disabled, omega can remove them with sudo.
-func (x Permission) ManualOnly() bool { return x.System && (x.IsPath || x.Missing) && sipEnabled() }
+// Only user bundle permissions with no indirect destination can be scoped.
+func (x Permission) ManualOnly() bool {
+	return x.System || x.Missing || x.IsPath || x.Target != "" || ShortService(x.Service) == "AppleEvents" || strings.HasPrefix(x.Client, "/")
+}
 
 // ResetChange removes the entry from the privacy database. It cannot be
 // undone: the app or binary asks again the next time it needs the permission.
@@ -494,16 +487,11 @@ func (x Permission) ResetChange() Change {
 		return Change{ID: "perm-reset:" + x.ID(), Section: "permissions", Title: i18n.T("mac.act.perm_reset", x.Name, ServiceName(x.Service)),
 			Command: PrivacyPane(x.Service), Manual: i18n.T("mac.manual.perm_system", x.Name, ServiceName(x.Service))}
 	}
-	prefix := ""
-	if x.System && (x.IsPath || x.Missing) {
-		prefix = "sudo "
-	}
 	return Change{ID: "perm-reset:" + x.ID(), Section: "permissions", Title: i18n.T("mac.act.perm_reset", x.Name, ServiceName(x.Service)),
-		Command: fmt.Sprintf("%s%s mac op perm-reset %s %s", prefix, omegaBin(), shellQuote(ShortService(x.Service)), shellQuote(x.Client))}
+		Command: fmt.Sprintf("%s mac op perm-reset %s %s", omegaBin(), shellQuote(ShortService(x.Service)), shellQuote(x.Client))}
 }
 
-// PruneChange removes all dead binary entries from the user's privacy database
-// in one pass and reports any SIP-protected system entries that remain.
+// PruneChange reports path-based decisions for manual review.
 func PruneChange() Change {
 	return Change{
 		ID:      "perm-prune",
@@ -536,11 +524,10 @@ func ActiveAppsInService(perms []Permission, service string) []string {
 	return out
 }
 
-// ResetServiceChange forgets every decision of one permission, for all apps.
+// Service-wide resets could revoke unrelated decisions. Offer Settings only.
 func ResetServiceChange(service string) Change {
 	s := ShortService(service)
-	return Change{ID: "perm-reset-all:" + s, Section: "permissions", Title: i18n.T("mac.act.perm_reset_all", ServiceName(service)),
-		Command: "tccutil reset " + shellQuote(s)}
+	return Change{ID: "perm-reset-all:" + s, Section: "permissions", Title: ServiceName(service), Command: PrivacyPane(s), Manual: "Review individual entries in System Settings"}
 }
 
 // StalePermissions are the entries worth removing.
@@ -554,206 +541,109 @@ func (inv *Inventory) StalePermissions() []Permission {
 	return out
 }
 
-// permissionListed reports whether the entry is still in a database, and
-// in which one (index into tccDBs; -1 when it is gone).
-func permissionListed(service, client string) (db int, readable bool) {
-	db = -1
+var errUnreadable = errors.New("privacy decisions could not be verified")
+var errManual = errors.New("review this permission in System Settings")
+
+// A failed or partial read is never evidence that a decision disappeared.
+func scopedDecision(service, client string) (*Permission, error) {
+	var match *Permission
 	for i, path := range tccDBs() {
 		rows, ok := readTCC(path, i > 0)
-		readable = readable || ok
+		if !ok {
+			return nil, errUnreadable
+		}
 		for _, r := range rows {
-			if ShortService(r.Service) == service && r.Client == client && db < 0 {
-				db = i
+			if ShortService(r.Service) != service || r.Client != client {
+				continue
 			}
+			if match != nil || r.ManualOnly() {
+				return nil, errManual
+			}
+			match = &r
 		}
 	}
-	return db, readable
+	return match, nil
 }
 
-func sqlString(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
-
-func tccBackupNamed(db, prefix string) (string, error) {
-	dest := filepath.Join(config.StateDir(), prefix+time.Now().Format("2006-01-02")+".db")
-	if pathExists(dest) {
-		return dest, nil
-	}
-	if err := os.MkdirAll(config.StateDir(), 0o755); err != nil {
-		return "", err
-	}
-	// sqlite's own backup gives a consistent copy of a database in use.
-	if _, err := Output("sqlite3", "-cmd", ".timeout 5000", "-readonly", db, ".backup "+sqlString(dest)); err != nil {
-		return "", err
-	}
-	return dest, os.Chmod(dest, 0o600)
-}
-
-// tccBackup copies the user's privacy database to omega's state folder, once
-// a day, before omega deletes a row from it.
-func tccBackup(db string) (string, error) {
-	return tccBackupNamed(db, "tcc-backup-")
-}
-
-// ResetPermission removes one entry of the privacy database and checks that
-// it is gone. It is what `omega mac op perm-reset` runs.
-//
-// tccutil comes first: it is Apple's tool for this. But it only accepts a
-// bundle id that macOS still knows, so it refuses exactly the entries worth
-// removing: a binary's path, or an app that was uninstalled. For those, the
-// row is deleted from the user's database, after a copy is saved. That needs
-// Full Disk Access for the terminal. The system-wide database (Full Disk
-// Access, Accessibility, Screen Recording, Input Monitoring) is protected by
-// SIP on macOS and can only be changed in System Settings unless SIP is off.
 func ResetPermission(service, client string) error {
-	service = ShortService(service)
-	Output("tccutil", "reset", service, client)
-	db, readable := permissionListed(service, client)
-	if db < 0 {
-		if !readable {
-			fmt.Println(i18n.T("mac.perm_unverified"))
-		}
-		return nil
-	}
-	if db == 0 || (db == 1 && !sipEnabled()) {
-		path := tccDBs()[db]
-		prefix := "tcc-backup-"
-		if db == 1 {
-			prefix = "tcc-system-backup-"
-		}
-		if backup, err := tccBackupNamed(path, prefix); err == nil {
-			query := fmt.Sprintf("delete from access where service = %s and client = %s", sqlString("kTCCService"+service), sqlString(client))
-			if _, err := Output("sqlite3", "-cmd", ".timeout 5000", path, query); err == nil {
-				// The privacy daemon keeps its own copy in memory; launchd starts it again.
-				Output("killall", "tccd")
-				if still, _ := permissionListed(service, client); still < 0 {
-					fmt.Println(i18n.T("mac.perm_deleted", backup))
-					return nil
-				}
-			}
-		}
-	}
-	Output("/bin/sh", "-c", PrivacyPane(service))
-	return fmt.Errorf("%s", i18n.T("mac.perm_still", client, ServiceName(service)))
+	return resetSelected(Permission{Service: service, Client: client}, false)
 }
 
-// PruneResult summarizes a batch cleanup of dead binary privacy entries.
+func resetSelected(x Permission, check bool) error {
+	service := ShortService(x.Service)
+	if x.ManualOnly() || service == "" || service == "All" || x.Client == "" {
+		return errManual
+	}
+	row, err := scopedDecision(service, x.Client)
+	if err != nil {
+		return err
+	}
+	if row == nil || (check && (!row.Modified.Equal(x.Modified) || row.Allowed != x.Allowed)) {
+		return errManual
+	}
+	// Unknown schemas or policy attribution must not authorize a reset.
+	query := "select count(*) from access where policy_id is null and auth_reason not in (6,7) and service='" + strings.ReplaceAll(row.Service, "'", "''") + "' and client='" + strings.ReplaceAll(row.Client, "'", "''") + "'"
+	b, err := Output("sqlite3", "-readonly", tccDBs()[0], query)
+	if err != nil || strings.TrimSpace(string(b)) != "1" {
+		return errManual
+	}
+	if _, err := Output("tccutil", "reset", service, x.Client); err != nil {
+		return fmt.Errorf("tccutil: %w", err)
+	}
+	after, err := scopedDecision(service, x.Client)
+	if err != nil {
+		return err
+	}
+	if after != nil {
+		return fmt.Errorf("decision still present for %s", x.Client)
+	}
+	return nil
+}
+
 type PruneResult struct {
-	Removed  []Permission
-	Failed   []Permission
-	Manual   []Permission // SIP-protected system-wide entries that need System Settings or tccutil reset <Service>
-	NoAccess bool
-	Backup   string
+	Candidates, Removed, Failed, Manual, Unverified []Permission
+	NoAccess                                        bool
 }
 
-// PruneDeadPermissions removes all dead binary entries (WhyGone) and denied
-// duplicate versioned binary entries that macOS allows omega to delete directly
-// (user TCC.db, plus system TCC.db when SIP is disabled) in a single
-// transaction, and reports any SIP-protected system entries that remain.
 func PruneDeadPermissions(p *UserPolicy, apps map[string]App, dryRun bool) PruneResult {
-	perms, noAccess := Permissions(p, apps)
+	perms, noUser, noSystem := PermissionsWithStatus(p, apps)
+	noAccess := noUser || noSystem
 	var targets []Permission
 	for _, x := range perms {
 		if (x.Verdict == Disable && x.Why == WhyGone) || (!x.Allowed && (x.Why == WhyOlder || x.Why == WhyDeniedDup)) {
 			targets = append(targets, x)
 		}
 	}
+	if noAccess {
+		return PruneResult{NoAccess: true, Unverified: targets}
+	}
 	res := PrunePermissions(targets, dryRun)
-	res.NoAccess = noAccess
+
 	return res
 }
 
-// PrunePermissions removes the given permissions in one SQLite transaction per
-// writable database (after backing up the DB and waiting on locks), restarts
-// tccd once, and verifies empirically which rows were actually deleted.
-// SIP-protected system entries are returned in Manual; any writable-DB rows
-// that could not be removed are returned in Failed so callers can fall back to
-// a per-service tccutil reset or System Settings.
+// PrunePermissions never edits TCC.db directly.
 func PrunePermissions(targets []Permission, dryRun bool) PruneResult {
 	var res PruneResult
-	var userTargets, sysTargets []Permission
 	for _, x := range targets {
 		if x.ManualOnly() {
 			res.Manual = append(res.Manual, x)
 			continue
 		}
-		if x.System {
-			sysTargets = append(sysTargets, x)
-		} else {
-			userTargets = append(userTargets, x)
+		if dryRun {
+			res.Candidates = append(res.Candidates, x)
+			continue
 		}
-	}
-	if dryRun {
-		res.Removed = append(res.Removed, userTargets...)
-		res.Removed = append(res.Removed, sysTargets...)
-		return res
-	}
-	deleteBatch := func(dbIdx int, batch []Permission) {
-		if len(batch) == 0 {
-			return
+		switch resetSelected(x, true) {
+		case nil:
+			res.Removed = append(res.Removed, x)
+		case errManual:
+			res.Manual = append(res.Manual, x)
+		case errUnreadable:
+			res.Unverified = append(res.Unverified, x)
+		default:
+			res.Failed = append(res.Failed, x)
 		}
-		// Try Apple's tccutil first for bundle-ID entries (non-path).
-		var sqlTargets []Permission
-		for _, x := range batch {
-			if !x.IsPath {
-				Output("tccutil", "reset", ShortService(x.Service), x.Client)
-			}
-			sqlTargets = append(sqlTargets, x)
-		}
-		path := tccDBs()[dbIdx]
-		// Check which entries are already gone after tccutil.
-		before, _ := readTCC(path, dbIdx > 0)
-		present := map[string]bool{}
-		for _, r := range before {
-			present[r.ID()] = true
-		}
-		var needSQL []Permission
-		for _, x := range sqlTargets {
-			if len(before) > 0 && !present[x.ID()] {
-				res.Removed = append(res.Removed, x)
-			} else {
-				needSQL = append(needSQL, x)
-			}
-		}
-		if len(needSQL) == 0 {
-			return
-		}
-		prefix := "tcc-backup-"
-		if dbIdx == 1 {
-			prefix = "tcc-system-backup-"
-		}
-		backup, err := tccBackupNamed(path, prefix)
-		if err != nil {
-			res.Failed = append(res.Failed, needSQL...)
-			return
-		}
-		res.Backup = backup
-		var stmts []string
-		stmts = append(stmts, "BEGIN;")
-		for _, x := range needSQL {
-			stmts = append(stmts, fmt.Sprintf("DELETE FROM access WHERE service = %s AND client = %s;", sqlString(x.Service), sqlString(x.Client)))
-		}
-		stmts = append(stmts, "COMMIT;")
-		if _, err := Output("sqlite3", "-cmd", ".timeout 5000", path, strings.Join(stmts, "\n")); err != nil {
-			res.Failed = append(res.Failed, needSQL...)
-			return
-		}
-		Output("killall", "tccd")
-		// Verify empirically which rows are actually gone.
-		remaining, _ := readTCC(path, dbIdx > 0)
-		still := map[string]bool{}
-		for _, r := range remaining {
-			still[r.ID()] = true
-		}
-		for _, x := range needSQL {
-			if still[x.ID()] {
-				res.Failed = append(res.Failed, x)
-			} else {
-				res.Removed = append(res.Removed, x)
-			}
-		}
-	}
-	deleteBatch(0, userTargets)
-	if !sipEnabled() {
-		deleteBatch(1, sysTargets)
 	}
 	return res
 }

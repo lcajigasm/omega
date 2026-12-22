@@ -66,9 +66,9 @@
 | `conda-clean`, `nuget-cache`, `flutter-cache` | clean | `conda clean --all -y`, `dotnet nuget locals all --clear`, `flutter pub cache clean -f` | dangerous |
 | `mise-prune`, `pre-commit-gc` | clean | `mise prune -y`, `pre-commit gc` | dangerous |
 | `playwright-cache` | clean | empty `~/Library/Caches/ms-playwright` | dangerous |
-| `ios-device-support` | clean | empty `~/Library/Developer/Xcode/iOS DeviceSupport` | dangerous |
-| `xcode-derived` | clean | empty `~/Library/Developer/Xcode/DerivedData` | dangerous |
-| `simulators` | clean | `xcrun simctl delete unavailable` | dangerous |
+| `ios-device-support` | check | `omega mac review assets` (read-only) | safe |
+| `xcode-derived` | check | `omega mac review assets` (read-only) | safe |
+| `simulators` | check | `omega mac review assets` (read-only) | safe |
 | `docker-containers` | clean | `docker container prune -f` | always ask |
 | `docker-images` | clean | `docker image prune -f` | always ask |
 | `docker-images-all` | clean | `docker image prune -a -f` | always ask |

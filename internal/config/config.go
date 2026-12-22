@@ -74,7 +74,7 @@ type Config struct {
 	Feedback  string                    `toml:"feedback,omitempty"`
 	Providers map[string]ProviderConfig `toml:"providers,omitempty"`
 	// DiskBudgets are the most a folder omega can only empty (Claude
-	// Desktop's VM, Xcode's DerivedData...) may hold before `omega disk
+	// Desktop's VM...) may hold before `omega disk
 	// limits enforce` empties it: check id -> size such as "8GB".
 	DiskBudgets map[string]string `toml:"disk_budgets,omitempty"`
 	// org is policy.toml, loaded beside config.toml. It is not saved back

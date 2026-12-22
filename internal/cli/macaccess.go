@@ -295,13 +295,22 @@ func setupAutomation(w io.Writer, r *ui.Report, c macos.AccessCheck) macos.Acces
 	reset := c.Asked && c.State == macos.AccessMissing
 	prompt := i18n.T("access.setup_automation", c.Holder.Name)
 	if reset {
-		prompt = i18n.T("access.setup_automation_reset", c.Holder.Name)
+		prompt = i18n.T("access.setup_pane", c.Name(), c.Holder.Name)
 	}
 	if !yes(macAccessAnswer(prompt+" [Y/n]"), true) {
 		macNoticeTo(w, r, ui.MarkSkip, i18n.T("access.skipped", c.Name()))
 		return c
 	}
-	ok, err := macAccessAsk(c.Holder.Client, reset)
+	if reset {
+		if err := macAccessOpen(c.Service); err != nil {
+			macNoticeTo(w, r, ui.MarkErr, err.Error())
+			return c
+		}
+		macNoticeTo(w, r, ui.MarkInfo, c.Holder.Name+" → System Events")
+		macAccessAnswer(i18n.T("access.setup_wait"))
+		return macAccessRecheck(c)
+	}
+	ok, err := macAccessAsk(c.Holder.Client, false)
 	switch {
 	case err != nil:
 		macNoticeTo(w, r, ui.MarkErr, err.Error())
