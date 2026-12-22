@@ -2,9 +2,9 @@ package macos
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -15,7 +15,12 @@ func TestNativeFixturePreference(t *testing.T) {
 	if os.Getenv("OMEGA_NATIVE_FIXTURES") != "1" {
 		t.Skip("requires JXA")
 	}
-	domain := filepath.Join(t.TempDir(), "org.omega.fixture")
+	domain := fmt.Sprintf("org.omega.fixture.%d.%d", os.Getpid(), time.Now().UnixNano())
+	t.Cleanup(func() {
+		if err := exec.Command("/usr/bin/defaults", "delete", domain).Run(); err != nil {
+			t.Error(err)
+		}
+	})
 	defaults := func(args ...string) string {
 		t.Helper()
 		argv := append([]string{args[0], domain}, args[1:]...)

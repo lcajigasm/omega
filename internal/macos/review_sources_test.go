@@ -202,3 +202,19 @@ func TestReviewEmptyListingOnStderr(t *testing.T) {
 		}
 	}
 }
+
+// Captured on the macOS 26.7.3 runner in Actions run 50981556533.
+func TestReviewTahoeListing(t *testing.T) {
+	list := `
+* Label: Safari27.3.1TahoeAuto-27.3.1
+	Title: Safari, Version: 27.3.1, Size: 254666KiB, Recommended: YES,
+* Label: macOS Tahoe 26.7.5-25G450
+	Title: macOS Tahoe 26.7.5, Version: 26.7.5, Size: 2940709KiB, Recommended: YES, Action: restart,
+* Label: macOS 27.3.1-26C91
+	Title: macOS 27.3.1, Version: 27.3.1, Size: 11490590KiB, Recommended: YES, Action: restart,
+`
+	u := classifyUpdates(list, Preflight{OS: "26.7.3", Unmanaged: true, AC: true, VolumeOwner: true, APFSFree: 100 << 30})
+	if len(u) != 3 || u[0].Kind != "unknown" || u[0].Deferred == "" || u[1].Kind != "patch" || u[2].Kind != "major" || u[2].EstimatedBytes != 11490590<<10 || strings.Join(u[2].Reasons, ",") != "major,restart" {
+		t.Fatal(u)
+	}
+}

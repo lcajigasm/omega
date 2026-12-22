@@ -350,3 +350,22 @@ func TestScanBlocksIdentityChange(t *testing.T) {
 		t.Fatalf("ownership %+v", rep.Apps)
 	}
 }
+
+func TestHostedManagers(t *testing.T) {
+	if os.Getenv("OMEGA_HOSTED_MANAGERS") != "1" {
+		t.Skip("requires disposable Homebrew and MacPorts installations")
+	}
+	casks := brewCaskIndex(t.Context())
+	copies := []string{"/opt/homebrew/omega-test/OmegaFixture.app", "/usr/local/omega-test/OmegaFixture.app"}
+	for _, path := range copies {
+		o := ownership(t.Context(), macos.App{Bundle: "org.omega.fixture", Path: path}, copies, "sparkle", casks)
+		if len(o.Architectures) == 0 || len(casks.owners(path)) != 2 || o.Owner != "choose manually" || len(o.Candidates) != 2 {
+			t.Fatal(o)
+		}
+	}
+	app := macos.App{Bundle: "org.omega.receipt", Path: "/opt/local/share/omega-receipt/Receipt.app"}
+	o := ownership(t.Context(), app, []string{app.Path}, "", casks)
+	if o.Owner != "macports" || !strings.Contains(strings.Join(o.Evidence, " "), "omega-receipt") {
+		t.Fatal(o)
+	}
+}
