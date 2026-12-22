@@ -232,7 +232,7 @@ func (p *Picker) layout(width int) (string, []cardLine) {
 	if p.Hint != "" {
 		add(mutedStyle.Render(truncate(p.Hint, inner)), roleText, 0)
 	}
-	add(faintStyle.Render(strings.Repeat(gl.Rule, inner)), roleText, 0)
+	add(chromeRule(inner), roleText, 0)
 
 	rows := p.maxRows()
 	start := 0
@@ -294,7 +294,7 @@ func (p *Picker) layout(width int) (string, []cardLine) {
 	if len(p.visible) > end {
 		add("    "+moreBelow(len(p.visible)-end), roleText, 0)
 	}
-	add(faintStyle.Render(strings.Repeat(gl.Rule, inner)), roleText, 0)
+	add(chromeRule(inner), roleText, 0)
 	var keyLine string
 	if p.Multi {
 		n := len(p.Selected())

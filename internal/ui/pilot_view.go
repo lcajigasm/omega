@@ -344,7 +344,10 @@ func (m *pilotModel) hero(w, h int) []string {
 
 // panelHead is the title of a panel: its name, a rule and what it counts.
 func panelHead(title, count string, w int) string {
-	left := titleStyle.Render(title)
+	left := cmdStyle.Render(title)
+	if lipgloss.Width(left)+lipgloss.Width(count)+6 <= w {
+		left = titleStyle.Render(gl.Heavy+gl.Heavy) + " " + left
+	}
 	right := ""
 	if count != "" {
 		right = " " + mutedStyle.Render(count)

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/lcajigasm/omega/internal/i18n"
+	"github.com/lcajigasm/omega/internal/ui"
 )
 
 // RunnerFunc is the signature for executing an Omega command or task.
@@ -41,7 +42,16 @@ func (r *REPL) Register(name string, fn RunnerFunc) {
 
 // Run starts the interactive loop.
 func (r *REPL) Run(ctx context.Context) error {
-	fmt.Fprintf(r.out, "%s\n\n", i18n.T("repl.welcome", r.version))
+	rep := ui.NewReport(r.out)
+	prompt := "omega> "
+	if rep.Terminal() {
+		rep.Title("omega shell", r.version)
+		prompt = rep.Accent(prompt)
+		rep.Line(i18n.T("repl.welcome", r.version))
+		rep.Blank()
+	} else {
+		fmt.Fprintf(r.out, "%s\n\n", i18n.T("repl.welcome", r.version))
+	}
 
 	scanner := bufio.NewScanner(r.in)
 	for {
@@ -51,7 +61,7 @@ func (r *REPL) Run(ctx context.Context) error {
 		default:
 		}
 
-		fmt.Fprint(r.out, "omega> ")
+		fmt.Fprint(r.out, prompt)
 		if !scanner.Scan() {
 			break
 		}
@@ -103,7 +113,12 @@ func failure(err error) string {
 }
 
 func (r *REPL) printHelp() {
-	fmt.Fprintln(r.out, i18n.T("repl.help_title"))
+	rep := ui.NewReport(r.out)
+	if rep.Terminal() {
+		rep.Section(i18n.T("repl.help_title"), -1)
+	} else {
+		fmt.Fprintln(r.out, i18n.T("repl.help_title"))
+	}
 	for _, c := range []struct{ name, key string }{
 		{"quick", "repl.help_quick"}, {"update", "repl.help_update"}, {"clean", "repl.help_clean"},
 		{"analyze", "repl.help_analyze"}, {"health", "repl.help_health"}, {"doctor", "repl.help_doctor"},
@@ -111,6 +126,10 @@ func (r *REPL) printHelp() {
 		{"audit", "repl.help_audit"}, {"privacy", "repl.help_privacy"}, {"steps", "repl.help_steps"},
 		{"help, ?", "repl.help_help"}, {"exit, quit", "repl.help_exit"},
 	} {
-		fmt.Fprintf(r.out, "  %-10s - %s\n", c.name, i18n.T(c.key))
+		if rep.Terminal() {
+			rep.Check(ui.MarkInfo, c.name, 10, i18n.T(c.key))
+		} else {
+			fmt.Fprintf(r.out, "  %-10s - %s\n", c.name, i18n.T(c.key))
+		}
 	}
 }

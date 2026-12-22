@@ -21,8 +21,9 @@ import (
 // takes it: piped or redirected output, NO_COLOR and TERM=dumb get plain
 // text, so scripts and tests see stable lines.
 type Report struct {
-	w     io.Writer
-	width int
+	w        io.Writer
+	width    int
+	terminal bool
 
 	accent, muted, faint, ok, err, warn, bold lipgloss.Style
 }
@@ -55,9 +56,11 @@ func NewReport(w io.Writer) *Report {
 		re = lipgloss.NewRenderer(w)
 	}
 	width := reportWidth
+	terminal := false
 	if f, ok := w.(*os.File); ok {
 		if cols, _, err := term.GetSize(int(f.Fd())); err == nil && cols > 0 {
 			width = cols
+			terminal = os.Getenv("TERM") != "dumb"
 		}
 	}
 	if width > 120 {
@@ -68,7 +71,7 @@ func NewReport(w io.Writer) *Report {
 	}
 	t := newStyles(re)
 	return &Report{
-		w: w, width: width,
+		w: w, width: width, terminal: terminal,
 		accent: t.title, muted: t.muted, faint: t.faint,
 		ok: t.ok, err: t.err, warn: t.warn, bold: t.bold,
 	}
@@ -76,6 +79,9 @@ func NewReport(w io.Writer) *Report {
 
 // Width is the number of columns the report wraps to.
 func (r *Report) Width() int { return r.width }
+
+// Terminal reports whether this output supports the interactive layout.
+func (r *Report) Terminal() bool { return r.terminal }
 
 // Title opens the output: "Ω  title  · detail".
 func (r *Report) Title(title, detail string) {
@@ -85,6 +91,29 @@ func (r *Report) Title(title, detail string) {
 	}
 	title = sanitize(title)
 	detail = sanitize(detail)
+	if r.terminal {
+		name := strings.TrimPrefix(title, "omega ")
+		if title == "omega" {
+			name = ""
+		}
+		right := ""
+		if detail != "" && lipgloss.Width(name)+lipgloss.Width(detail)+17 <= r.width {
+			right = r.Muted(detail)
+			detail = ""
+		}
+		head := topBar(name, nil, right, r.width)
+		if lipgloss.Width(name)+14 > r.width {
+			head = topBar("", nil, "", r.width)
+			for _, line := range wrapText(name, r.width-2) {
+				head += "\n  " + r.Bold(line)
+			}
+		}
+		fmt.Fprintln(r.w, head)
+		if detail != "" {
+			r.Detail(detail)
+		}
+		return
+	}
 	s := r.accent.Render(mark + title)
 	if detail != "" {
 		s += r.muted.Render("  " + gl.Sep + " " + detail)
@@ -101,6 +130,13 @@ func (r *Report) Section(name string, count int) {
 		s += " " + r.faint.Render(fmt.Sprint(count))
 	}
 	fmt.Fprintln(r.w)
+	if r.terminal {
+		n := ""
+		if count >= 0 {
+			n = fmt.Sprint(count)
+		}
+		s = panelHead(strings.ToUpper(name), n, r.width)
+	}
 	fmt.Fprintln(r.w, s)
 }
 
@@ -377,4 +413,40 @@ func (r *Report) StepRisk(risk string) string {
 func (r *Report) Clip(s string, indent int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	return ansi.Truncate(s, max(10, r.width-indent), gl.Ellipsis)
+}
+
+// HelpBody keeps Cobra's translated examples and option names intact.
+// Only the first field of an indented row is highlighted. Long
+// descriptions continue under that field's description when space allows.
+func (r *Report) HelpBody(usage string) {
+	lines := strings.Split(strings.TrimRight(usage, "\n"), "\n")
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
+		if line == "" {
+			continue
+		}
+		if !strings.HasPrefix(line, " ") {
+			if strings.HasSuffix(line, ":") && lipgloss.Width(line) < r.width {
+				r.Section(strings.TrimSuffix(line, ":"), -1)
+			} else {
+				r.Line(line)
+			}
+			continue
+		}
+		text := strings.TrimSpace(line)
+		// pflag aligns wrapped continuations beyond the six-column flag gutter.
+		for i+1 < len(lines) && strings.HasPrefix(lines[i+1], "       ") && strings.Contains(text, "  ") {
+			i++
+			text += " " + strings.TrimSpace(lines[i])
+		}
+		key, desc, ok := strings.Cut(text, "  ")
+		if !ok || lipgloss.Width(key) > r.width/2 {
+			for _, part := range wrapText(text, r.width-2) {
+				fmt.Fprintln(r.w, "  "+r.Bold(part))
+			}
+			continue
+		}
+		col := len(line) - len(strings.TrimLeft(line, " ")) + lipgloss.Width(text) - lipgloss.Width(strings.TrimSpace(desc))
+		r.Check(MarkNone, key, min(r.width/2, max(lipgloss.Width(key), col-6)), strings.TrimSpace(desc))
+	}
 }

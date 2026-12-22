@@ -45,9 +45,9 @@ func topBar(title string, info []string, right string, w int) string {
 	if right != "" {
 		right += " "
 	}
-	left := " " + brandBadge.Render(" "+gl.Brand+" ")
+	left := brandBadge.Render(" " + gl.Brand + " ")
 	if title != "" {
-		left += "  " + cmdStyle.Render(title)
+		left += titleStyle.Render(gl.Heavy+gl.Heavy) + " " + cmdStyle.Render(title)
 	}
 	for len(info) > 0 {
 		more := mutedStyle.Render("  " + strings.Join(info, " "+gl.Sep+" "))
@@ -82,7 +82,10 @@ func chromeFooter(w int, note string, keys ...hint) []string {
 }
 
 // chromeRule is the faint rule above a screen's keys.
-func chromeRule(w int) string { return faintStyle.Render(strings.Repeat(gl.Rule, max(0, w))) }
+func chromeRule(w int) string {
+	lead := min(max(0, w), 3)
+	return titleStyle.Render(strings.Repeat(gl.Heavy, lead)) + faintStyle.Render(strings.Repeat(gl.Rule, max(0, w-lead)))
+}
 
 // statsLine is the machine on one line, w columns wide: the processor, the
 // memory, every disk and the network. On a narrow terminal the bars get
@@ -99,6 +102,12 @@ func statsLine(w int) string {
 			return line
 		}
 	}
+	// Drop complete metrics instead of splitting a number or unit.
+	parts := strings.Split(last, sep)
+	for len(parts) > 1 && lipgloss.Width(last) > w {
+		parts = parts[:len(parts)-1]
+		last = strings.Join(parts, sep)
+	}
 	return truncateANSI(last, w)
 }
 
@@ -106,7 +115,7 @@ func statsLine(w int) string {
 // full-width highlight when focused, or a clean 2-column indent when unfocused.
 func focusRow(focused bool, accentBar lipgloss.Style, content string, w int) string {
 	if focused {
-		return activeRowStyle.Render(fit(accentBar.Render(gl.Bar)+" "+content, w))
+		return activeRowStyle.Bold(true).Render(fit(accentBar.Render(gl.Bar)+" "+content, w))
 	}
 	return fit("  "+content, w)
 }
@@ -144,7 +153,7 @@ var statsLevels = []statsLevel{
 }
 
 func statsParts(s sysstats.Sample, l statsLevel) []string {
-	label := func(key string) string { return faintStyle.Render(i18n.T(key)) + " " }
+	label := func(key string) string { return mutedStyle.Render(i18n.T(key)) + " " }
 	share := func(v float64, known bool) string {
 		if !known {
 			if l.bar > 0 {
@@ -154,7 +163,7 @@ func statsParts(s sysstats.Sample, l statsLevel) []string {
 		}
 		pct := cmdStyle.Render(fmt.Sprintf("%3.0f%%", v*100))
 		if l.bar > 0 {
-			return gauge(v, l.bar) + " " + pct
+			return pct + " " + gauge(v, l.bar)
 		}
 		return pct
 	}

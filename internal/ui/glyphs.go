@@ -51,7 +51,7 @@ type glyphSet struct {
 
 var unicodeGlyphs = glyphSet{
 	Brand: brand,
-	Tool:  "●", Result: "└", Mode: "»", Lifted: "»",
+	Tool:  "◆", Result: "╰", Mode: "»", Lifted: "»",
 	Check: "✓", Cross: "✗", Warn: "⚠", Error: "!",
 	Denied: "⊘", Stopped: "■", Skipped: "↷",
 	Pending: "·", Running: "●",
@@ -105,7 +105,10 @@ func border() lipgloss.Border {
 	if asciiMode() {
 		return lipgloss.ASCIIBorder()
 	}
-	return lipgloss.RoundedBorder()
+	b := lipgloss.NormalBorder()
+	b.TopLeft, b.TopRight = "┏", "┓"
+	b.Top = "━"
+	return b
 }
 
 // spinFrame is the spinner at frame n; a single still frame when motion is

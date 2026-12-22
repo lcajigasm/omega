@@ -65,12 +65,12 @@ func TestPilotScreen(t *testing.T) {
 	for _, want := range []string{
 		"Stage 2 of 3", "Update", "omega update", // the stage it is on
 		"Bash(softwareupdate -ia) failed (exit 2). I note it and", // the reaction to the failure, which outranks the refusal that came after
-		"Bash(brew upgrade)", "└ ==> Upgrading 4 outdated packages", // what is running now
+		"Bash(brew upgrade)", "╰ ==> Upgrading 4 outdated packages", // what is running now
 		"ROUTE", "1/3", "✓ Check omega", "Clean up", // the route
 		"DONE SO FAR", "actions: 2 done · 1 failed · 1 denied", "✓ Remember(pipx needs Python 3.13)", // the summary so far
 		"✓ Bash(brew update)", "✗ Bash(softwareupdate -ia)", "exit 2", "⊘ Bash(docker volume prune -f) · Unattended run", "denied",
 		"─ Check omega", "─ Update", "$0.0123", "claude-haiku-5-5", "!", "████████████", "UPDATING", "ctrl+c stop the run",
-		"FOR YOU LATER", "Update · exit 2", "╭─ Stage 2 of 3", "omega update", "about", // what needs the user, the bubble, the estimate
+		"FOR YOU LATER", "Update · exit 2", "┏━ Stage 2 of 3", "omega update", "about", // what needs the user, the bubble, the estimate
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the screen does not show %q:\n%s", want, got)

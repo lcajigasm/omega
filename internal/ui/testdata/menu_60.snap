@@ -1,13 +1,14 @@
-  Ω omega   AI maintenance for your Mac last run 2 days ago
- CPU  23%  │  RAM  62%  │  DISK  80%  │  NET ↓1.5 MB/s ↑40 K
+ Ω omega ━━ AI maintenance for your Mac last run 2 days ago
+ CPU  23%  │  RAM  62%  │  DISK  80%
  Ω ▯▯▮▯▯  The system disk is 80% full. `omega free` can win
-────────────────────────────────────────────────────────────
-  MAINTENANCE ─────────────────────────────────
+ › type to search everything                          1 / 4
+━━━─────────────────────────────────────────────────────────
+  ━━ MAINTENANCE ──────────────────────────────
 ▌ omega           Full maintenance
   omega update +  Update all installed software
   omega -p "…" …  Ask in words
 
-  YOUR MAC ────────────────────────────────────
+  ━━ YOUR MAC ─────────────────────────────────
   omega mac ›     Review your Mac
 
 
@@ -25,6 +26,5 @@
 
 
 
-
-────────────────────────────────────────────────────────────
- ↑↓ move · enter open or run · q quit
+━━━─────────────────────────────────────────────────────────
+ ↑↓ move · enter open or run · ? help · q quit

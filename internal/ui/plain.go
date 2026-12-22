@@ -51,6 +51,12 @@ func reply[T any](ctx context.Context, to chan<- T, v T) {
 // is denied and every choice is left empty.
 func RunPlain(ctx context.Context, ag *agent.Agent, in io.Reader, interactive bool) {
 	reader := bufio.NewReader(in)
+	if interactive {
+		rep := NewReport(os.Stdout)
+		if rep.Terminal() {
+			rep.Title("omega", "")
+		}
+	}
 	// readLine reads one line, or gives up when the run is cancelled.
 	readLine := func() (string, bool) {
 		return answer(ctx, func() string {
@@ -128,7 +134,7 @@ func RunPlain(ctx context.Context, ag *agent.Agent, in io.Reader, interactive bo
 				reply(ctx, e.Reply, agent.Deny)
 				continue
 			}
-			fmt.Print(i18n.T("ui.confirm_line"))
+			fmt.Print(titleStyle.Render(gl.Prompt+" ") + i18n.T("ui.confirm_line"))
 			ans, ok := readLine()
 			switch {
 			case !ok:

@@ -102,8 +102,17 @@ func (m *model) confirmLayout() (body string, keyLine int, buttons []confirmButt
 		title = errStyle.Render(gl.Cross + " " + i18n.T("uix.blocked"))
 	}
 	inner := max(20, w-2)
-	write(spread(title, mutedStyle.Render(i18n.T("ui.risk", riskLabel(e.Risk))), inner))
-	write(faintStyle.Render(strings.Repeat(gl.Rule, inner)))
+	riskStyle := infoChipStyle
+	switch e.Risk {
+	case safety.Dangerous:
+		riskStyle = warnChipStyle
+	case safety.Blocked:
+		riskStyle = errChipStyle
+	case safety.Safe:
+		riskStyle = okChipStyle
+	}
+	write(spread(title, riskStyle.Render(" "+i18n.T("ui.risk", riskLabel(e.Risk))+" "), inner))
+	write(chromeRule(inner))
 	name, arg := toolLabel(e.Tool, e.Command)
 	write(cmdStyle.Render(name) + mutedStyle.Render("(") + truncate(arg, max(10, w-len(name)-12)) + mutedStyle.Render(")"))
 	if strings.HasPrefix(e.Tool, "run_step:") {
@@ -130,7 +139,7 @@ func (m *model) confirmLayout() (body string, keyLine int, buttons []confirmButt
 		write("")
 		write(warnStyle.Render(gl.Warn+" ") + mutedStyle.Render(i18n.T("ui.always_note")))
 	}
-	write(faintStyle.Render(strings.Repeat(gl.Rule, inner)))
+	write(chromeRule(inner))
 	hs, ds := m.confirmChoices()
 	// Columns, not bytes: "sí" and "à" take two bytes and one column. Each
 	// button runs up to the next one, so its label is part of it.

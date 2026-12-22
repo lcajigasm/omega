@@ -1,22 +1,22 @@
-  Ω omega   unattended run  v1.2.3 · claude-haiku-5-5             42s · $0.0123
- CPU ━───  23%  │  RAM ━━━─  62%  │  DISK ━━━─  80%  │  NET ↓1.5 MB/s ↑40 KB/s
+ Ω omega ━━ unattended run  v1.2.3 · claude-haiku-5-5             42s · $0.0123
+ CPU  23% ━───  │  RAM  62% ━━━─  │  DISK  80% ━━━─  │  NET ↓1.5 MB/s ↑40 KB/s
  ━━━━━━━━━━━━━━━━━━ ━━━━━━━━━━━━━━━━━━ ──────────────────  1/3 · about 2s left
 
  ╭           · UPDATING ·           ╮
             ░████████████░
-          ░███          ███░            ╭─ Stage 2 of 3 · Update ──────────────╮
+          ░███          ███░            ┏━ Stage 2 of 3 · Update ━━━━━━━━━━━━━━┓
        ░██                  ██░       ╶─┤ Bash(softwareupdate -ia) failed      │
       ░██                    ██░        │ (exit 2). I note it and keep going.  │
-     ░██    ╺▯▯▯▮▯▯▯▯▯▯▯▯╸    ██░       ╰──────────────────────────────────────╯
+     ░██    ╺▯▯▯▮▯▯▯▯▯▯▯▯╸    ██░       └──────────────────────────────────────┘
      ░██                      ██░
       ░██                    ██░        · Bash(brew upgrade)  3s
-       ░███                ███░           └ ==> Upgrading 4 outdated packages
+       ░███                ███░           ╰ ==> Upgrading 4 outdated packages
     ░████████            ████████░      ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁  UPDATING
     ░█▓██████            ████████░      ✓ 1  ·  ✗ 1  ·  ⊘ 1  ·  ~2s left
  ╰                                  ╯
 
  ! 2 need attention
- DONE SO FAR ──────────────────────────── actions: 1 done · 1 failed · 1 denied
+ ━━ DONE SO FAR ───────────────────────── actions: 1 done · 1 failed · 1 denied
  ─ Check omega ────────────────────────────────────────────────────────────────
  ─ Update ─────────────────────────────────────────────────────────────────────
    ✓ Bash(brew update)                                                       3s
@@ -26,5 +26,5 @@
 
 
 
-────────────────────────────────────────────────────────────────────────────────
+━━━─────────────────────────────────────────────────────────────────────────────
  ctrl+c stop the run · s skip this stage · ↑↓ scroll · ? help

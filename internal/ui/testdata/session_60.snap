@@ -1,13 +1,11 @@
-  Ω omega   update
- CPU  23%  │  RAM  62%  │  DISK  80%  │  NET ↓1.5 MB/s ↑40 K
+ Ω omega ━━ update
+ CPU  23%  │  RAM  62%  │  DISK  80%
 
-● Step(brew)  brew upgrade
-  └  ✓ · 41s · 3 lines  (ctrl+o)
+◆ Step(brew)  brew upgrade
+  ╰  ✓ · 41s · 3 lines  (ctrl+o)
 
-▸ ● Bash(rm -rf ~/x)
-  └  denied · outside what omega may delete.
-
-
+▸ ◆ Bash(rm -rf ~/x)
+  ╰  denied · outside what omega may delete.
 
 
 
@@ -19,6 +17,8 @@
 
 
 
-────────────────────────────────────────────────────────────
+
+
+━━━─────────────────────────────────────────────────────────
   » asks before risky actions               test-model · 0s
   ? help · q quit · ↑↓ scroll · ctrl+f search

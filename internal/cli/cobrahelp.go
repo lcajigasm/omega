@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/lcajigasm/omega/internal/i18n"
+	"github.com/lcajigasm/omega/internal/ui"
 )
 
 // What cobra and pflag would print in English, said in the user's language:
@@ -146,6 +147,23 @@ func usageTemplate() string {
 // the errors of a command line that does not parse.
 func finishTree(root *cobra.Command) {
 	root.SetUsageTemplate(usageTemplate() + "\n" + ansi.Wordwrap(i18n.T("help.ask"), 80, "") + "\n")
+	plainHelp := root.HelpFunc()
+	root.SetHelpFunc(func(c *cobra.Command, args []string) {
+		r := ui.NewReport(c.OutOrStdout())
+		if !r.Terminal() {
+			plainHelp(c, args)
+			return
+		}
+		r.Title(c.CommandPath(), "")
+		summary := c.Long
+		if summary == "" {
+			summary = c.Short
+		}
+		if summary != "" {
+			r.Line(summary)
+		}
+		r.HelpBody(c.UsageString())
+	})
 	root.SetFlagErrorFunc(flagError)
 	root.SetHelpCommand(helpCmd(root))
 	if root.Version != "" && root.Flags().Lookup("version") == nil {

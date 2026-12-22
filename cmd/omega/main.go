@@ -11,6 +11,7 @@ import (
 	"github.com/lcajigasm/omega/internal/config"
 	"github.com/lcajigasm/omega/internal/sudo"
 	"github.com/lcajigasm/omega/internal/telemetry"
+	"github.com/lcajigasm/omega/internal/ui"
 )
 
 // Set by the release build via -ldflags.
@@ -37,11 +38,11 @@ func main() {
 		var code interface{ ExitCode() int }
 		if errors.As(err, &code) {
 			if msg := err.Error(); msg != "" {
-				fmt.Fprintln(os.Stderr, "omega:", msg)
+				showError(msg)
 			}
 			os.Exit(code.ExitCode())
 		}
-		fmt.Fprintln(os.Stderr, "omega:", err)
+		showError(err.Error())
 		os.Exit(1)
 	}
 }
@@ -55,4 +56,14 @@ func recordCrash(version string) {
 		return
 	}
 	_ = telemetry.Record(cfg.Telemetry, "crash", version)
+}
+
+func showError(msg string) {
+	r := ui.NewReport(os.Stderr)
+	if !r.Terminal() {
+		fmt.Fprintln(os.Stderr, "omega:", msg)
+		return
+	}
+	fmt.Fprintln(os.Stderr, r.Glyph(ui.MarkErr), r.Bold("omega:"))
+	r.Line(msg)
 }

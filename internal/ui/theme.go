@@ -9,25 +9,25 @@ import (
 // The palette: every colour the interface uses, for light and dark
 // backgrounds. Nothing else in the package names a colour.
 var (
-	accent    = lipgloss.AdaptiveColor{Light: "#5B4CE6", Dark: "#A78BFA"}
-	accentDim = lipgloss.AdaptiveColor{Light: "#A8A2E8", Dark: "#524B85"}
+	accent    = lipgloss.AdaptiveColor{Light: "#006378", Dark: "#60E4EE"}
+	accentDim = lipgloss.AdaptiveColor{Light: "#87B4BE", Dark: "#33616B"}
 	// ultraHue marks omega ultra: a warmer colour than the everyday accent.
 	ultraHue = lipgloss.AdaptiveColor{Light: "#C2410C", Dark: "#FB923C"}
-	// magicHue marks omega magic: a crisp teal-emerald accent.
-	magicHue  = lipgloss.AdaptiveColor{Light: "#0D9488", Dark: "#2DD4BF"}
+	// magicHue marks omega magic: a violet accent.
+	magicHue  = lipgloss.AdaptiveColor{Light: "#6542BA", Dark: "#C3A4FF"}
 	infoColor = lipgloss.AdaptiveColor{Light: "#0369A1", Dark: "#38BDF8"}
 	badgeFg   = lipgloss.AdaptiveColor{Light: "#FFFFFF", Dark: "#11131C"}
-	barBg     = lipgloss.AdaptiveColor{Light: "#F1F0FB", Dark: "#181A26"}
-	activeBg  = lipgloss.AdaptiveColor{Light: "#E8E5FC", Dark: "#26233E"}
-	keyBg     = lipgloss.AdaptiveColor{Light: "#E2E4EE", Dark: "#2A2E42"}
+	barBg     = lipgloss.AdaptiveColor{Light: "#EFF6F7", Dark: "#10242F"}
+	activeBg  = lipgloss.AdaptiveColor{Light: "#D6F2F5", Dark: "#153B49"}
+	keyBg     = lipgloss.AdaptiveColor{Light: "#DCEEF1", Dark: "#203946"}
 	pillBg    = lipgloss.AdaptiveColor{Light: "#E5E7EB", Dark: "#262A3B"}
 	okBg      = lipgloss.AdaptiveColor{Light: "#DCFCE7", Dark: "#143524"}
 	warnBg    = lipgloss.AdaptiveColor{Light: "#FEF3C7", Dark: "#3B2A12"}
 	errBg     = lipgloss.AdaptiveColor{Light: "#FEE2E2", Dark: "#3C1A1E"}
 	infoBg    = lipgloss.AdaptiveColor{Light: "#E0F2FE", Dark: "#132E42"}
-	bright    = lipgloss.AdaptiveColor{Light: "#1E1B4B", Dark: "#F8FAFC"}
-	muted     = lipgloss.AdaptiveColor{Light: "#64748B", Dark: "#94A3B8"}
-	faint     = lipgloss.AdaptiveColor{Light: "#94A3B8", Dark: "#5B6378"}
+	bright    = lipgloss.AdaptiveColor{Light: "#102936", Dark: "#F8FAFC"}
+	muted     = lipgloss.AdaptiveColor{Light: "#486271", Dark: "#8196A3"}
+	faint     = lipgloss.AdaptiveColor{Light: "#8196A3", Dark: "#647F8E"}
 	okColor   = lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#4ADE80"}
 	errColor  = lipgloss.AdaptiveColor{Light: "#B91C1C", Dark: "#F87171"}
 	warnColor = lipgloss.AdaptiveColor{Light: "#B45309", Dark: "#FBBF24"}
@@ -77,7 +77,7 @@ func newStyles(re *lipgloss.Renderer) styles {
 		warn:       re.NewStyle().Foreground(warnColor).Bold(true),
 		warnPlain:  re.NewStyle().Foreground(warnColor),
 		bold:       re.NewStyle().Bold(true).Foreground(bright),
-		hintKey:    re.NewStyle().Bold(true).Foreground(bright).Background(keyBg),
+		hintKey:    re.NewStyle().Bold(true).Foreground(accent).Background(keyBg),
 		activeRow:  re.NewStyle().Background(activeBg),
 		bar:        re.NewStyle().Background(barBg),
 		brandTag:   re.NewStyle().Bold(true).Foreground(badgeFg).Background(accent),

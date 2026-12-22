@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -277,7 +278,7 @@ func (m *menuModel) previewPane(it *MenuItem, pw, h int) []string {
 	inner := max(16, pw-2)
 	out = append(out, panelHead(i18n.T("uix.preview"), "", inner))
 	if it != nil {
-		out = append(out, "", titleStyle.Render(truncate(it.Label, inner)))
+		out = append(out, "", titleStyle.Render("$ ")+cmdStyle.Render(truncate(it.Label, inner-2)))
 		if it.Detail != "" {
 			out = append(out, "")
 			for _, l := range wrapText(it.Detail, inner) {
@@ -304,6 +305,12 @@ func (m *menuModel) previewPane(it *MenuItem, pw, h int) []string {
 			}
 		}
 	}
+	if it != nil {
+		out = append(out, "", hk("enter", "uix.open_run").render())
+		if len(it.Options) > 0 || len(it.Children) > 0 {
+			out = append(out, hk("→", "uix.options").render())
+		}
+	}
 	if m.info.Provider != "" || m.info.LastRun != "" {
 		out = append(out, "", panelHead(i18n.T("uix.session_info"), "", inner))
 		if m.info.Provider != "" {
@@ -326,7 +333,7 @@ func (m *menuModel) previewPane(it *MenuItem, pw, h int) []string {
 func (m *menuModel) View() string {
 	full := max(m.width, 20)
 	compact := m.width > 0 && m.width < compactWidth
-	split := full >= 96 && m.asking == nil
+	split := full >= 80 && m.asking == nil
 	listW := min(full-2, 108)
 	paneW := 0
 	if split {
@@ -355,6 +362,16 @@ func (m *menuModel) View() string {
 		// line above draws; its visor moves once a second with the stats.
 		headLines = append(headLines, companionNote(tone, doIdle, int(time.Now().Unix())*3, note, full))
 	}
+	rows, cursor := m.rows()
+	search := m.height >= 14 && m.asking == nil && !m.help
+	if search {
+		query := mutedStyle.Render(i18n.T("uix.type_search"))
+		if m.filter != "" {
+			query = cmdStyle.Render(m.filter) + titleStyle.Render(gl.Cursor)
+		}
+		position := fmt.Sprintf("%d / %d", min(*cursor+1, len(rows)), len(rows))
+		headLines = append(headLines, spread(" "+titleStyle.Render(gl.Prompt)+" "+query, mutedStyle.Render(position)+" ", full))
+	}
 	headLines = append(headLines, chromeRule(full))
 	for _, n := range m.info.Notes {
 		headLines = append(headLines, " "+warnChipStyle.Render(" "+gl.Error+" ")+" "+mutedStyle.Render(truncate(n, full-7)))
@@ -380,7 +397,6 @@ func (m *menuModel) View() string {
 		return head + "\n\n" + card + "\n" + foot
 	}
 
-	rows, cursor := m.rows()
 	// Where the user is: omega › config › set language.
 	var crumbs []string
 	for _, l := range m.stack[1:] {
@@ -469,6 +485,16 @@ func (m *menuModel) View() string {
 			hints = append(hints, hk("→", "uix.options"))
 		}
 		hints = append(hints, hint{action: i18n.T("uix.type_search")}, hk("?", "uix.help"), hk("q", "uix.quit").must())
+	}
+	if search {
+		var visible []hint
+		for _, h := range hints {
+			if h.action == i18n.T("uix.type_search") || (m.filter != "" && h.key == "/"+m.filter) {
+				continue
+			}
+			visible = append(visible, h)
+		}
+		hints = visible
 	}
 	keyLine := strings.Join(chromeFooter(full, "", hints...), "\n")
 	// The whole description of the row under the cursor, when not in split preview.

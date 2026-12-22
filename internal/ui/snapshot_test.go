@@ -219,3 +219,16 @@ func TestPreflightSnapshots(t *testing.T) {
 		assertSnap(t, fmt.Sprintf("preflight_%d", w), m.View())
 	}
 }
+
+func TestTerminalHelpSnapshots(t *testing.T) {
+	testModel(t)
+	stableLook(t)
+	for _, w := range []int{40, 80, 120} {
+		var out bytes.Buffer
+		r := NewReport(&out)
+		r.width, r.terminal = w, true
+		r.Title("omega doctor", "v1.2.3")
+		r.HelpBody("Usage:\n  omega doctor [options]\n\nOptions:\n      --no-ai      run built-in checks without\n                   using a model\n  -h, --help       show help")
+		assertSnap(t, fmt.Sprintf("help_%d", w), out.String())
+	}
+}
