@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -49,6 +50,9 @@ func TestPreferenceUndoGuard(t *testing.T) {
 	dir := t.TempDir()
 	run := func(value, mode string) error {
 		command := strings.Replace(c.Undo, "/usr/bin/defaults read 'com.apple.dock' 'autohide'", "echo "+value, 1)
+		if runtime.GOOS == "windows" {
+			command = strings.Replace(command, "/usr/bin/shasum -a 256", "sha256sum", 1)
+		}
 		i := strings.Index(command, "/usr/bin/osascript")
 		j := strings.Index(command[i:], ")\" = free")
 		command = command[:i] + "echo " + mode + command[i+j:]

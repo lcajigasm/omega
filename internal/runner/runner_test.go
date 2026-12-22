@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -338,7 +339,7 @@ func TestPipelineReportsTheFirstFailure(t *testing.T) {
 			if !strings.Contains(res.Output, "omega-after") {
 				t.Fatalf("the prelude stopped the shell: %q", res.Output)
 			}
-			if filepath.Base(sh) == "dash" {
+			if exec.Command(sh, "-c", "set -o pipefail").Run() != nil {
 				return // no pipefail in older dash; the command must still run
 			}
 			if res := Run(context.Background(), "false | cat", 15*time.Second, nil); res.ExitCode == 0 {

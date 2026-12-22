@@ -22,7 +22,7 @@ func runPowerShellFixture(t *testing.T, script string, code int, want ...string)
 		t.Fatalf("expected %d, got %v: %s", code, err, out)
 	}
 	for _, part := range want {
-		if !strings.Contains(string(out), part) {
+		if !strings.Contains(strings.ReplaceAll(string(out), "\r\n", "\n"), part) {
 			t.Errorf("missing %q in %s", part, out)
 		}
 	}

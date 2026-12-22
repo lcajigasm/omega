@@ -44,6 +44,12 @@ func fakeBin(t *testing.T, scripts map[string]string) string {
 // extra environment, and returns its output and exit code.
 func run(t *testing.T, shell, command, bin string, env ...string) (string, int) {
 	t.Helper()
+	// Git for Windows prepends its own tools on startup. Reapply the
+	// fixture path inside sh so uname, du and sudo always use our stubs.
+	if runtime.GOOS == "windows" {
+		command = `export PATH="$(cygpath -u "$OMEGA_FIXTURE_BIN"):$PATH"; ` + command
+		env = append(env, "OMEGA_FIXTURE_BIN="+bin)
+	}
 	cmd := exec.Command(shell, "-c", command)
 	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	cmd.Env = append(cmd.Env, env...)

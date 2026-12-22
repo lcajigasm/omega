@@ -68,13 +68,18 @@ jobs:
       - name: run
         run: |
           set -euo pipefail
-          docker run --rm omega:ci --version | grep -q 'omega version ci'
+          docker run --rm omega:ci --version | grep 'omega version ci'
           docker run --rm -e OMEGA_LANG=en omega:ci steps
           # The table is for people; the checks read --json.
           docker run --rm omega:ci steps --json > steps.json
           jq -e '.[] | select(.id == "apt" and .risk_id == "dangerous" and .available)' steps.json >/dev/null
-          # The apt steps call sudo, which the image has for that.
-          docker run --rm -e OMEGA_LANG=en omega:ci steps run --yes apt-outdated apt-clean
+          docker run --rm -e OMEGA_LANG=en omega:ci steps run --yes apt-outdated
+          # The host guard must reject maintenance inside a container.
+          if docker run --rm -e OMEGA_LANG=en omega:ci steps run --yes apt-clean >guard.log 2>&1; then
+            echo "Container unexpectedly allowed host cleanup"
+            exit 1
+          fi
+          grep -F 'Host operation unavailable in isolated or unverifiable session' guard.log
 
   # One job per system: the command's tests and the desktop app. The app has
   # its own build tag, so go test and go vet never compile it; it is built
@@ -182,7 +187,7 @@ jobs:
           ./omega dev status
           # omega mac says plainly that it is Mac-only.
           if out=$(./omega mac status 2>&1); then echo "omega mac ran on Linux"; exit 1; fi
-          echo "$out" | grep -q 'only works on macOS'
+          echo "$out" | grep 'only works on macOS'
       - name: linux key storage and doctor
         if: runner.os == 'Linux'
         shell: bash
@@ -391,7 +396,7 @@ jobs:
           test -x bin/Omega.app/Contents/MacOS/omega-gui-bridge
           # make gui-app is the ad-hoc local bundle (…omega.dev); the cask/release
           # app keeps io.github.lcajigasm.omega via package_macos.sh.
-          /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' bin/Omega.app/Contents/Info.plist | grep -qx io.github.lcajigasm.omega.dev
+          /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' bin/Omega.app/Contents/Info.plist | grep -Fx io.github.lcajigasm.omega.dev
           codesign --verify --deep --strict bin/Omega.app
       - name: native swift tests
         if: runner.os == 'macOS'

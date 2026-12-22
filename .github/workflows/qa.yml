@@ -64,7 +64,7 @@ jobs:
           - {row: LIN-01, image: "debian:13", step: apt}
           - {row: LIN-02, image: "fedora:43", step: dnf}
           - {row: LIN-03, image: "archlinux:base", step: pacman}
-          - {row: LIN-04, image: "opensuse/tumbleweed:latest", step: zypper}
+          - {row: LIN-04, image: "opensuse/tumbleweed:latest", step: zypper-dup}
           - {row: LIN-05, image: "quay.io/fedora/fedora-bootc:43", step: bootc}
           - {row: LIN-06, image: "alpine:3.23", step: apk}
     steps:
@@ -81,6 +81,12 @@ jobs:
           CGO_ENABLED=0 go build -o omega ./cmd/omega
           docker pull "$IMAGE"
           echo "$ROW $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$IMAGE")" >> "$GITHUB_STEP_SUMMARY"
-          docker run --rm --network none --read-only --tmpfs /tmp -e HOME=/tmp \
+          mounts=()
+          if [[ "$STEP" == bootc ]]; then
+            # A container lacks the runtime marker of a booted OSTree host.
+            touch "$RUNNER_TEMP/ostree-booted"
+            mounts=(-v "$RUNNER_TEMP/ostree-booted:/run/ostree-booted:ro")
+          fi
+          docker run --rm --network none --read-only "${mounts[@]}" --tmpfs /tmp -e HOME=/tmp \
             -v "$PWD/omega:/omega:ro" --entrypoint /omega "$IMAGE" steps --json > catalogue.json
           jq -e --arg step "$STEP" 'any(.[]; .id == $step and .available)' catalogue.json

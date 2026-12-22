@@ -180,6 +180,12 @@ func TestInterruptedDpkgTransaction(t *testing.T) {
 // (msiexec) kept running: the step is busy until the installer ends, and
 // the Windows Installer's own in-progress mark counts the same.
 func TestInterruptedPowerShellInstaller(t *testing.T) {
+	// Keep the installed winget version from adding a variable companion query.
+	oldCatalog := companionCatalog
+	t.Cleanup(func() { companionCatalog = oldCatalog })
+	companionCatalog = func(string) []steps.Step {
+		return []steps.Step{{ID: "winget-outdated", Category: steps.Check, Risk: safety.Safe, Command: "winget upgrade"}}
+	}
 	oldGOOS, oldProcs, oldMSI := goos, runningProcs, msiInProgress
 	t.Cleanup(func() { goos, runningProcs, msiInProgress = oldGOOS, oldProcs, oldMSI })
 	goos = "windows"
@@ -213,7 +219,7 @@ func TestInterruptedPowerShellInstaller(t *testing.T) {
 	d2, ran2 := journalDet(t, dir, false, ok)
 	d2.acts.probe = probeFor
 	d2.change(context.Background(), winget, time.Minute)
-	if len(*ran2) != 1 {
+	if len(*ran2) != 2 || (*ran2)[0] != winget.Command || (*ran2)[1] != "winget upgrade" {
 		t.Fatalf("installer gone, ran %v", *ran2)
 	}
 }

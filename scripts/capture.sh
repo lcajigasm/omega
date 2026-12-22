@@ -49,7 +49,7 @@ vhs docs/assets/demo.tape
 
 # asciinema 3 writes asciicast v3 unless told otherwise, and takes the size
 # as --window-size; the README player and cast_test.go read v2.
-if asciinema rec --help 2>&1 | grep -q -- --output-format; then
+if asciinema rec --help 2>&1 | grep -- --output-format >/dev/null; then
   asc_size=(--output-format asciicast-v2 --window-size 100x32)
 else
   asc_size=(--cols 100 --rows 32)

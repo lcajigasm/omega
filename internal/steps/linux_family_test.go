@@ -141,7 +141,7 @@ func fixture(t *testing.T, name string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return filepath.ToSlash(p)
 }
 
 // dfStub answers df -Pi / and df -Pk from fixtures; /boot gets BOOT_AVAIL KiB
@@ -153,7 +153,7 @@ esac`
 
 func preflightFor(t *testing.T, cmd, mounts string) (string, string) {
 	t.Helper()
-	boot := t.TempDir()
+	boot := filepath.ToSlash(t.TempDir())
 	cmd = strings.ReplaceAll(cmd, "/proc/mounts", fixture(t, mounts))
 	return strings.ReplaceAll(cmd, "/boot", boot), boot
 }
