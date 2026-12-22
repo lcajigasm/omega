@@ -1,6 +1,8 @@
 package macos
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,13 +39,13 @@ func TestPreferenceUndoGuard(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("requires shell")
 	}
-	if _, err := exec.LookPath("shasum"); err != nil {
+	if _, err := exec.LookPath("shasum"); err != nil && runtime.GOOS != "windows" {
 		t.Skip("requires shasum")
 	}
 	old := Output
 	defer func() { Output = old }()
 	Output = func(string, ...string) ([]byte, error) { return []byte("1\n"), nil }
-	c, err := protectUndo(preference(Change{Command: "true", Undo: "touch restored"}, "com.apple.dock", "autohide"))
+	c, err := protectUndo(preference(Change{Command: "true", Undo: ": > restored"}, "com.apple.dock", "autohide"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,14 +53,21 @@ func TestPreferenceUndoGuard(t *testing.T) {
 	run := func(value, mode string) error {
 		command := strings.Replace(c.Undo, "/usr/bin/defaults read 'com.apple.dock' 'autohide'", "echo "+value, 1)
 		if runtime.GOOS == "windows" {
-			command = strings.Replace(command, "/usr/bin/shasum -a 256", "sha256sum", 1)
+			// Model the exact Darwin shasum output, independent of MSYS
+			// binary mode, PATH and CRLF conversion.
+			digest := fmt.Sprintf("%x  -", sha256.Sum256([]byte(value+"\n")))
+			command = strings.Replace(command, "echo "+value+" | /usr/bin/shasum -a 256", "printf '%s' "+shellQuote(digest), 1)
 		}
 		i := strings.Index(command, "/usr/bin/osascript")
 		j := strings.Index(command[i:], ")\" = free")
 		command = command[:i] + "echo " + mode + command[i+j:]
 		cmd := exec.Command("sh", "-c", command)
 		cmd.Dir = dir
-		return cmd.Run()
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("%w: %s", err, out)
+		}
+		return nil
 	}
 	if run("2", "free") == nil || run("1", "managed") == nil {
 		t.Fatal("unsafe undo")

@@ -44,8 +44,16 @@ try {
         Set-Content -LiteralPath $rcFile -Value $case.rc -Encoding ASCII
         if (Test-Path -LiteralPath $calls) { Remove-Item -LiteralPath $calls }
         $started = Get-Date
-        $out = (& $Omega steps run winget-outdated 2>&1 | Out-String)
-        $code = $LASTEXITCODE
+        # Windows PowerShell 5.1 turns redirected native stderr into
+        # NativeCommandError. Inspect expected failures by exit code and text.
+        $previousAction = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            $out = (& $Omega steps run winget-outdated 2>&1 | Out-String)
+            $code = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previousAction
+        }
         $seconds = ((Get-Date) - $started).TotalSeconds
         Check "$where winget-outdated rc=$($case.rc) result" (($code -eq 0) -eq $case.ok)
         Check "$where winget-outdated rc=$($case.rc) cause" ($out -like "*$($case.want)*")
