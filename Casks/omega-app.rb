@@ -4,8 +4,8 @@
 # shows what was published. Linux and Windows use the classic Wails archives
 # (omega-gui_*), not this cask.
 cask "omega-app" do
-  version "0.51.0"
-  sha256 "38609fd400d7ccbf35a2c1fee0d94662d5b43dda152c203affbd10f509b5a788"
+  version "0.52.0"
+  sha256 "1ad3e5c9fecbf7eeaa0b141023d30f3fb537f391bb6967fa06e71ffe108cbae7"
 
   url "https://github.com/lcajigasm/omega/releases/download/v#{version}/omega-macos-universal.dmg"
   name "omega"
