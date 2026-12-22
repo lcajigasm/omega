@@ -65,8 +65,10 @@ def main(home):
     driver = [str(Path(sys.argv[2]).resolve()), "-test.run=^TestTerminalDriver$"]
     exercise([binary, "shell"], env, [(b"omega>", b"help\n"), (b"exit, quit", b"\x04")])
     exercise([binary, "menu"], env, [(b"omega full", b"\x1b")])
+    # Nested also appears in the parent preview. Wait for the one-row
+    # submenu to render before sending Escape, even on a split PTY read.
     exercise(driver, dict(env, OMEGA_TEST_SCREEN="menu"), [
-        (b"Second", b"\r"), (b"Nested", b"\x1b"), (b"Second", b"\x1b[<65;4;5M\r")])
+        (b"Second", b"\r"), (b"1 / 1", b"\x1b"), (b"Second", b"\x1b[<65;4;5M\r")])
     exercise(driver, dict(env, OMEGA_TEST_SCREEN="pick"), [
         (b"Beta", 70), (b"+" + b"-" * 68 + b"+", b"\x1b[B\r")])
     exercise(driver, dict(env, OMEGA_TEST_SCREEN="empty"), [
