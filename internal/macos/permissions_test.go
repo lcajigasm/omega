@@ -347,7 +347,23 @@ func TestResetPermissionRejectsUnscopedRows(t *testing.T) {
 	if ResetPermission("AppleEvents", "com.example.client") == nil || slices.Contains(ran, "tccutil") {
 		t.Fatal("attempted broad reset")
 	}
-	if count(userDB) != "6" || count(systemDB) != "1" || slices.Contains(ran, "killall") {
+	// Exercise the real read-only SQL predicate independently of the schema
+	// fallback and of the system-wide database.
+	const policies = `
+	alter table access add column policy_id integer;
+	alter table access add column auth_reason integer;
+	insert into access values ('kTCCServiceCamera','com.example.policy',0,2,'UNUSED',1,42,2);
+	insert into access values ('kTCCServiceCamera','com.example.managed',0,2,'UNUSED',1,null,6);
+	insert into access values ('kTCCServiceCamera','com.example.denied',0,0,'UNUSED',1,null,7);`
+	if out, err := exec.Command(sqlite, userDB, policies).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	for _, client := range []string{"com.example.policy", "com.example.managed", "com.example.denied"} {
+		if err := ResetPermission("Camera", client); !errors.Is(err, errManual) {
+			t.Fatalf("%s: %v", client, err)
+		}
+	}
+	if count(userDB) != "9" || count(systemDB) != "1" || slices.Contains(ran, "tccutil") || slices.Contains(ran, "killall") {
 		t.Fatal("modified TCC")
 	}
 }

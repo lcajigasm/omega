@@ -72,8 +72,18 @@ jobs:
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
           sudo sysadminctl -addUser omegastandard -fullName "Omega standard" -password "$(openssl rand -hex 32)"
+          sw_vers
+          uname -m
+          profiles status -type enrollment
           id omegastandard
           if id -Gn omegastandard | tr ' ' '\n' | grep -x admin; then exit 1; fi
+          for account in "$(id -un)" omegastandard; do
+            label="org.omega.fixture.$(id -u "$account")"
+            dir="/Users/$account/Library/LaunchAgents"
+            sudo -Hu "$account" mkdir -p "$dir"
+            echo "<plist version='1.0'><dict><key>Label</key><string>$label</string><key>Program</key><string>/usr/bin/true</string></dict></plist>" | sudo -Hu "$account" tee "$dir/$label.plist" >/dev/null
+          done
           go test -c -o /Users/Shared/omega-tests ./internal/macos
           cd /Users/Shared
-          sudo -Hu omegastandard env OMEGA_NATIVE_FIXTURES=1 ./omega-tests -test.v -test.run '^Test(ParseBTM|ReviewStartupDomains|NativeFixturePreference|ResetPermissionRejectsUnscopedRows|ScopedResetVerification)$'
+          OMEGA_HOSTED_USERS=1 ./omega-tests -test.v -test.run '^TestHostedUsers$'
+          sudo -Hu omegastandard env OMEGA_HOSTED_USERS=1 OMEGA_NATIVE_FIXTURES=1 ./omega-tests -test.v -test.run '^Test(HostedUsers|ParseBTM|ReviewStartupDomains|NativeFixturePreference|ResetPermissionRejectsUnscopedRows|ScopedResetVerification)$'

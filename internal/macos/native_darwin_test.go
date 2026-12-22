@@ -91,3 +91,28 @@ func TestPendingJournalNoSpace(t *testing.T) {
 		t.Fatal("lost pending undo")
 	}
 }
+
+func TestHostedUsers(t *testing.T) {
+	if os.Getenv("OMEGA_HOSTED_USERS") != "1" {
+		t.Skip("requires two accounts with test agents")
+	}
+	want := "org.omega.fixture." + uid()
+	found := false
+	inv, err := StartupReview(t.Context(), &UserPolicy{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range inv.Items {
+		if !strings.HasPrefix(item.Label, "org.omega.fixture.") {
+			continue
+		}
+		if item.Label != want || item.System || !strings.HasPrefix(item.Plist, Home+"/Library/LaunchAgents/") {
+			t.Fatal("unexpected foreign job", item.Label)
+		}
+		found = true
+	}
+	if !found {
+		t.Fatal("own agent missing", want)
+	}
+	t.Log("verified own agent", want, "partial BTM", inv.NoBTM)
+}

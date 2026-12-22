@@ -39,6 +39,7 @@ export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_INSTALL_FRO
 if [[ ! -x /usr/local/bin/brew ]]; then
     sudo mkdir -p /usr/local/{bin,Homebrew,Caskroom,Cellar}
     sudo chown "$(id -un)" /usr/local/{bin,Homebrew,Caskroom,Cellar}
+    sudo install -d -o "$(id -un)" /usr/local/var/homebrew/{locks,linked} /usr/local/{opt,etc,share/zsh/site-functions,share/fish/vendor_completions.d,etc/bash_completion.d,lib/pkgconfig,include,sbin,share/man/man1}
     git clone --local "$(brew --repository)" /usr/local/Homebrew
     ln -s ../Homebrew/bin/brew /usr/local/bin/brew
 fi
