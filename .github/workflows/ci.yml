@@ -258,7 +258,7 @@ jobs:
           Check ((Step 'winget').risk_id -eq 'dangerous') 'winget is not in the catalogue'
           Check ((Step 'scoop').risk_id -eq 'normal') 'scoop is not in the catalogue'
           Check ((Step 'temp-files').risk_id -eq 'dangerous' -and (Step 'temp-files').available) 'temp-files is not listed as available'
-          Check ((Step 'recycle-bin').risk_id -eq 'dangerous' -and (Step 'recycle-bin').available) 'the Recycle Bin step is not listed as available'
+          Check ((Step 'recycle-bin').risk_id -eq 'dangerous' -and (Step 'recycle-bin').available -eq $false) 'bulk Recycle Bin cleanup must stay disabled'
           Check ((Step 'system-logs').risk_id -eq 'read-only' -and (Step 'system-logs').available) 'system-logs is not listed as available'
           # Nothing from macOS, Linux or a POSIX shell.
           $foreign = 'macos','mas','brew','apt','dnf','journal-vacuum','xcode-derived','mole-clean','shell-startup','omz'
@@ -267,9 +267,11 @@ jobs:
           $out = (./omega.exe steps run disk system-logs | Out-String); $out
           Check ($LASTEXITCODE -eq 0) 'the read-only steps failed'
           Check ($out -match 'DriveLetter') 'the disk step printed no drives'
-          # A cleanup runs for real: the Recycle Bin of the runner.
-          ./omega.exe steps run --yes recycle-bin
-          Check ($LASTEXITCODE -eq 0) 'the Recycle Bin step failed'
+          # Explicit approval must not bypass the manual-only trash policy.
+          $binStep = (./omega.exe steps show recycle-bin --json | Out-String) | ConvertFrom-Json
+          Check ($binStep.always_confirm -and $binStep.command -eq 'omega trash') 'unsafe Recycle Bin command'
+          $binResult = (./omega.exe steps run --yes recycle-bin | Out-String)
+          Check ($LASTEXITCODE -eq 0 -and $binResult -match 'recycle-bin is not installed, skipping') "unexpected Recycle Bin result: $binResult"
           # The development inventory works without a Unix shell.
           ./omega.exe dev status
           Check ($LASTEXITCODE -eq 0) 'omega dev status failed'
