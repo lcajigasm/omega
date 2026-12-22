@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -33,8 +34,11 @@ func runScript(t *testing.T, opts Options, answer Decision, picks []string, outp
 	if opts.Approval == "" {
 		opts.Approval = config.ApproveDangerous
 	}
+	var ranMu sync.Mutex
 	opts.Exec = func(_ context.Context, cmd string, _ time.Duration, onLine func(string)) runner.Result {
+		ranMu.Lock()
 		s.ran = append(s.ran, cmd)
+		ranMu.Unlock()
 		res := runner.Result{}
 		if output != nil {
 			res = output(cmd)
@@ -180,6 +184,9 @@ func TestParallelOutputIsWrittenInBlocks(t *testing.T) {
 			call("1", "run_command", map[string]any{"command": "echo aaa", "reason": "r"}),
 			call("2", "run_command", map[string]any{"command": "echo bbb", "reason": "r"}),
 		}})
+	if len(s.ran) != 2 {
+		t.Fatalf("expected both commands, got %v", s.ran)
+	}
 	a, b := strings.Index(s.log, "$ echo aaa"), strings.Index(s.log, "$ echo bbb")
 	if a < 0 || b < 0 {
 		t.Fatalf("headers missing:\n%s", s.log)
