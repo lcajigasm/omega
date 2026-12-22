@@ -44,7 +44,7 @@ func uninstallWithStatus(status func() (*scheduler.ScheduleStatus, error)) *cobr
 				} else {
 					fmt.Fprintln(w, "Quarantine unavailable. Check omega restore before removal.")
 				}
-				fmt.Fprintln(w, "Configuration, logs, quarantine and keys remain. Review omega auth status and omega auth remove <provider>. Remove environment keys at their source.")
+				fmt.Fprintln(w, "Configuration, logs, quarantine, undo journals and keys remain. Review omega auth status and omega auth remove <provider>. Remove environment keys at their source.")
 				fmt.Fprintln(w, "Remove the CLI through its package manager or delete only the standalone executable. Reinstall Omega under the same account to restore pending copies.")
 				return nil
 			}

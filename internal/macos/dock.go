@@ -2,6 +2,8 @@ package macos
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
@@ -123,11 +125,14 @@ func omegaBin() string {
 
 // RemoveChange unpins an app from the Dock.
 func (a DockApp) RemoveChange() Change {
-	key := a.Bundle
+	key := a.Path
+	if key == "" {
+		key = a.Bundle
+	}
 	if key == "" {
 		key = a.Label
 	}
-	c := Change{ID: "dock-remove:" + key, Section: "dock", Title: i18n.T("mac.act.dock_remove", a.Label),
+	c := Change{DockPath: a.Path, ID: "dock-remove:" + key, Section: "dock", Title: i18n.T("mac.act.dock_remove", a.Label),
 		Command: fmt.Sprintf("%s mac op dock-remove %s", omegaBin(), shellQuote(key))}
 	if a.Path != "" {
 		c.Undo = fmt.Sprintf("%s mac op dock-add %s %d", omegaBin(), shellQuote(a.Path), a.Index)
@@ -137,7 +142,7 @@ func (a DockApp) RemoveChange() Change {
 
 // AddChange pins an app to the end of the Dock.
 func AddChange(app App) Change {
-	return Change{ID: "dock-add:" + app.Path, Section: "dock", Title: i18n.T("mac.act.dock_add", app.Name),
+	return Change{DockPath: app.Path, ID: "dock-add:" + app.Path, Section: "dock", Title: i18n.T("mac.act.dock_add", app.Name),
 		Command: fmt.Sprintf("%s mac op dock-add %s", omegaBin(), shellQuote(app.Path)),
 		Undo:    fmt.Sprintf("%s mac op dock-remove %s", omegaBin(), shellQuote(app.Path))}
 }
@@ -162,12 +167,25 @@ func (d *Dock) SettingChange(key, value string) (Change, error) {
 		return fmt.Sprintf("defaults write com.apple.dock %s -%s %s && killall Dock", key, typ, shellQuote(v))
 	}
 	c := Change{ID: "dock-set:" + key + "=" + value, Section: "dock", Title: i18n.T("mac.act.dock_set", key, value), Command: write(value)}
-	if old, err := Output("defaults", "read", "com.apple.dock", key); err == nil {
-		o := strings.TrimSpace(string(old))
-		if typ == "bool" {
-			o = strconv.FormatBool(o == "1")
+	domain := exportDomain("com.apple.dock")
+	if domain == nil {
+		return Change{}, fmt.Errorf("cannot verify original Dock settings")
+	}
+	if old, ok := domain[key]; ok {
+		var original string
+		switch old.(type) {
+		case bool:
+			original = "bool"
+		case int, int64, uint64:
+			original = "int"
+		case float64, float32:
+			original = "float"
+		case string:
+			original = "string"
+		default:
+			return Change{}, fmt.Errorf("unsupported Dock preference type for %s", key)
 		}
-		c.Undo = write(o)
+		c.Undo = fmt.Sprintf("defaults write com.apple.dock %s -%s %s && killall Dock", key, original, shellQuote(fmt.Sprint(old)))
 	} else {
 		c.Undo = fmt.Sprintf("defaults delete com.apple.dock %s && killall Dock", key)
 	}
@@ -177,6 +195,10 @@ func (d *Dock) SettingChange(key, value string) (Change, error) {
 // EditDock applies an edit to the Dock's persistent apps, writes the domain
 // back and restarts the Dock. It is what `omega mac op` runs.
 func EditDock(edit func(tiles []any) ([]any, error)) error {
+	guard := preference(Change{Command: "true"}, "com.apple.dock", "persistent-apps")
+	if err := exec.Command("/bin/sh", "-c", guard.Command).Run(); err != nil {
+		return fmt.Errorf("managed or unreadable Dock: %w", err)
+	}
 	out, err := exec.Command("defaults", "export", "com.apple.dock", "-").Output()
 	if err != nil {
 		return fmt.Errorf("defaults export com.apple.dock: %w", err)
@@ -224,6 +246,9 @@ func removeTiles(tiles []any, key string) ([]any, error) {
 		}
 		out = append(out, t)
 	}
+	if len(tiles)-len(out) > 1 {
+		return nil, fmt.Errorf("ambiguous Dock item: %q", key)
+	}
 	if len(out) == len(tiles) {
 		return nil, fmt.Errorf("%q is not in the Dock", key)
 	}
@@ -258,4 +283,29 @@ func addTile(tiles []any, app App, index int) ([]any, error) {
 		return append(tiles, tile), nil
 	}
 	return append(tiles[:index], append([]any{tile}, tiles[index:]...)...), nil
+}
+
+// Track only the selected app. Other Dock changes must survive undo.
+func dockItemState(path string) (string, error) {
+	domain := exportDomain("com.apple.dock")
+	tiles, ok := domain["persistent-apps"].([]any)
+	if !ok {
+		return "", fmt.Errorf("cannot verify Dock items")
+	}
+	var state string
+	for _, tile := range tiles {
+		a, ok := tileApp(tile)
+		if !ok || !a.Matches(path) {
+			continue
+		}
+		if state != "" {
+			return "", fmt.Errorf("ambiguous Dock item: %q", path)
+		}
+		data, err := json.Marshal(tile)
+		if err != nil {
+			return "", err
+		}
+		state = fmt.Sprintf("%x", sha256.Sum256(data))
+	}
+	return state, nil
 }

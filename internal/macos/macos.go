@@ -40,6 +40,13 @@ func uid() string { return strconv.Itoa(os.Getuid()) }
 
 // Change is one reversible action on the system.
 type Change struct {
+	DockPath  string `json:"dock_path,omitempty"`
+	DockAfter string `json:"dock_after,omitempty"`
+
+	Subkey    string `json:"preference_subkey,omitempty"`
+	JobDomain string `json:"job_domain,omitempty"`
+	JobLabel  string `json:"job_label,omitempty"`
+
 	Domain  string `json:"preference_domain,omitempty"`
 	Key     string `json:"preference_key,omitempty"`
 	ID      string `json:"id"`               // stable id the agent and the cards use, e.g. "disable:com.google.keystone.agent"
@@ -65,67 +72,285 @@ func (c Change) KeepsUndoOnFailure() bool {
 type Entry struct {
 	Time time.Time `json:"time"`
 	Change
-	Undone bool `json:"undone,omitempty"`
+	Reviewed bool   `json:"reviewed_manually,omitempty"`
+	Pending  string `json:"pending,omitempty"`
+	Undone   bool   `json:"undone,omitempty"`
 }
 
 // JournalPath is where applied changes are recorded.
 func JournalPath() string { return filepath.Join(config.StateDir(), "mac-journal.jsonl") }
 
-// Record appends an applied change to the journal.
-func Record(c Change) error {
-	c, err := protectUndo(c)
+// Begin persists the inverse before launching a change. Pending entries are
+// visible for recovery, but cannot be replayed as confirmed operations.
+func Begin(c Change) (Entry, error) {
+	history, err := ReadJournal()
+	if err != nil {
+		return Entry{}, err
+	}
+	for _, old := range history {
+		if old.ID == c.ID && old.Pending != "" {
+			return Entry{}, fmt.Errorf("pending %s for %s; verify %s with omega mac undo --preview", old.Pending, c.ID, old.Time.Format(time.RFC3339Nano))
+		}
+	}
+	e := Entry{Time: time.Now().UTC(), Change: c, Pending: "apply"}
+	return e, appendEntry(e)
+}
+
+func (e Entry) Complete() error {
+	if e.Pending != "" {
+		if err := e.checkCurrent(); err != nil {
+			return err
+		}
+	}
+	if e.DockPath != "" {
+		state, err := dockItemState(e.DockPath)
+		if err != nil {
+			return err
+		}
+		if (state != "") != strings.HasPrefix(e.ID, "dock-add:") {
+			return fmt.Errorf("Dock did not confirm %s", e.ID)
+		}
+		e.DockAfter = state
+	}
+	if e.JobLabel != "" {
+		state := launchdDisabled(Output, e.JobDomain)
+		if state == nil || state[e.JobLabel] != strings.HasPrefix(e.ID, "disable:") {
+			return fmt.Errorf("launchd did not confirm %s", e.ID)
+		}
+	}
+	c, err := protectUndo(e.Change)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(config.StateDir(), 0o755); err != nil {
-		return err
-	}
-	f, err := os.OpenFile(JournalPath(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
 	if c.Section == "login" || c.Section == "background" {
 		ForgetBTM()
 	}
-	b, _ := json.Marshal(Entry{Time: time.Now(), Change: c})
-	_, err = f.Write(append(b, '\n'))
-	return err
+	e.Pending = ""
+	e.Change = c
+	return appendEntry(e)
 }
 
-// Journal returns the recorded changes, newest first.
-func Journal() []Entry {
-	f, err := os.Open(JournalPath())
+// Recover confirms a pending transition without executing a shell command.
+// Complete and MarkUndone both probe the exact target before writing.
+func (e Entry) Recover() error {
+	if err := e.checkCurrent(); err != nil {
+		return err
+	}
+	if e.JobLabel == "" && e.DockPath == "" {
+		return fmt.Errorf("cannot verify this operation automatically; inspect it manually")
+	}
+	switch e.Pending {
+	case "apply":
+		return e.Complete()
+	case "undo":
+		return MarkUndone(map[time.Time]bool{e.Time: true})
+	default:
+		return fmt.Errorf("entry is not pending")
+	}
+}
+
+// Acknowledge retires an interrupted operation after a manual inspection.
+// It never runs the captured inverse or claims that the operation succeeded.
+func (e Entry) Acknowledge() error {
+	if e.Pending == "" {
+		return fmt.Errorf("entry is not pending")
+	}
+	if err := e.checkCurrent(); err != nil {
+		return err
+	}
+	e.Pending = ""
+	e.Reviewed = true
+	e.Undo = ""
+	return appendEntry(e)
+}
+
+func (e Entry) checkCurrent() error {
+	history, err := ReadJournal()
 	if err != nil {
-		return nil
+		return err
+	}
+	current := false
+	for _, old := range history {
+		if old.Time.Equal(e.Time) {
+			current = old == e
+			break
+		}
+	}
+	if !current {
+		return fmt.Errorf("journal changed for %s", e.Time)
+	}
+	return nil
+}
+
+func (e Entry) BeginUndo() error {
+	if err := e.checkCurrent(); err != nil {
+		return err
+	}
+
+	if e.DockPath != "" {
+		state, err := dockItemState(e.DockPath)
+		if err != nil {
+			return err
+		}
+		if state != e.DockAfter {
+			return fmt.Errorf("Dock changed for %s", e.DockPath)
+		}
+	}
+	if e.Undone || e.Pending != "" || e.Undo == "" {
+		return fmt.Errorf("cannot undo %s", e.Time)
+	}
+	if e.JobLabel != "" {
+		state := launchdDisabled(Output, e.JobDomain)
+		if state == nil || state[e.JobLabel] != strings.HasPrefix(e.ID, "disable:") {
+			return fmt.Errorf("launchd state changed for %s", e.JobLabel)
+		}
+	}
+	e.Pending = "undo"
+	return appendEntry(e)
+}
+
+func Record(c Change) error { return (Entry{Time: time.Now().UTC(), Change: c}).Complete() }
+
+// Append transitions instead of truncating the complete journal on each undo.
+// Single append preserves the preceding intent if a later record fails.
+var writeJournalRecord = func(f *os.File, record []byte) error {
+	start, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	n, err := f.Write(record)
+	if err != nil {
+		// Remove only this incomplete tail. Do not truncate a concurrent append.
+		if n > 0 {
+			if now, statErr := f.Stat(); statErr == nil && now.Size() == start.Size()+int64(n) {
+				if rollback := f.Truncate(start.Size()); rollback != nil {
+					return fmt.Errorf("%w (incomplete journal tail: %v)", err, rollback)
+				}
+			}
+		}
+		return err
+	}
+	return f.Sync()
+}
+
+func appendEntry(e Entry) error {
+	if err := os.MkdirAll(config.StateDir(), 0700); err != nil {
+		return err
+	}
+	b, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(JournalPath(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err = lockJournal(f); err != nil {
+		return err
+	}
+	if e.Pending != "" {
+		entries, err := ReadJournal()
+		if err != nil {
+			return err
+		}
+		for _, old := range entries {
+			if old.ID == e.ID && old.Pending != "" {
+				return fmt.Errorf("operation already pending for %s", e.ID)
+			}
+			if e.Pending == "undo" && old.Time.Equal(e.Time) && (old.Reviewed || old.Undone) {
+				return fmt.Errorf("entry is no longer reversible")
+			}
+		}
+	}
+	if err = f.Chmod(0600); err != nil {
+		return err
+	}
+	return writeJournalRecord(f, append(append([]byte{'\n'}, b...), '\n'))
+}
+
+func Journal() []Entry {
+	entries, _ := ReadJournal()
+	return entries
+}
+
+func ReadJournal() ([]Entry, error) {
+	f, err := os.Open(JournalPath())
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 	defer f.Close()
 	var out []Entry
+	index := map[int64]int{}
 	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	sc.Buffer(nil, 16<<20)
 	for sc.Scan() {
+		if len(sc.Bytes()) == 0 {
+			continue
+		}
 		var e Entry
-		if json.Unmarshal(sc.Bytes(), &e) == nil {
-			out = append([]Entry{e}, out...)
+		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
+			return nil, fmt.Errorf("damaged journal: %w", err)
+		}
+		k := e.Time.UnixNano()
+		if i, ok := index[k]; ok {
+			out[i] = e
+		} else {
+			index[k] = len(out)
+			out = append(out, e)
 		}
 	}
-	return out
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, nil
 }
 
-// MarkUndone flags journal entries as reverted so they are not offered again.
 func MarkUndone(times map[time.Time]bool) error {
-	entries := Journal()
-	var b strings.Builder
-	for i := len(entries) - 1; i >= 0; i-- {
-		e := entries[i]
-		if times[e.Time] {
-			e.Undone = true
-		}
-		line, _ := json.Marshal(e)
-		b.Write(line)
-		b.WriteByte('\n')
+	entries, err := ReadJournal()
+	if err != nil {
+		return err
 	}
-	return os.WriteFile(JournalPath(), []byte(b.String()), 0o644)
+	found := 0
+	for _, e := range entries {
+		if !times[e.Time] {
+			continue
+		}
+		found++
+		if e.Undone {
+			continue
+		}
+		if e.JobLabel != "" {
+			state := launchdDisabled(Output, e.JobDomain)
+			if state == nil || state[e.JobLabel] == strings.HasPrefix(e.ID, "disable:") {
+				return fmt.Errorf("launchd did not confirm undo for %s", e.JobLabel)
+			}
+		}
+		if e.DockPath != "" {
+			state, err := dockItemState(e.DockPath)
+			if err != nil {
+				return err
+			}
+			if (state != "") == strings.HasPrefix(e.ID, "dock-add:") {
+				return fmt.Errorf("Dock did not confirm undo for %s", e.DockPath)
+			}
+		}
+		e.Undone = true
+		e.Pending = ""
+		if err := appendEntry(e); err != nil {
+			return err
+		}
+	}
+	if found != len(times) {
+		return fmt.Errorf("missing change in journal")
+	}
+	return nil
 }
 
 // readPlist decodes a plist file (XML or binary) into a generic map.
@@ -235,19 +460,7 @@ func InstalledApps() map[string]App {
 }
 
 // AppCopies preserves duplicate bundle identifiers for ownership decisions.
-func AppCopies() []App {
-	var apps []App
-	for _, dir := range []string{"/Applications", filepath.Join(Home, "Applications"), "/System/Applications"} {
-		matches, _ := filepath.Glob(filepath.Join(dir, "*.app"))
-		sub, _ := filepath.Glob(filepath.Join(dir, "*", "*.app"))
-		for _, p := range append(matches, sub...) {
-			if a, ok := ReadApp(p); ok && a.Bundle != "" {
-				apps = append(apps, a)
-			}
-		}
-	}
-	return apps
-}
+func AppCopies() []App { return AppCopiesContext(context.Background()) }
 
 // openSettings is the command that opens a System Settings pane.
 func openSettings(pane string) string { return "open " + shellQuote("x-apple.systempreferences:"+pane) }

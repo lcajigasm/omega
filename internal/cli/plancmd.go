@@ -1,18 +1,23 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"sort"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/lcajigasm/omega/internal/cleaner"
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/plan"
 	"github.com/lcajigasm/omega/internal/quarantine"
+	"github.com/lcajigasm/omega/internal/sysdata"
 	"github.com/lcajigasm/omega/internal/ui"
 )
 
@@ -235,7 +240,23 @@ func runPlanApply(w io.Writer, path string, yes, allowPurge bool) error {
 	if p.Native != nil {
 		return journal.ApplyNative(ctx, p, nativeManager{})
 	}
+	var meter cleaner.Meter
+	var before map[string]int64
+	if runtime.GOOS == "darwin" {
+		for _, m := range p.Mutations {
+			switch m.Action {
+			case "delete", "quarantine":
+				meter.Measure(ctx, m.Original)
+			case "restore", "purge":
+				meter.Measure(ctx, m.Moved)
+			}
+		}
+		before = meter.FreeSpace()
+	}
 	results, err := quarantine.ApplyPlanContext(ctx, journal, p)
+	if runtime.GOOS == "darwin" {
+		reportPlanSpace(ctx, r, &meter, before)
+	}
 	n := 0
 	failed := map[string]bool{}
 	for _, result := range results {
@@ -287,4 +308,38 @@ func runPlanCheck(w io.Writer, path string, asJSON bool) error {
 		fmt.Fprintln(w, cause)
 	}
 	return err
+}
+
+// A change in free space includes unrelated processes and snapshot activity.
+// Never add APFS volume deltas or translate a rename to physical savings.
+func reportPlanSpace(ctx context.Context, r *ui.Report, meter *cleaner.Meter, before map[string]int64) {
+	meter.RecordFreed(before)
+	var keys []string
+	for key := range meter.Volumes {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		v := meter.Volumes[key]
+		allocated, delta := "?", "?"
+		if v.Allocated != nil {
+			allocated = ui.Bytes(*v.Allocated)
+		}
+		if v.Freed != nil {
+			delta = fmt.Sprintf("%+d B", *v.Freed)
+		}
+		r.Line(fmt.Sprintf("Volume %s · logical %s · allocated %s · observed free-space change %s", key, ui.Bytes(v.Logical), allocated, delta))
+	}
+	if meter.Partial() {
+		r.Line("Some paths could not be measured.")
+	}
+	if len(keys) == 0 {
+		return
+	}
+	r.Line("Shared blocks may overlap. Moving to Trash does not establish physical savings.")
+	timeout, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	if free := sysdata.DataContainerFree(timeout); free != nil {
+		r.Line("Data APFS container available · " + ui.Bytes(*free))
+	}
 }

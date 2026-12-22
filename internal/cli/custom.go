@@ -19,6 +19,7 @@ import (
 	"github.com/lcajigasm/omega/internal/agent"
 	"github.com/lcajigasm/omega/internal/config"
 	"github.com/lcajigasm/omega/internal/i18n"
+	"github.com/lcajigasm/omega/internal/macrun"
 	"github.com/lcajigasm/omega/internal/runner"
 	"github.com/lcajigasm/omega/internal/steps"
 	"github.com/lcajigasm/omega/internal/ui"
@@ -200,7 +201,7 @@ func (o customOpts) run(cmd *cobra.Command, args []string) error {
 		cfg: cfg, out: out, yes: o.yes, dryRun: o.dryRun, name: name, routine: rt,
 		now: time.Now, scheduled: config.Scheduled(),
 		find: steps.Find, tty: stdinIsTerminal(), confirm: askYesNo,
-		sudo: su.need, exec: runner.Run, free: systemFree, history: loadCustomHistory(),
+		sudo: su.need, exec: macrun.New(), free: systemFree, history: loadCustomHistory(),
 	}
 	return cr.run(ctx, rt.Steps)
 }

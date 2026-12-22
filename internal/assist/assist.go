@@ -7,8 +7,8 @@
 // that bounds what it keeps (Claude Code's transcripts, Docker's build cache
 // and logs, Codex's history, Homebrew's downloads) omega writes that setting
 // in the tool's own file, after a copy of the file is kept. Where it has none
-// (Claude Desktop's VM image, the caches of Electron apps, Xcode's
-// DerivedData) the limit is a budget omega keeps: `omega disk limits enforce`
+// (Claude Desktop's VM image, the caches of Electron apps)
+// the limit is a budget omega keeps: `omega disk limits enforce`
 // empties the folder once it holds more, and only while the app is closed.
 // Old versions an updater leaves behind are a cleanup: nothing is lost.
 //

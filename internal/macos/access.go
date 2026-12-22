@@ -215,6 +215,5 @@ func ForgetAnswer(service, bundle string) error {
 	if !bundleID.MatchString(bundle) {
 		return os.ErrInvalid
 	}
-	_, err := Output("tccutil", "reset", ShortService(service), bundle)
-	return err
+	return ResetPermission(service, bundle)
 }

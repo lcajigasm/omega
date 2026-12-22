@@ -14,6 +14,7 @@ import (
 	"github.com/lcajigasm/omega/internal/llm"
 	"github.com/lcajigasm/omega/internal/macos"
 	"github.com/lcajigasm/omega/internal/runner"
+	"github.com/lcajigasm/omega/internal/steps"
 )
 
 // sandbox points omega's config and state at empty folders, so a test can
@@ -273,5 +274,31 @@ func TestDoctorComesFromTheCLI(t *testing.T) {
 	res, _, _ = drive(t, Options{}, Approve, call("1", "omega_doctor", nil))
 	if !strings.Contains(res[0].Content, "omega doctor") {
 		t.Fatalf("without the hook the user is pointed at the command: %s", res[0].Content)
+	}
+}
+
+func TestMacReviewModelBoundary(t *testing.T) {
+	sandbox(t)
+	res, ran, _ := drive(t, Options{}, Approve, call("1", "run_command", map[string]any{"command": "omega mac review health --share=false", "reason": "check backup"}))
+	if len(ran) != 0 || len(res) != 1 || !res[0].IsError || !strings.Contains(res[0].Content, "--share") {
+		t.Fatal(ran, res)
+	}
+	for _, change := range []string{"perm-reset:Camera:client", "perm-prune", "leftover-trash:bundle", "enable:job"} {
+		if !unattendedRefused(change) {
+			t.Fatal(change)
+		}
+	}
+}
+
+func TestMacReviewExcludedStep(t *testing.T) {
+	if _, ok := steps.Find("macos"); !ok {
+		t.Skip("requires Darwin catalogue")
+	}
+	sandbox(t)
+	cfg := config.Default()
+	cfg.SkipSteps = []string{"macos"}
+	res, ran, asked := drive(t, Options{Config: cfg}, Approve, call("1", "run_step", map[string]any{"id": "macos"}))
+	if len(ran) > 0 || asked != 0 || len(res) != 1 || !res[0].IsError {
+		t.Fatal(ran, asked, res)
 	}
 }

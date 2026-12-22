@@ -6,6 +6,7 @@ import "testing"
 // still do.
 func TestNotUpkeep(t *testing.T) {
 	refused := []string{
+		"rm -rf ~/Library/Developer/Xcode/DerivedData/*", "xcrun simctl delete unavailable",
 		// What starts at login, and the background.
 		`osascript -e 'tell application "System Events" to delete login item "Alfred 5"'`,
 		"launchctl bootout gui/501/com.dropbox.DropboxUpdater.wake",
@@ -65,7 +66,6 @@ func TestNotUpkeep(t *testing.T) {
 		"topgrade --dry-run --no-ask-retry --notify-end never",
 		"topgrade --dry-run --no-retry",
 		"rm -rf ~/Library/Caches/ms-playwright/*",
-		"rm -rf ~/Library/Developer/Xcode/DerivedData/*",
 		"go clean -cache",
 		"docker builder prune -f",
 		"launchctl list | grep -i git",

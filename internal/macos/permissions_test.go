@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lcajigasm/omega/internal/config"
 	"github.com/lcajigasm/omega/internal/i18n"
 )
 
@@ -51,7 +50,7 @@ func TestClassifyUserTCC(t *testing.T) {
 
 func TestPermissionsReportSealedUserTCC(t *testing.T) {
 	r := (&Inventory{NoTCC: true, UserTCCKind: UserTCCSealed}).Report("permissions")
-	for _, want := range []string{"sealed", "ProtectedSystem", "SystemPolicyAppBundles", "node"} {
+	for _, want := range []string{"sealed", "ProtectedSystem", "Privacy_AppBundles", "node"} {
 		if !strings.Contains(r, want) {
 			t.Errorf("sealed report lacks %q:\n%s", want, r)
 		}
@@ -139,14 +138,14 @@ func TestPermissionsFindWhatIsLeftOver(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(c.Command, "mac op perm-reset 'SystemPolicyDocumentsFolder' '/Users/me/Library/Application Support/Claude/claude-code/2.0.14/node'") {
+	if c.Manual == "" || strings.Contains(c.Command, "perm-reset") {
 		t.Errorf("command %q", c.Command)
 	}
 	if c.Undo != "" || c.Section != "permissions" {
 		t.Errorf("a removed permission cannot be undone: %+v", c)
 	}
 	report := inv.Report("permissions")
-	for _, want := range []string{"7 entries, 2 left over", "perm-reset:SystemPolicyDocumentsFolder:/Users/me", "one of 3 entries named node",
+	for _, want := range []string{"7 entries, 2 left over", "MANUAL ONLY", "System Settings",
 		`lists 2 different "node" binaries that all still exist`} {
 		if !strings.Contains(report, want) {
 			t.Errorf("report lacks %q:\n%s", want, report)
@@ -284,10 +283,8 @@ func TestBinaryName(t *testing.T) {
 	}
 }
 
-// A real SQLite database stands in for the user's privacy database: tccutil
-// refuses the entry (as it does for a path or an uninstalled app), so omega
-// deletes that one row, after saving a copy, and leaves the others alone.
-func TestResetPermissionDeletesOnlyThatRow(t *testing.T) {
+// A path or unknown schema must not trigger direct SQLite edits.
+func TestResetPermissionRejectsUnscopedRows(t *testing.T) {
 	sqlite, err := exec.LookPath("sqlite3")
 	if err != nil {
 		t.Skip("sqlite3 is not installed")
@@ -303,7 +300,9 @@ func TestResetPermissionDeletesOnlyThatRow(t *testing.T) {
 		}
 	}
 	seed(userDB,
-		"insert into access values ('kTCCServiceSystemPolicyDocumentsFolder','/gone/2.0.14/node',1,2,'UNUSED',1);"+
+		"insert into access values ('kTCCServiceAppleEvents','com.example.client',0,2,'com.apple.finder',1);"+
+			"insert into access values ('kTCCServiceAppleEvents','com.example.client',0,0,'com.apple.mail',2);"+
+			"insert into access values ('kTCCServiceSystemPolicyDocumentsFolder','/gone/2.0.14/node',1,2,'UNUSED',1);"+
 			"insert into access values ('kTCCServiceSystemPolicyDocumentsFolder','/here/2.0.31/node',1,2,'UNUSED',2);"+
 			"insert into access values ('kTCCServiceSystemPolicyDownloadsFolder','/gone/2.0.14/node',1,2,'UNUSED',3);"+
 			"insert into access values ('kTCCServiceCamera','com.it''s.quoted',0,2,'UNUSED',4);")
@@ -334,36 +333,22 @@ func TestResetPermissionDeletesOnlyThatRow(t *testing.T) {
 		return strings.TrimSpace(string(out))
 	}
 
-	if err := ResetPermission("kTCCServiceSystemPolicyDocumentsFolder", "/gone/2.0.14/node"); err != nil {
-		t.Fatalf("the row of the user's database is removed: %v", err)
+	for _, client := range []string{"/gone/2.0.14/node", "com.it's.quoted"} {
+		if err := ResetPermission("Camera", client); err == nil {
+			t.Fatal("unscoped reset")
+		}
 	}
-	if n := count(userDB); n != "3" {
-		t.Fatalf("%s rows left, want 3: only the one entry goes", n)
+	for _, target := range []string{"com.apple.finder", "com.apple.mail"} {
+		entry := Permission{Service: "kTCCServiceAppleEvents", Client: "com.example.client", Target: target}
+		if entry.ResetChange().Manual == "" {
+			t.Fatal("automatic target reset")
+		}
 	}
-	if db, _ := permissionListed("SystemPolicyDownloadsFolder", "/gone/2.0.14/node"); db != 0 {
-		t.Fatal("the same binary under another permission must stay until it is picked")
+	if ResetPermission("AppleEvents", "com.example.client") == nil || slices.Contains(ran, "tccutil") {
+		t.Fatal("attempted broad reset")
 	}
-	backups, _ := filepath.Glob(filepath.Join(config.StateDir(), "tcc-backup-*.db"))
-	if len(backups) != 1 || count(backups[0]) != "4" {
-		t.Fatalf("a copy of the database as it was is kept: %v", backups)
-	}
-	if err := ResetPermission("Camera", "com.it's.quoted"); err != nil || count(userDB) != "2" {
-		t.Fatalf("a quote in the client is data, not SQL: %v, %s rows", err, count(userDB))
-	}
-
-	ran = nil
-	err = ResetPermission("Accessibility", "/gone/2.0.14/node")
-	if err == nil || !strings.Contains(err.Error(), "System Settings") {
-		t.Fatalf("a system-wide entry cannot be removed and the error says where to do it: %v", err)
-	}
-	if count(systemDB) != "1" {
-		t.Fatal("the system-wide database must not be written")
-	}
-	if !slices.Contains(ran, "/bin/sh") {
-		t.Fatal("the settings pane is opened for the user")
-	}
-	if err := ResetPermission("Accessibility", "/never/listed"); err != nil {
-		t.Fatalf("an entry that is not listed is already gone: %v", err)
+	if count(userDB) != "6" || count(systemDB) != "1" || slices.Contains(ran, "killall") {
+		t.Fatal("modified TCC")
 	}
 }
 
@@ -510,7 +495,7 @@ func TestHomebrewRevisionedNodeVersions(t *testing.T) {
 	}
 	inv := &Inventory{Permissions: perms}
 	report := inv.Report("permissions")
-	for _, want := range []string{"SIP-protected system entries", "node 26.10.0_2", "node 26.13.1_4", "omega mac permissions"} {
+	for _, want := range []string{"MANUAL ONLY", "node 26.10.0_2", "node 26.13.1_4", "omega mac permissions"} {
 		if !strings.Contains(report, want) {
 			t.Errorf("report lacks %q:\n%s", want, report)
 		}
@@ -560,15 +545,83 @@ func TestPruneDeadPermissions(t *testing.T) {
 	}
 
 	res := PruneDeadPermissions(&UserPolicy{}, nil, false)
-	if len(res.Removed) != 2 || len(res.Manual) != 1 || len(res.Failed) != 0 {
-		t.Fatalf("prune result: removed=%d manual=%d failed=%d", len(res.Removed), len(res.Manual), len(res.Failed))
+	if len(res.Removed) != 0 || len(res.Manual) != 3 {
+		t.Fatalf("%+v", res)
 	}
-	if res.Backup == "" || !pathExists(res.Backup) {
-		t.Fatalf("expected backup file, got %q", res.Backup)
+	if left, ok := readTCC(userDB, false); !ok || len(left) != 3 {
+		t.Fatal(left)
 	}
-	// Live copy must remain in user DB.
-	left, ok := readTCC(userDB, false)
-	if !ok || len(left) != 1 || left[0].Client != "/opt/homebrew/Cellar/node/26.14.0_2/bin/node" {
-		t.Fatalf("remaining user rows: %+v", left)
+}
+
+func TestScopedResetVerification(t *testing.T) {
+	old, db := Output, tccDBs
+	defer func() { Output, tccDBs = old, db }()
+	tccDBs = func() []string { return []string{"user", "system"} }
+	for _, mode := range []string{"before", "after", "denied", "ok", "managed", "two"} {
+		t.Run(mode, func(t *testing.T) {
+			ran := false
+			Output = func(name string, args ...string) ([]byte, error) {
+				if name == "tccutil" {
+					ran = true
+					if mode == "denied" {
+						return nil, errors.New("denied")
+					}
+					return nil, nil
+				}
+				if name != "sqlite3" || !slices.Contains(args, "-readonly") {
+					t.Fatal(name, args)
+				}
+				if slices.Contains(args, "system") {
+					return nil, nil
+				}
+				if len(args) == 3 {
+					if mode == "managed" {
+						return []byte("0"), nil
+					}
+					return []byte("1"), nil
+				}
+				if mode == "before" || ran && mode == "after" {
+					return nil, errors.New("blocked")
+				}
+				if ran {
+					return nil, nil
+				}
+				row := "kTCCServiceCamera\x1fmy.app\x1f0\x1f0\x1fUNUSED\x1f0\n"
+				if mode == "two" {
+					row = strings.ReplaceAll(row, "UNUSED", "one") + strings.ReplaceAll(row, "UNUSED", "two")
+				}
+				return []byte(row), nil
+			}
+			xs := []Permission{{Service: "Camera", Client: "my.app"}}
+			if r := PrunePermissions(xs, true); ran || len(r.Removed) != 0 || len(r.Candidates) != 1 {
+				t.Fatal(r)
+			}
+			r := PrunePermissions(xs, false)
+			if (len(r.Removed) == 1) != (mode == "ok") || (len(r.Unverified) == 1) != (mode == "after" || mode == "before") || (len(r.Failed) == 1) != (mode == "denied") || ran != (mode == "after" || mode == "ok" || mode == "denied") {
+				t.Fatal(mode, r)
+			}
+		})
+	}
+}
+
+func TestPruneUnavailableVolumeAndReinstall(t *testing.T) {
+	old := Output
+	defer func() { Output = old }()
+	Output = func(name string, args ...string) ([]byte, error) {
+		t.Fatalf("unexpected operation %s", name)
+		return nil, nil
+	}
+	for _, path := range []string{"/Volumes/Offline/Tools/app", filepath.Join(t.TempDir(), "tool")} {
+		x := Permission{Client: path, IsPath: true, Missing: true, Service: "Camera", Why: WhyGone}
+		before := PrunePermissions([]Permission{x}, true)
+		if !strings.HasPrefix(path, "/Volumes/") {
+			if err := os.WriteFile(path, []byte("reinstalled"), 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		after := PrunePermissions([]Permission{x}, false)
+		if len(before.Manual) != 1 || len(after.Manual) != 1 || len(after.Removed) != 0 {
+			t.Fatal(before, after)
+		}
 	}
 }

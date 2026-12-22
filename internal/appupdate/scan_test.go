@@ -37,7 +37,7 @@ func TestScanSparkleOutdated(t *testing.T) {
 		listApps, httpGet, brewCasks, goos = oldList, oldGet, oldBrew, oldGOOS
 	}()
 	goos = "darwin"
-	listApps = func() map[string]macos.App {
+	listApps = func(ctx context.Context) map[string]macos.App {
 		a, ok := macos.ReadApp(app)
 		if !ok {
 			t.Fatal("ReadApp failed")
@@ -202,6 +202,28 @@ func TestCaskIndexPerPrefix(t *testing.T) {
 	defer func() { brewPrefixes = oldPrefixes }()
 	brewPrefixes = []string{arm, intel}
 	idx := brewCaskIndex(context.Background())
+	binary, err := os.ReadFile("/usr/bin/true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	copies := []string{filepath.Join(arm, "Visual Studio Code.app"), filepath.Join(intel, "Visual Studio Code.app")}
+	for _, path := range copies {
+		mustApp(t, path, map[string]any{"CFBundleIdentifier": "org.example.demo", "CFBundleExecutable": "demo"})
+		dir := filepath.Join(path, "Contents", "MacOS")
+		if err = os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(dir, "demo"), binary, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range copies {
+		o := ownership(t.Context(), macos.App{Bundle: "org.example.demo", Path: path}, copies, "sparkle", idx)
+		evidence := strings.Join(o.Evidence, " ")
+		if o.Path != path || len(o.Architectures) == 0 || o.Owner != "choose manually" || len(o.Candidates) != 2 || !strings.Contains(evidence, arm+" (arm64)") || !strings.Contains(evidence, intel+" (x86_64)") {
+			t.Fatal(o)
+		}
+	}
 	if got := idx.owners("/Applications/Visual Studio Code.app"); len(got) != 2 {
 		t.Fatalf("vscode owners %v", got)
 	}
@@ -296,7 +318,7 @@ func TestScanBlocksIdentityChange(t *testing.T) {
 		listApps, httpGet, brewCasks, execCombined, homeDir = oldList, oldGet, oldBrew, oldExec, oldHome
 	}()
 	homeDir = func() string { return home }
-	listApps = func() map[string]macos.App {
+	listApps = func(ctx context.Context) map[string]macos.App {
 		a, _ := macos.ReadApp(app)
 		return map[string]macos.App{a.Path: a}
 	}

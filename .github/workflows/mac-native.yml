@@ -1,0 +1,49 @@
+name: macOS native verification
+on:
+  push:
+    branches: [codex/macos-native-audit]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Record environment
+        run: |
+          sw_vers
+          uname -m
+          id -Gn | tr ' ' '\n' | grep -x admin
+          profiles status -type enrollment
+          brew --prefix
+      - name: Capture available updates without installation
+        timeout-minutes: 5
+        run: |
+          for lang in en_US es_ES; do
+            LC_ALL="$lang.UTF-8" /usr/sbin/softwareupdate --list 2>&1 | head -80
+          done
+      - name: Native regression tests
+        if: always() && !cancelled()
+        run: |
+          OMEGA_NATIVE_FIXTURES=1 go test -v -count=1 ./internal/{appupdate,macos,macrun,scheduler,cli} -run '^Test(Review.*|ScopedResetVerification|ResetPermissionRejectsUnscopedRows|ParseBTM|CaskIndexPerPrefix|DuplicateOwner|OwnershipGuard|MacScheduleUpgrade|NativeFixture.*|SelfUninstallPreservesRecovery|DescribeScheduleMac)$'
+      - name: Upgrade previous release and check next scheduled run
+        if: always() && !cancelled()
+        run: |
+          git fetch --depth=1 origin 59f39aff8f64a4e03e4e7fe2c9b64ac7ea894305
+          git worktree add --detach "$RUNNER_TEMP/old" FETCH_HEAD
+          (cd "$RUNNER_TEMP/old" && go build -o "$RUNNER_TEMP/previous" ./cmd/omega)
+          go build -o "$RUNNER_TEMP/current" ./cmd/omega
+          prefix=$(brew --prefix)
+          python3 scripts/mac_brew_upgrade.py "$RUNNER_TEMP/previous" "$RUNNER_TEMP/current" --layout "${prefix#/}" --hosted

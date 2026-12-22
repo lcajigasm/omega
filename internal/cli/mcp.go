@@ -124,6 +124,21 @@ func mcpTools() []mcpTool {
 	var approval cleanupApproval
 	return []mcpTool{
 		{
+			Name: "omega_mac_review", Title: "Review macOS",
+			Description: "Read-only macOS report with private text replaced by local references. Check partial and sources before drawing conclusions.",
+			InputSchema: schema(map[string]any{"section": map[string]any{"type": "string", "enum": []string{"updates", "assets", "health", "beta"}}}, "section"),
+			Annotations: readOnly("Review macOS"),
+			call: func(ctx context.Context, args map[string]any) (string, error) {
+				section := argString(args, "section")
+				switch section {
+				case "updates", "assets", "health", "beta":
+					return runOmega(ctx, "mac", "review", section, "--report", "--share")
+				default:
+					return "", fmt.Errorf("unknown review section")
+				}
+			},
+		},
+		{
 			Name: "omega_disk_limits", Title: "Disk limits",
 			Description: "What each AI app and developer tool (Claude Code, Claude Desktop, ChatGPT/Codex, Grok, Docker, Cursor, Homebrew, Xcode...) takes on disk, how it is limited now, the recommended limit and what can be freed. Includes agent_usage with worktrees, transcripts, browsers and models per coding agent. JSON. Use the check ids with omega_set_limit and omega_apply_check.",
 			InputSchema: schema(map[string]any{}), Annotations: readOnly("Disk limits"),
@@ -199,7 +214,7 @@ func mcpTools() []mcpTool {
 		},
 		{
 			Name: "omega_free_space", Title: "Free space within the limits",
-			Description: "Removes the old versions updaters leave behind (Claude Code, Cursor's agent...) and empties the folders that are over the budget the user set (Claude Desktop's VM image, app caches, DerivedData), never while their app is open. With dry_run true (the default) it only lists what it would remove; call it again with dry_run false and the returned preview_id after user approval. A changed or expired selection needs a new review.",
+			Description: "Removes the old versions updaters leave behind (Claude Code, Cursor's agent...) and empties the folders that are over the budget the user set (Claude Desktop's VM image, app caches), never while their app is open. With dry_run true (the default) it only lists what it would remove; call it again with dry_run false and the returned preview_id after user approval. A changed or expired selection needs a new review.",
 			InputSchema: schema(map[string]any{"dry_run": map[string]any{"type": "boolean", "description": "Preview only (default true)"}, "preview_id": str("Single-use preview ID from this session, required for dry_run false")}),
 			Annotations: writes("Free space within the limits", true),
 			call:        approval.call,
@@ -324,6 +339,9 @@ var runOmega = func(ctx context.Context, args ...string) (string, error) {
 	cmd.WaitDelay = time.Second
 	err = cmd.Run()
 	text := out.text()
+	if err != nil && len(args) == 5 && args[0] == "mac" && args[1] == "review" && args[3] == "--report" && args[4] == "--share" && cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 2 && json.Valid([]byte(text)) {
+		return text, nil
+	}
 	if err != nil {
 		if text == "" {
 			return "", err

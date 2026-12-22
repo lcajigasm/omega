@@ -54,6 +54,7 @@ func rx(patterns ...string) []*regexp.Regexp {
 }
 
 var notUpkeepRules = []upkeepRule{
+	{what: "protected developer or keychain data", re: rx(`\b(?:rm|mv|unlink|find|trash)\b.*(?:deriveddata|\.dsym|\.xcarchive|/library/(?:developer/(?:xcode|coresimulator)|keychains))`, `\bsimctl\s+(?:delete|erase)\b`)},
 	{what: "what starts at login or runs in the background (login items, launch agents and daemons)", re: rx(
 		cmdStart+`launchctl\s+(?:unload|load|bootout|bootstrap|disable|enable|remove|kill|kickstart)\b`,
 		cmdStart+`sfltool\b`,

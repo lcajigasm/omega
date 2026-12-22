@@ -17,8 +17,8 @@ import (
 	"github.com/lcajigasm/omega/internal/devtools"
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/llm"
+	"github.com/lcajigasm/omega/internal/macrun"
 	"github.com/lcajigasm/omega/internal/policy"
-	"github.com/lcajigasm/omega/internal/runner"
 	"github.com/lcajigasm/omega/internal/safety"
 	"github.com/lcajigasm/omega/internal/steps"
 )
@@ -681,7 +681,7 @@ func cleanActionID(s string) string {
 func NewExecutor(opts Options) *Agent {
 	real := opts.Exec == nil
 	if real {
-		opts.Exec = runner.Run
+		opts.Exec = macrun.New()
 	}
 	if opts.Config == nil {
 		opts.Config = config.Default()

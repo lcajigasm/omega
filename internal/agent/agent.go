@@ -18,6 +18,7 @@ import (
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/llm"
 	"github.com/lcajigasm/omega/internal/macos"
+	"github.com/lcajigasm/omega/internal/macrun"
 	"github.com/lcajigasm/omega/internal/policy"
 	"github.com/lcajigasm/omega/internal/runner"
 	"github.com/lcajigasm/omega/internal/safety"
@@ -199,7 +200,7 @@ func New(p llm.Provider, opts Options) *Agent {
 	opts.Preapproved = false
 	real := opts.Exec == nil
 	if real {
-		opts.Exec = runner.Run
+		opts.Exec = macrun.New()
 	}
 	if opts.Provider == "" {
 		opts.Provider = p.Name()

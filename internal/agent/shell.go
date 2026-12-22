@@ -22,6 +22,10 @@ import (
 // about the next step.
 
 func (a *Agent) runShell(ctx context.Context, tool, command, reason string, risk safety.Risk, always bool) (string, error) {
+	return a.runShellBefore(ctx, tool, command, reason, risk, always, nil)
+}
+
+func (a *Agent) runShellBefore(ctx context.Context, tool, command, reason string, risk safety.Risk, always bool, before func() error) (string, error) {
 	// Organization deny is the same as a safety block: the command is not run.
 	// It never lowers a risk safety already assigned.
 	if a.opts.Config.CommandDenied(command) && risk < safety.Blocked {
@@ -32,6 +36,11 @@ func (a *Agent) runShell(ctx context.Context, tool, command, reason string, risk
 	}
 	if ok, why := a.authorize(ctx, tool, command, reason, risk, always); !ok {
 		return "", explained(errors.New(why))
+	}
+	if before != nil {
+		if err := before(); err != nil {
+			return "", err
+		}
 	}
 	if risk > safety.Safe {
 		// Something may change: what was measured before may no longer hold.
@@ -187,6 +196,25 @@ func toolRunCommand(ctx context.Context, a *Agent, in map[string]any) (string, e
 		why := i18n.T("agent.deny.unattended_settings", m[1])
 		a.emit(Event{Kind: EvDenied, Tool: "run_command", Command: visible(cmd), Reason: why})
 		return "", explained(errors.New(why))
+	}
+	// Local review JSON may contain paths, arguments and backup destinations.
+	// Only the shared export belongs in a model transcript.
+	for _, segment := range commandSegments(cmd) {
+		words := safety.AfterWrappers(segment)
+		if len(words) >= 3 && filepath.Base(words[0]) == "omega" && words[1] == "mac" && words[2] == "review" {
+			share := false
+			for _, arg := range words[3:] {
+				if arg == "--share" {
+					share = true
+				}
+				if strings.HasPrefix(arg, "--share=") {
+					share = arg == "--share=true"
+				}
+			}
+			if !share {
+				return "", fmt.Errorf("use omega mac review with --share to protect private data")
+			}
+		}
 	}
 	risk := safety.Classify(cmd)
 	always := safety.AlwaysConfirm(cmd) || (risk > safety.Safe && sensitiveCommand(cmd))

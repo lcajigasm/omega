@@ -1,6 +1,7 @@
 package macos
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -40,6 +41,13 @@ type Inventory struct {
 
 // Load reads the sections asked for (all when none is given).
 func Load(p *UserPolicy, sections ...string) (*Inventory, error) {
+	return load(p, true, sections...)
+}
+
+// StatusInventory never asks System Events for Automation consent.
+func StatusInventory(p *UserPolicy) (*Inventory, error) { return load(p, false) }
+
+func load(p *UserPolicy, interactive bool, sections ...string) (*Inventory, error) {
 	want := map[string]bool{}
 	for _, s := range sections {
 		want[s] = true
@@ -91,7 +99,7 @@ func Load(p *UserPolicy, sections ...string) (*Inventory, error) {
 	if needItems {
 		out := <-btm
 		inv.NoBTM = out == ""
-		inv.Items = Items(p, out)
+		inv.Items = itemsContext(context.Background(), p, out, Output, interactive)
 	}
 	if all || want["menubar"] {
 		inv.MenuBar = MenuBar(p, inv.Items)
@@ -468,9 +476,8 @@ func (inv *Inventory) reportPermissions(b *strings.Builder) {
 			fmt.Fprintf(b, "NOTE: the per-user privacy database is sealed on this macOS (moved under ProtectedSystem). "+
 				"Even with Full Disk Access, omega cannot list App Management, Files & Folders, Automation, Camera or Microphone. "+
 				"This is MANUAL-ONLY: do not plan perm-reset-all or row-by-row TCC edits (they often fail with "+
-				"\"no privacy entries\"). Path-keyed clutter such as dozens of identical \"node\" rows under App Management "+
-				"can only be cleared by hand in System Settings (%s) or, if the user insists, `tccutil reset SystemPolicyAppBundles` "+
-				"themselves. Active apps will ask again once. System-wide permissions below (Full Disk Access, Accessibility, "+
+				"\"no privacy entries\"). Path-keyed clutter such as identical \"node\" rows under App Management (SystemPolicyAppBundles) "+
+				"can only be reviewed individually in System Settings (%s). System-wide permissions below (Full Disk Access, Accessibility, "+
 				"Screen Recording, Input Monitoring) still come from the readable system database.\n",
 				PrivacyPane("SystemPolicyAppBundles"))
 		} else {
@@ -483,7 +490,7 @@ func (inv *Inventory) reportPermissions(b *strings.Builder) {
 	}
 	stale := inv.StalePermissions()
 	fmt.Fprintf(b, "%d entries, %d left over.\n", len(inv.Permissions), len(stale))
-	var autoGone int
+
 	manualByService := map[string][]Permission{}
 	var manualOrder []string
 	for _, x := range stale {
@@ -508,13 +515,7 @@ func (inv *Inventory) reportPermissions(b *strings.Builder) {
 			manualByService[s] = append(manualByService[s], x)
 			continue
 		}
-		if x.Verdict == Disable && x.Why == WhyGone {
-			autoGone++
-		}
 		fmt.Fprintf(b, "- %s — %s [%s] verdict=%s (%s%s) — change: perm-reset:%s\n", ServiceName(x.Service), x.Name, x.Client, x.Verdict, what, copies, x.ID())
-	}
-	if autoGone > 1 {
-		fmt.Fprintf(b, "- Batch shortcut: change perm-prune removes all %d dead binary entries from the user database in one pass.\n", autoGone)
 	}
 	for _, s := range manualOrder {
 		list := manualByService[s]
@@ -527,9 +528,7 @@ func (inv *Inventory) reportPermissions(b *strings.Builder) {
 		if len(active) > 0 {
 			activeNote = "active apps that also have it: " + strings.Join(active, ", ")
 		}
-		fmt.Fprintf(b, "- %s — %d SIP-protected system entries (%s) — MANUAL ONLY (System Settings → Privacy & Security → %s; %s). "+
-			"Guide the user with `omega mac permissions`, or open the pane once (%s), or offer perm-reset-all:%s ONLY if the user agrees to re-grant the active apps.\n",
-			ServiceName(s), len(list), strings.Join(names, ", "), ServiceName(s), activeNote, PrivacyPane(s), s)
+		fmt.Fprintf(b, "- %s — %d entries (%s) — MANUAL ONLY (System Settings → Privacy & Security → %s; %s). Guide the user with omega mac permissions (%s).\n", ServiceName(s), len(list), strings.Join(names, ", "), ServiceName(s), activeNote, PrivacyPane(s))
 	}
 	// Binaries that exist, grouped: several live copies under one name are
 	// worth explaining even though none is removed.
@@ -553,11 +552,9 @@ func (inv *Inventory) reportPermissions(b *strings.Builder) {
 		for _, x := range live[k] {
 			fmt.Fprintf(b, " %s;", x.Client)
 		}
-		b.WriteString(" (each change: perm-reset:<Service>:<path>)\n")
+		b.WriteString(" (review in System Settings)\n")
 	}
-	b.WriteString("Entries marked MANUAL ONLY cannot be removed by any tool: offer them together as one thing to finish by hand, not as changes that will be applied.\n")
-	b.WriteString("Removing an entry cannot be undone, but it is harmless: the app or binary asks again when it needs the permission. " +
-		"perm-reset-all:<Service> forgets a permission for every app; offer it only when single entries could not be removed.\n")
+	b.WriteString("Resets cannot be undone. Review MANUAL ONLY entries individually in System Settings. Never reset an entire service.\n")
 }
 
 func (inv *Inventory) reportApps(b *strings.Builder) {

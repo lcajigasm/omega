@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/lcajigasm/omega/internal/i18n"
+	"howett.net/plist"
 )
 
 // SystemOwner is the owner name of macOS's own shortcuts.
@@ -521,7 +522,7 @@ func (h Hotkey) sysWrite(enabled bool, c Combo) string {
 // appWrite quits the app, writes its preference and opens it again, so the
 // running app does not overwrite the change.
 func (h Hotkey) appWrite(value string) string {
-	return fmt.Sprintf("%s 2>/dev/null; sleep 1; defaults write %s %s %s; open -gb %s",
+	return fmt.Sprintf("%s 2>/dev/null; sleep 1; defaults write %s %s %s && open -gb %s",
 		osascript("quit app id "+appleScriptString(h.Bundle)), shellQuote(h.domain), shellQuote(h.prefKey), value, shellQuote(h.Bundle))
 }
 
@@ -538,10 +539,24 @@ func (h Hotkey) appValue(c Combo, enabled bool) string {
 	return ""
 }
 
+// Keep unknown keys and original plist types when restoring shortcuts.
+func originalDict(value map[string]any) string {
+	raw, err := plist.Marshal(value, plist.XMLFormat)
+	if err != nil {
+		return ""
+	}
+	xml := string(raw)
+	start, end := strings.Index(xml, "<dict"), strings.LastIndex(xml, "</plist>")
+	if start < 0 || end <= start {
+		return ""
+	}
+	return shellQuote(strings.TrimSpace(xml[start:end]))
+}
+
 // undoApp restores the app preference as it was.
 func (h Hotkey) undoApp() string {
 	if h.Assumed {
-		return fmt.Sprintf("%s 2>/dev/null; sleep 1; defaults delete %s %s; open -gb %s",
+		return fmt.Sprintf("%s 2>/dev/null; sleep 1; defaults delete %s %s && open -gb %s",
 			osascript("quit app id "+appleScriptString(h.Bundle)), shellQuote(h.domain), shellQuote(h.prefKey), shellQuote(h.Bundle))
 	}
 	switch v := h.raw.(type) {
@@ -550,30 +565,31 @@ func (h Hotkey) undoApp() string {
 	case string:
 		return h.appWrite("-string " + shellQuote(v))
 	case map[string]any:
-		return h.appWrite(fmt.Sprintf("-dict keyCode -int %d modifierFlags -int %d", asInt(v["keyCode"]), asInt(v["modifierFlags"])))
+		if original := originalDict(v); original != "" {
+			return h.appWrite(original)
+		}
 	}
 	return ""
 }
 
 func (h Hotkey) undoSys() string {
 	if h.sysRaw == nil {
-		def := Hotkey{sysID: h.sysID}
-		for _, s := range systemHotkeys {
-			if s.id == h.sysID {
-				c := mustCombo(s.combo)
-				if c == (Combo{}) {
-					return ""
-				}
-				return def.sysWrite(s.on, c)
-			}
-		}
+		// The original shortcut inherited the system default. Remove only
+		// our override and retain siblings edited after the change.
+		script := `ObjC.import('Foundation');function run(a){
+ const d=$.NSUserDefaults.alloc.initWithSuiteName("com.apple.symbolichotkeys"), k="AppleSymbolicHotKeys";
+ const items=d.dictionaryForKey(k).mutableCopy;
+ items.removeObjectForKey(a[0]);
+ if(items.count===0){d.removeObjectForKey(k)}else{d.setObjectForKey(items,k)}
+ if(!d.synchronize) throw Error("cannot synchronize shortcuts");
+ }`
+		return fmt.Sprintf("/usr/bin/osascript -l JavaScript -e %s -- %d && %s", shellQuote(script), h.sysID, activateSettings)
+	}
+	original := originalDict(h.sysRaw)
+	if original == "" {
 		return ""
 	}
-	c, ok := systemParams(h.sysRaw)
-	if !ok {
-		c = h.Combo
-	}
-	return h.sysWrite(asBool(h.sysRaw["enabled"]), c)
+	return fmt.Sprintf("defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys -dict-add %d %s && %s", h.sysID, original, activateSettings)
 }
 
 // manual is the change for a shortcut omega cannot write: it opens the app

@@ -101,10 +101,11 @@ type ScheduleStatus struct {
 	Details   string `json:"details"`
 }
 
+var macLaunchAgentLabel = "com.omega.maintenance"
+
 const (
-	macLaunchAgentLabel = "com.omega.maintenance"
-	systemdTimerName    = "omega-maintenance"
-	windowsTaskName     = "OmegaMaintenance"
+	systemdTimerName = "omega-maintenance"
+	windowsTaskName  = "OmegaMaintenance"
 )
 
 // ValidTask reports whether a command can be run by the scheduler.
@@ -143,6 +144,13 @@ func xmlEscape(s string) string {
 
 // Install registers background maintenance with the operating system.
 func Install(interval, task string, hour, minute int) error {
+	if goos == "darwin" {
+		lock, err := LockState("launchagent")
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
+	}
 	if interval == "" {
 		interval = "weekly"
 	}
@@ -283,11 +291,6 @@ func rotate(path string) error {
 	return err
 }
 
-// launchdLoaded asks launchd whether it has the job.
-func launchdLoaded() bool {
-	return run(context.Background(), "launchctl print "+runner.ShellQuote(launchdJob())+" >/dev/null 2>&1", 5*time.Second).ExitCode == 0
-}
-
 func installMacLaunchAgent(omegaPath, interval, task string, hour, minute int) error {
 	plistPath := macPlistPath()
 	if err := os.MkdirAll(filepath.Dir(plistPath), 0o755); err != nil {
@@ -336,33 +339,7 @@ func installMacLaunchAgent(omegaPath, interval, task string, hour, minute int) e
 </plist>`, macLaunchAgentLabel, xmlEscape(omegaPath), task, FlagScheduled, EnvScheduled, macCalendar(interval, hour, minute),
 		xmlEscape(filepath.Join(logs, "schedule.log")), xmlEscape(filepath.Join(logs, "schedule.err")))
 
-	if err := os.WriteFile(plistPath, []byte(content), 0o644); err != nil {
-		return err
-	}
-
-	// A job of the same name has to go before the new one is loaded.
-	// `launchctl load` is not used: it prints "Load failed" and still ends
-	// with status 0. bootstrap says when launchd refuses the job, and
-	// print confirms it is there.
-	ctx := context.Background()
-	had := run(ctx, "launchctl bootout "+runner.ShellQuote(launchdJob())+" 2>&1", 10*time.Second).ExitCode == 0
-	load := "launchctl bootstrap " + runner.ShellQuote(launchdDomain()) + " " + runner.ShellQuote(plistPath) + " 2>&1"
-	res := run(ctx, load, 10*time.Second)
-	if res.ExitCode != 0 && had {
-		// launchd may still be letting go of the old job.
-		time.Sleep(settle)
-		res = run(ctx, load, 10*time.Second)
-	}
-	if res.ExitCode != 0 || !launchdLoaded() {
-		// Without this the file would stay and Status would say "installed".
-		_ = os.Remove(plistPath)
-		detail := strings.TrimSpace(res.Output)
-		if detail == "" {
-			detail = "launchd does not list the job after loading it"
-		}
-		return fmt.Errorf("launchd did not accept the job: %s", detail)
-	}
-	return nil
+	return replaceAgent(content)
 }
 
 func systemdUnitPaths() (service, timer string) {
@@ -458,14 +435,19 @@ func Status() (*ScheduleStatus, error) {
 
 	switch goos {
 	case "darwin":
-		plistPath := macPlistPath()
-		if _, err := os.Stat(plistPath); err == nil {
-			st.Target = plistPath
-			if st.Installed = launchdLoaded(); st.Installed {
-				st.Details = "loaded in launchd as " + launchdJob()
-			} else {
-				st.Details = "the job file exists but launchd has not loaded it; run 'omega schedule install' again"
-			}
+		loaded, err := launchState()
+		if err != nil {
+			return st, err
+		}
+		st.Installed = loaded
+		if _, err := os.Lstat(macPlistPath()); err == nil {
+			st.Target = macPlistPath()
+			st.Details = "the job file exists but launchd has not loaded it; run 'omega schedule install' again"
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return st, err
+		}
+		if loaded {
+			st.Details = "loaded in launchd as " + launchdJob()
 		}
 	case "windows":
 		res := run(ctx, fmt.Sprintf(`schtasks /Query /TN "%s" 2>&1`, windowsTaskName), 3*time.Second)
@@ -493,6 +475,13 @@ func Status() (*ScheduleStatus, error) {
 
 // Uninstall removes the background daemon/timer.
 func Uninstall() error {
+	if goos == "darwin" {
+		lock, err := LockState("launchagent")
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
+	}
 	if err := uninstallJob(); err != nil {
 		return err
 	}
@@ -508,7 +497,15 @@ func uninstallJob() error {
 	}
 	switch goos {
 	case "darwin":
-		_ = run(ctx, "launchctl bootout "+runner.ShellQuote(launchdJob())+" 2>&1", 10*time.Second)
+		loaded, err := launchState()
+		if err != nil {
+			return err
+		}
+		if loaded {
+			if err := unloadAgent(); err != nil {
+				return err
+			}
+		}
 		return remove(macPlistPath())
 	case "windows":
 		_ = run(ctx, fmt.Sprintf(`schtasks /Delete /TN "%s" /F`, windowsTaskName), 3*time.Second)

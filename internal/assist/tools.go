@@ -265,7 +265,7 @@ func grok(e *env) Tool {
 			if err != nil {
 				return "", err
 			}
-			return "Grok caches: freed " + Human(freed), nil
+			return "Grok caches: processed " + Human(freed), nil
 		}
 		t.Checks = append(t.Checks, c)
 	}
@@ -543,7 +543,7 @@ func homebrew(e *env) Tool {
 		if err != nil {
 			return "", fmt.Errorf("brew cleanup: %v: %s", err, out)
 		}
-		return "brew cleanup --prune=all: freed " + Human(t.DataSize-size(cache)), nil
+		return "brew cleanup --prune=all: cache reduction " + Human(t.DataSize-size(cache)), nil
 	}
 	t.Checks = append(t.Checks, clean)
 	return t
@@ -563,12 +563,12 @@ func xcode(e *env) Tool {
 	dev := e.path("Library", "Developer")
 	t.Where = dev
 	derived := filepath.Join(dev, "Xcode", "DerivedData")
-	t.Checks = append(t.Checks, budget(e, "xcode.derived-data", "Xcode DerivedData",
-		"Build products and indexes of every project ever opened. Xcode builds them again; it never removes those of old projects.", dev, false, derived))
+	n := size(derived)
+	t.Checks = append(t.Checks, Check{ID: "xcode.derived-data", Title: "Xcode DerivedData", Kind: KindInfo, Disk: true, OK: true, Size: n, Current: Human(n), Why: "Review only. Command-line builds may still be active after Xcode closes. See omega mac review assets."})
 	if sims := filepath.Join(dev, "CoreSimulator", "Devices"); isDir(sims) {
 		t.DataSize = size(derived, sims)
 		t.Checks = append(t.Checks, Check{ID: "xcode.simulators", Title: "Simulator devices", Kind: KindInfo, Disk: true, OK: true, Size: size(sims),
-			Current: Human(size(sims)), Why: "`xcrun simctl delete unavailable` removes the devices of runtimes no longer installed; omega's maintenance runs it."})
+			Current: Human(size(sims)), Why: "`xcrun simctl delete unavailable` removes the devices of runtimes no longer installed; omega only reports them."})
 	}
 	return t
 }

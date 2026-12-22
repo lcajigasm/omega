@@ -5,8 +5,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"sync"
+
+	"github.com/lcajigasm/omega/internal/macpath"
 )
 
 // VolumeUsage counts regular files once per volume.
@@ -151,10 +154,24 @@ func (m *Meter) MeasureAlso(ctx context.Context, root string, also *Meter) int64
 			fail(e)
 			return nil
 		}
+		if runtime.GOOS == "darwin" && d.IsDir() {
+			fi, err := d.Info()
+			if err == nil {
+				err = macpath.Local(p, fi)
+			}
+			if err != nil {
+				fail(err)
+				return filepath.SkipDir
+			}
+		}
 		if d.Type().IsRegular() {
 			i, e := d.Info()
 			if e != nil {
 				fail(e)
+				return nil
+			}
+			if err := macpath.Local(p, i); err != nil {
+				fail(err)
 				return nil
 			}
 			if m.count(p, i) {
@@ -166,6 +183,17 @@ func (m *Meter) MeasureAlso(ctx context.Context, root string, also *Meter) int64
 		}
 		return nil
 	})
+	// Anchor at the selected root so its parent survives a move of the tree.
+	if info, err := os.Lstat(root); err == nil {
+		if id, ok := fileIDFrom(root, info); ok {
+			key := strconv.FormatUint(id.dev, 10)
+			m.mu.Lock()
+			if m.Volumes[key] != nil {
+				m.sample[key] = root
+			}
+			m.mu.Unlock()
+		}
+	}
 	return total
 }
 
@@ -219,7 +247,16 @@ func (m *Meter) Partial() bool {
 func (m *Meter) FreeSpace() map[string]int64 {
 	out := map[string]int64{}
 	for key, path := range m.sample {
-		if n, ok := Available(filepath.Dir(path)); ok {
+		dir := filepath.Dir(path)
+		info, err := os.Stat(dir)
+		if err != nil {
+			continue
+		}
+		id, ok := fileIDFrom(dir, info)
+		if !ok || strconv.FormatUint(id.dev, 10) != key {
+			continue
+		}
+		if n, ok := Available(dir); ok {
 			out[key] = n
 		}
 	}

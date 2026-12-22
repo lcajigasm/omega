@@ -175,8 +175,8 @@ var homePrefix = regexp.MustCompile(`^(~[\w.-]*|\$\{?HOME\}?|/Users/[^/]+|/home/
 // come back by themselves (caches, logs, build products, the Trash): a
 // deletion there is an ordinary dangerous command. Spotify is the
 // exception inside Caches: it keeps the offline downloads there.
-var regenerable = regexp.MustCompile(`^(\.Trash|\.local/share/Trash|Library/Caches|\.cache|Library/Logs|Library/Developer/Xcode/DerivedData|` +
-	`Library/Developer/Xcode/iOS DeviceSupport|Library/Developer/CoreSimulator/Caches|\.gradle/caches|\.gradle/daemon|\.npm/_cacache)/.`)
+var regenerable = regexp.MustCompile(`^(\.Trash|\.local/share/Trash|Library/Caches|\.cache|Library/Logs|` +
+	`\.gradle/caches|\.gradle/daemon|\.npm/_cacache)/.`)
 
 var keptInCaches = regexp.MustCompile(`(?i)^Library/Caches/com\.spotify\.client(/|$)`)
 

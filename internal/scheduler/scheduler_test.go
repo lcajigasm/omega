@@ -252,7 +252,14 @@ func TestSystemdQuote(t *testing.T) {
 // Task Scheduler passes no environment) and, where it can, the variable.
 // M8: and it runs at low priority.
 func TestScheduledFlagAndPriority(t *testing.T) {
-	ran := fake(t, "darwin", func(command string) runner.Result { return runner.Result{} })
+	ran := fake(t, "darwin", func(command string) runner.Result {
+		if strings.HasPrefix(command, "launchctl print") {
+			if _, err := os.Stat(macPlistPath()); os.IsNotExist(err) {
+				return runner.Result{ExitCode: 113}
+			}
+		}
+		return runner.Result{}
+	})
 	_ = ran
 	if err := Install("weekly", "clean", 3, 0); err != nil {
 		t.Fatal(err)

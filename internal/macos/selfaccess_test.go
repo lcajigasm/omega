@@ -208,11 +208,8 @@ func TestAskAutomation(t *testing.T) {
 
 	f.ran, f.osascript = nil, exitErr(1)
 	ok, err = AskAutomation("com.apple.Terminal", true)
-	if ok || err != nil {
-		t.Errorf("refused: %v %v", ok, err)
-	}
-	if len(f.ran) != 2 || f.ran[0] != "tccutil reset AppleEvents com.apple.Terminal" {
-		t.Errorf("the earlier answer is forgotten first: %v", f.ran)
+	if ok || err != errManual || len(f.ran) != 0 {
+		t.Errorf("broad Automation reset: %v %v %v", ok, err, f.ran)
 	}
 	if _, err := AskAutomation("not a bundle'", true); err == nil {
 		t.Error("a bad bundle id must not reach tccutil")

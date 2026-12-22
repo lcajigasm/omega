@@ -58,6 +58,12 @@ func TestAPFSAndRestrictedBuckets(t *testing.T) {
 		case "df":
 			return "fs total used available\ndisk 100 40 60 /", nil
 		case "diskutil":
+			if args[1] == "listSnapshots" {
+				if args[2] == "/" {
+					return encode(map[string]any{"Snapshots": []any{map[string]any{"Name": "update"}}}), nil
+				}
+				return encode(map[string]any{"Snapshots": []any{}}), nil
+			}
 			if args[0] == "info" {
 				return encode(map[string]any{"APFSContainerReference": "disk3", "PurgeableSpace": 200}), nil
 			}
@@ -76,6 +82,9 @@ func TestAPFSAndRestrictedBuckets(t *testing.T) {
 		return "", errors.New("unexpected")
 	}
 	r := Assess(context.Background())
+	if r.SystemSnapshots == nil || *r.SystemSnapshots != 1 || r.DataSnapshots == nil || *r.DataSnapshots != 0 {
+		t.Fatal("wrong snapshot count")
+	}
 	if r.MeasuredTotal != 10240 || r.VolumeFree != 60*1024 || r.LocalSnapshots != 1 || len(r.Restricted) != 1 || len(r.Shared) != 1 || r.Shared[0].CapacityInUse != 55 || r.ContainerFree == nil || *r.ContainerFree != 300 || r.Purgeable == nil || *r.Purgeable != 200 {
 		t.Fatalf("%+v", r)
 	}

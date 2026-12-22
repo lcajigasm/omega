@@ -219,6 +219,8 @@ func toolMacHistory(_ context.Context, a *Agent, _ map[string]any) (string, erro
 		n++
 		state := "can be reverted"
 		switch {
+		case e.Pending != "":
+			state = "pending " + e.Pending
 		case e.Undone:
 			state = "already reverted"
 		case e.Undo == "":
@@ -239,6 +241,9 @@ func toolMacUndo(ctx context.Context, a *Agent, in map[string]any) (string, erro
 		if journalID(e) != id {
 			continue
 		}
+		if e.Pending != "" {
+			return "", fmt.Errorf("pending %s; verify manually", e.Pending)
+		}
 		if e.Undone {
 			return "", fmt.Errorf("that change was already reverted")
 		}
@@ -255,7 +260,7 @@ func toolMacUndo(ctx context.Context, a *Agent, in map[string]any) (string, erro
 		if safety.Classify(e.Undo) == safety.Blocked {
 			risk = safety.Blocked
 		}
-		out, err := a.runShell(ctx, "mac_undo", e.Undo, i18n.T("mac.undoing", e.Title), risk, safety.AlwaysConfirm(e.Undo))
+		out, err := a.runShellBefore(ctx, "mac_undo", e.Undo, i18n.T("mac.undoing", e.Title), risk, safety.AlwaysConfirm(e.Undo), e.BeginUndo)
 		if err != nil {
 			return "", err
 		}
@@ -265,7 +270,7 @@ func toolMacUndo(ctx context.Context, a *Agent, in map[string]any) (string, erro
 				macos.ForgetBTM()
 			}
 			if err := macos.MarkUndone(map[time.Time]bool{e.Time: true}); err != nil {
-				out += "\n(reverted, but the journal could not be updated: " + err.Error() + ")"
+				return "", fmt.Errorf("reverted, but the journal could not be updated: %w", err)
 			}
 		}
 		return out, nil

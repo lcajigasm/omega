@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/lcajigasm/omega/internal/macpath"
 )
 
 // Snapshot binds a mutation to a filesystem object and its entire tree.
@@ -26,12 +28,29 @@ func inspect(ctx context.Context, root string) (*Snapshot, int64, os.FileInfo, e
 	if err := ctx.Err(); err != nil {
 		return nil, 0, nil, err
 	}
-	err := filepath.Walk(root, func(path string, fi os.FileInfo, err error) error {
+	parent, err := filepath.EvalSymlinks(filepath.Dir(root))
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	resolved := filepath.Join(parent, filepath.Base(root))
+	err = filepath.Walk(root, func(path string, fi os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		canonical := resolved + path[len(root):]
+		if err := macpath.Mutable(canonical); err != nil {
+			return err
+		}
+		if err := macpath.Local(canonical, fi); err != nil {
+			return err
+		}
+		if top != nil {
+			if err := macpath.SameVolume(top, fi); err != nil {
+				return err
+			}
 		}
 		id, err := identity(path, fi)
 		if err != nil {
@@ -55,7 +74,7 @@ func inspect(ctx context.Context, root string) (*Snapshot, int64, os.FileInfo, e
 		if !fi.Mode().IsRegular() {
 			return fmt.Errorf("unsupported file type at %q", path)
 		}
-		f, err := os.Open(path)
+		f, err := macpath.OpenLocal(path)
 		if err != nil {
 			return err
 		}

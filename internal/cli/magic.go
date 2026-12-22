@@ -362,7 +362,7 @@ func accessToPreflight(c macos.AccessCheck, required bool) ui.PreflightItem {
 		Required: required,
 		Fixable:  magicFixable(c),
 		CanOpen:  true,
-		CanReset: c.Holder.Client != "" && !c.Holder.IsPath,
+		CanReset: canResetAccess(c),
 		Holder:   holderTitle(c.Holder),
 		Path:     path,
 		Why:      i18n.T(c.Why),
@@ -405,7 +405,10 @@ func fixMagicPreflightItem(it ui.PreflightItem, checks []macos.AccessCheck, aske
 	}
 	if c.Service == "AppleEvents" && c.Holder.Current {
 		reset := (c.Asked && c.State == macos.AccessMissing) || askedAuto[c.ID()]
-		granted, err := macAccessAsk(c.Holder.Client, reset)
+		if reset {
+			return c.Holder.Name + " → System Events", macAccessOpen(c.Service)
+		}
+		granted, err := macAccessAsk(c.Holder.Client, false)
 		if err != nil {
 			return "", err
 		}
@@ -499,11 +502,15 @@ func openMagicPreflightItem(it ui.PreflightItem, checks []macos.AccessCheck, f r
 	return openAccessPaneAndReveal(c)
 }
 
+func canResetAccess(c macos.AccessCheck) bool {
+	return c.Holder.Client != "" && !c.Holder.IsPath && c.Service != "AppleEvents" && c.Service != "SystemPolicyAllFiles" && c.Target == ""
+}
+
 // resetMagicPreflightItem handles 'x': runs tccutil reset <Service> <bundle>
 // so macOS forgets a previous decision and can prompt or be re-granted cleanly.
 func resetMagicPreflightItem(it ui.PreflightItem, checks []macos.AccessCheck, askedAuto, grantedAuto map[string]bool) (string, error) {
 	c, ok := findAccessCheck(it.ID, checks)
-	if !ok || c.Holder.Client == "" || c.Holder.IsPath {
+	if !ok || !canResetAccess(c) {
 		return "", nil
 	}
 	if err := macAccessReset(c.Service, c.Holder.Client); err != nil {

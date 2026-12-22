@@ -20,6 +20,7 @@ func preference(c Change, domain, key string) Change {
 
 func (h Hotkey) guarded(c Change) Change {
 	if h.sysID != 0 {
+		c.Subkey = fmt.Sprint(h.sysID)
 		return preference(c, "com.apple.symbolichotkeys", "AppleSymbolicHotKeys")
 	}
 	return preference(c, h.domain, h.prefKey)
@@ -29,11 +30,18 @@ func protectUndo(c Change) (Change, error) {
 	if c.Domain == "" || c.Undo == "" {
 		return c, nil
 	}
-	data, err := Output("/usr/bin/defaults", "read", c.Domain, c.Key)
+	read := "/usr/bin/defaults read " + shellQuote(c.Domain) + " " + shellQuote(c.Key)
+	var data []byte
+	var err error
+	if c.Subkey != "" {
+		read = "/usr/bin/defaults export " + shellQuote(c.Domain) + " - | /usr/bin/plutil -extract " + shellQuote(c.Key+"."+c.Subkey) + " xml1 -o - -"
+		data, err = Output("/bin/sh", "-c", read)
+	} else {
+		data, err = Output("/usr/bin/defaults", "read", c.Domain, c.Key)
+	}
 	if err != nil {
 		return c, fmt.Errorf("cannot verify preference after change: %w", err)
 	}
-	read := "/usr/bin/defaults read " + shellQuote(c.Domain) + " " + shellQuote(c.Key)
 	c.Undo = fmt.Sprintf("[ \"$(%s | /usr/bin/shasum -a 256)\" = '%x  -' ] || { echo 'Preference changed since apply; keeping current value' >&2; exit 1; }; ", read, sha256.Sum256(data)) + c.Undo
 	return c, nil
 }

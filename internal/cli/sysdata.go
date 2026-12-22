@@ -30,6 +30,17 @@ func diskSystemDataCmd() *cobra.Command {
 			r := ui.NewReport(w)
 			r.Title("omega disk system-data", i18n.T("sysdata.title"))
 			r.Blank()
+			if rep.ContainerFree != nil {
+				r.Line("Data APFS container available · " + ui.Bytes(*rep.ContainerFree))
+			}
+			for _, v := range []struct {
+				path  string
+				count *int
+			}{{"/", rep.SystemSnapshots}, {"/System/Volumes/Data", rep.DataSnapshots}} {
+				if v.count != nil {
+					r.Line(i18n.T("sysdata.apfs_count", v.path, *v.count))
+				}
+			}
 			if rep.VolumeTotal > 0 {
 				r.Line(i18n.T("sysdata.volume", ui.Bytes(rep.VolumeFree), ui.Bytes(rep.VolumeTotal)))
 			}

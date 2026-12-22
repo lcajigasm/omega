@@ -404,8 +404,7 @@ func RevealInFinder(path string) error {
 // AskAutomation sends System Events a harmless Apple event (its own name)
 // so macOS shows its Automation dialog for the app running omega. It waits
 // until the user answers and reports whether the event went through. When
-// the user already said no, macOS does not ask again until reset is true:
-// then the earlier answers of this app about Automation are forgotten first.
+// a reset would affect multiple destinations, direct the user to Settings.
 func AskAutomation(bundle string, reset bool) (bool, error) {
 	if reset && bundle != "" {
 		if err := ForgetAnswer("AppleEvents", bundle); err != nil {

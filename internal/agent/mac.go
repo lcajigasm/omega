@@ -83,11 +83,11 @@ func toolMacInventory(_ context.Context, a *Agent, in map[string]any) (string, e
 const unattendedPersonal = "UNATTENDED RUN: the Dock, the menu bar, keyboard shortcuts and the installed apps are how the user arranged " +
 	"this Mac, not maintenance. Report what stands out there, but do not offer or apply changes to them: mac_change rejects them and " +
 	"mac_policy saves nothing. Removing apps, turning off login and background items and resetting every permission are refused too: " +
-	"list them as suggestions. Stale privacy entries and leftovers of removed apps are still yours to tidy."
+	"list them as suggestions. Leave stale privacy entries and app leftovers for interactive review."
 
 // unattendedRefused reports a change an unattended run never applies.
 func unattendedRefused(id string) bool {
-	for _, p := range []string{"app-remove:", "disable:", "perm-reset-all:"} {
+	for _, p := range []string{"app-remove:", "disable:", "enable:", "perm-reset-all:", "perm-reset:", "perm-prune", "leftover-trash:"} {
 		if strings.HasPrefix(id, p) {
 			return true
 		}
@@ -137,28 +137,33 @@ func toolMacChange(ctx context.Context, a *Agent, in map[string]any) (string, er
 	if err != nil {
 		return "", err
 	}
-	// The changes are journaled and reversible; those that need sudo, remove
-	// an app or forget a permission for every app count as dangerous.
+	// The changes are journaled. Those that need sudo, remove
+	// an app or forget a privacy decision count as dangerous.
 	// Turning off a login or background item stops software the user
 	// installed from running: the user approves it.
 	risk := safety.Normal
-	if c.Sudo() || strings.HasPrefix(id, "app-remove:") || strings.HasPrefix(id, "perm-reset-all:") || strings.HasPrefix(id, "disable:") {
+	if c.Sudo() || strings.HasPrefix(id, "app-remove:") || strings.HasPrefix(id, "perm-reset") || strings.HasPrefix(id, "disable:") {
 		risk = safety.Dangerous
 	}
 	reason := c.Title
 	if r := getString(in, "reason"); r != "" {
 		reason += " · " + r
 	}
-	out, err := a.runShell(ctx, "mac_change", c.Command, reason, risk, false)
+	var entry macos.Entry
+	out, err := a.runShellBefore(ctx, "mac_change", c.Command, reason, risk, false, func() error {
+		var beginErr error
+		entry, beginErr = macos.Begin(c)
+		return beginErr
+	})
 	if err != nil {
 		return "", err
 	}
 	a.macInv = nil // the system changed: read it again next time
 	if strings.Contains(out, "not removed by omega") {
 		out += "\nNothing changed: omega opened the pane instead. In your summary, list this as left for the user; do not say it was done."
-	} else if strings.HasPrefix(out, "exit_code: 0\n") {
-		if err := macos.Record(c); err != nil {
-			out += "\n(could not record the change for undo: " + err.Error() + ")"
+	} else if strings.HasPrefix(out, "exit_code: 0\n") || c.KeepsUndoOnFailure() {
+		if err := entry.Complete(); err != nil {
+			return "", fmt.Errorf("change pending journal verification: %w", err)
 		} else if c.Undo != "" {
 			out += "\nRecorded: the user can revert it with `omega mac undo`."
 		}

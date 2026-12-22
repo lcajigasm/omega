@@ -67,12 +67,12 @@ func TestSystemWidePermissionsAreManual(t *testing.T) {
 		t.Errorf("system-wide leftover: %+v", c)
 	}
 	mine := Permission{Service: "kTCCServiceCamera", Client: "/gone/node", Name: "node", IsPath: true, Missing: true}
-	if c := mine.ResetChange(); !strings.Contains(c.Command, "mac op perm-reset") || c.Manual != "" {
+	if c := mine.ResetChange(); strings.Contains(c.Command, "mac op perm-reset") || c.Manual == "" {
 		t.Errorf("the user's own database is still edited by omega: %+v", c)
 	}
 	installed := Permission{Service: "kTCCServiceAccessibility", Client: "com.example.app", System: true}
-	if installed.ManualOnly() {
-		t.Error("tccutil can reset an installed app")
+	if !installed.ManualOnly() {
+		t.Error("system decisions must be manual")
 	}
 }
 

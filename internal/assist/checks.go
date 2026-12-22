@@ -55,7 +55,7 @@ func budget(e *env, id, title, why, root string, oldest bool, dirs ...string) Ch
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("%s: freed %s", title, Human(freed)), nil
+		return fmt.Sprintf("%s: processed %s", title, Human(freed)), nil
 	}
 	return c
 }
@@ -75,7 +75,7 @@ func cleanup(id, title, why, root string, paths []string) Check {
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("%s: freed %s", title, Human(freed)), nil
+		return fmt.Sprintf("%s: processed %s", title, Human(freed)), nil
 	}
 	return c
 }
@@ -93,7 +93,7 @@ func caches(id, name, data string) Check {
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("%s caches: freed %s", name, Human(freed)), nil
+		return fmt.Sprintf("%s caches: processed %s", name, Human(freed)), nil
 	}
 	return c
 }

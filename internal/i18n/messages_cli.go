@@ -625,13 +625,12 @@ var cliMessages = map[string][]string{
 		"Apps prüfen, die du nicht mehr öffnest, reine Intel-Apps und Reste entfernter Apps",
 		"Revê as apps que já não abres, as que são só Intel e os restos de apps removidas",
 	},
-	"cmd.mac_permissions_more": {
-		"Remove privacy permissions left behind by binaries and apps that are gone",
-		"Quita los permisos de privacidad que dejaron binarios y apps que ya no existen",
-		"Retirer les autorisations de confidentialité laissées par des binaires et apps disparus",
-		"Datenschutz-Berechtigungen entfernen, die verschwundene Programme und Apps hinterlassen haben",
-		"Remove as permissões de privacidade deixadas por binários e apps que já não existem",
-	},
+
+	"cmd.mac_permissions_more": {"Review stale permissions. Only a verified, individual app decision can be reset.",
+		"Revisa permisos obsoletos. Solo se puede restablecer una decisión individual verificable de una app.",
+		"Examinez les autorisations obsolètes. Seule une décision individuelle vérifiable peut être réinitialisée.",
+		"Veraltete Berechtigungen prüfen. Nur einzelne überprüfbare App-Entscheidungen lassen sich zurücksetzen.",
+		"Revê permissões obsoletas. Só é possível repor uma decisão individual verificável de uma app."},
 	"cmd.setup_more": {
 		"Wizard: pick a provider, store the API key and choose a model",
 		"Asistente: elegir proveedor, guardar la API key y escoger modelo",

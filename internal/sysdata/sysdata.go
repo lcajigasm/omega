@@ -19,18 +19,20 @@ import (
 
 // Report separates measured buckets from the opaque Settings figure.
 type Report struct {
-	Shared         []SharedVolume `json:"shared_volumes,omitempty"`
-	ContainerFree  *int64         `json:"container_free_bytes,omitempty"`
-	Purgeable      *int64         `json:"purgeable_bytes,omitempty"`
-	Restricted     []string       `json:"restricted_paths,omitempty"`
-	OS             string         `json:"os"`
-	VolumeFree     int64          `json:"volume_free_bytes,omitempty"`
-	VolumeTotal    int64          `json:"volume_total_bytes,omitempty"`
-	Measured       []Bucket       `json:"measured"`
-	MeasuredTotal  int64          `json:"measured_total_bytes"`
-	LocalSnapshots int            `json:"local_snapshots,omitempty"`
-	SnapshotNote   string         `json:"snapshot_note,omitempty"`
-	Honesty        []string       `json:"honesty"`
+	Shared          []SharedVolume `json:"shared_volumes,omitempty"`
+	ContainerFree   *int64         `json:"container_free_bytes,omitempty"`
+	Purgeable       *int64         `json:"purgeable_bytes,omitempty"`
+	Restricted      []string       `json:"restricted_paths,omitempty"`
+	OS              string         `json:"os"`
+	VolumeFree      int64          `json:"volume_free_bytes,omitempty"`
+	VolumeTotal     int64          `json:"volume_total_bytes,omitempty"`
+	Measured        []Bucket       `json:"measured"`
+	MeasuredTotal   int64          `json:"measured_total_bytes"`
+	SystemSnapshots *int           `json:"system_apfs_snapshots,omitempty"`
+	DataSnapshots   *int           `json:"data_apfs_snapshots,omitempty"`
+	LocalSnapshots  int            `json:"local_snapshots,omitempty"`
+	SnapshotNote    string         `json:"snapshot_note,omitempty"`
+	Honesty         []string       `json:"honesty"`
 }
 
 // Bucket is one measured contributor.
@@ -67,6 +69,8 @@ func Assess(ctx context.Context) Report {
 	home, _ := userHome()
 	r.VolumeFree, r.VolumeTotal = volume(ctx, "/")
 	r.inspectAPFS(ctx)
+	r.SystemSnapshots = apfsCount(ctx, "/")
+	r.DataSnapshots = apfsCount(ctx, "/System/Volumes/Data")
 	if home == "" {
 		r.Honesty = append(r.Honesty, "Home unavailable")
 		return r
@@ -102,7 +106,7 @@ func Assess(ctx context.Context) Report {
 	r.Honesty = append(r.Honesty, fmt.Sprintf("Measured %d bytes vs %d available bytes. APFS clones can share blocks. Measured sizes are not reclaimable estimates. Cloud storage roots are excluded.", r.MeasuredTotal, r.VolumeFree))
 	r.LocalSnapshots, r.SnapshotNote = snapshots(ctx)
 	if r.LocalSnapshots > 0 {
-		r.Honesty = append(r.Honesty, fmt.Sprintf("%d local Time Machine snapshots are present; they inflate System Data until macOS purges them (tmutil deletelocalsnapshots)", r.LocalSnapshots))
+		r.Honesty = append(r.Honesty, fmt.Sprintf("%d local Time Machine snapshots are present; their reclaimable space is unknown", r.LocalSnapshots))
 	}
 	return r
 }
@@ -203,6 +207,24 @@ func (r *Report) inspectAPFS(ctx context.Context) {
 	r.Honesty = append(r.Honesty, "Shared volume inventory unavailable")
 }
 
+// Count per volume. Time Machine snapshots may already be included.
+func apfsCount(ctx context.Context, volume string) *int {
+	raw, err := runCmd(ctx, "diskutil", "apfs", "listSnapshots", volume, "-plist")
+	if err != nil {
+		return nil
+	}
+	var doc map[string]any
+	if _, err = plist.Unmarshal([]byte(raw), &doc); err != nil {
+		return nil
+	}
+	snapshots, ok := doc["Snapshots"].([]any)
+	if !ok {
+		return nil
+	}
+	n := len(snapshots)
+	return &n
+}
+
 func snapshots(ctx context.Context) (int, string) {
 	out, err := runCmd(ctx, "tmutil", "listlocalsnapshots", "/")
 	if err != nil {
@@ -214,5 +236,14 @@ func snapshots(ctx context.Context) (int, string) {
 			n++
 		}
 	}
-	return n, "Local snapshots are managed by macOS; deleting them frees System Data but shortens local backup history"
+	return n, "Local snapshots are managed by macOS; deletion shortens local backup history"
+}
+
+// DataContainerFree samples only the Data container, without walking user files.
+func DataContainerFree(ctx context.Context) *int64 {
+	var report Report
+	if goos == "darwin" {
+		report.inspectAPFS(ctx)
+	}
+	return report.ContainerFree
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/lcajigasm/omega/internal/customsteps"
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/llm"
+	"github.com/lcajigasm/omega/internal/macrun"
 	"github.com/lcajigasm/omega/internal/runner"
 	"github.com/lcajigasm/omega/internal/secrets"
 	"github.com/lcajigasm/omega/internal/steps"
@@ -629,7 +630,8 @@ func stepsCmd() *cobra.Command {
 			r.tty = stdinIsTerminal()
 			r.confirm = askYesNo
 			r.sudo = su.need
-			r.exec = runner.Run
+			r.ctx = cmd.Context()
+			r.exec = macrun.New()
 			return r.run(args)
 		},
 	}
@@ -714,6 +716,7 @@ func writeSteps(w io.Writer, cfg *config.Config, sf stepFilter) {
 // stepsRun is one `omega steps run`: the flags, who answers and how a
 // command is started.
 type stepsRun struct {
+	ctx         context.Context
 	yes, dryRun bool
 	cfg         *config.Config
 	out         io.Writer
@@ -730,6 +733,9 @@ type stepsRun struct {
 // is skipped, said, and the command fails. A script must not read a step
 // that did not run as done.
 func (r stepsRun) run(ids []string) error {
+	if r.ctx == nil {
+		r.ctx = context.Background()
+	}
 	timeout, err := time.ParseDuration(r.cfg.Timeout)
 	if err != nil {
 		return err
@@ -746,7 +752,7 @@ func (r stepsRun) run(ids []string) error {
 			fmt.Fprintln(r.out, rep.Glyph(ui.MarkOff)+" "+i18n.T("steps.not_installed", id))
 			continue
 		}
-		if !r.cfg.AllowsStep(s.ID) {
+		if !r.cfg.AllowsStep(s.ID) || (s.OS == "darwin" && r.cfg.Skipped(s.ID)) {
 			skipped++
 			fmt.Fprintln(r.out, rep.Glyph(ui.MarkSkip)+" "+i18n.T("policy.denied_step", id))
 			continue
@@ -777,7 +783,7 @@ func (r stepsRun) run(ids []string) error {
 		if err := r.sudo(s.Command); err != nil {
 			return err
 		}
-		res := r.exec(context.Background(), s.Command, timeout, func(l string) { fmt.Fprintln(r.out, "  "+rep.Faint("│")+" "+l) })
+		res := r.exec(r.ctx, s.Command, timeout, func(l string) { fmt.Fprintln(r.out, "  "+rep.Faint("│")+" "+l) })
 		if res.ExitCode != 0 {
 			failed++
 			fmt.Fprintln(r.out, "  "+rep.Glyph(ui.MarkErr)+" "+rep.Err(i18n.T("steps.failed", id, res.ExitCode)))
