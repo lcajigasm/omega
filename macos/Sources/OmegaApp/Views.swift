@@ -57,7 +57,7 @@ struct RootView: View {
                         }
 
                         HStack {
-                            Text("v\(info.version)")
+                            Text(info.version)
                                 .font(.caption2)
                                 .foregroundStyle(.tertiary)
                             Spacer()
@@ -161,6 +161,62 @@ struct RootView: View {
             }
         }
         .tag(item)
+    }
+}
+
+private struct CompareModelsView: View {
+    @EnvironmentObject private var state: AppState
+    @State private var selected: ModelReview.Finding?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(state.t("gui.review.title", fallback: "Compare models")).font(.headline)
+            Text(state.t("gui.review.hint", fallback: "")).font(.callout).foregroundStyle(.secondary)
+            HStack {
+                TextField("openai:gpt-5.4-mini, anthropic:claude-sonnet-5-5", text: $state.reviewers)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(state.reviewing)
+                    .onChange(of: state.reviewers) { _ in state.review = nil }
+                if state.reviewing {
+                    ProgressView().controlSize(.small)
+                    Button(state.t("gui.stop", fallback: "Stop")) { Task { await state.stopSession() } }
+                } else {
+                    Button(state.t("gui.review.title", fallback: "Compare models")) { Task { await state.runReview() } }
+                        .disabled(state.sessionRunning || state.reviewers.isEmpty)
+                }
+            }
+            if !state.reviewStatus.isEmpty { Text(state.reviewStatus).textSelection(.enabled) }
+            if let review = state.review {
+                if let failed = review.failed {
+                    Text(state.t("gui.review.failed", fallback: "Unavailable") + " · " + failed.joined(separator: ", ")).foregroundStyle(.orange)
+                }
+                if review.findings.isEmpty { Text(state.t("gui.review.empty", fallback: "No findings")) }
+                ForEach(review.findings, id: \.action) { item in
+                    Divider()
+                    Text("\(item.votes.count)/\(review.requested) · \(item.action)").fontWeight(.medium)
+                    Text(item.votes.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                    if let command = item.command, item.ticket != nil && !state.dryRun {
+                        DisclosureGroup(state.t("gui.cfg.apply", fallback: "Apply")) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                ScrollView { Text(command).font(.system(.caption, design: .monospaced)).textSelection(.enabled) }
+                                    .frame(maxHeight: 140)
+                                Button(state.t("gui.approve", fallback: "Run")) { selected = item }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+        .alert(state.t("gui.review.bulk", fallback: "Update all eligible packages?"),
+               isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } }),
+               presenting: selected) { item in
+            Button(state.t("gui.deny", fallback: "Cancel"), role: .cancel) {}
+            Button(state.t("gui.approve", fallback: "Run")) {
+                if let ticket = item.ticket { Task { await state.runReview(ticket: ticket) } }
+            }
+        } message: { item in Text(item.action) }
     }
 }
 
@@ -304,6 +360,8 @@ struct HomeView: View {
                     }
                 }
 
+                if state.info?.demo == false { CompareModelsView() }
+
                 VStack(alignment: .leading, spacing: 10) {
                     Text(state.t("gui.home.ask_title", fallback: "Ask anything"))
                         .font(.headline)
@@ -320,6 +378,7 @@ struct HomeView: View {
                         Text(state.t("gui.dry_run", fallback: "Dry run (make no changes)"))
                     }
                     .toggleStyle(.checkbox)
+                    .disabled(state.reviewing)
                 }
             }
             .padding(28)

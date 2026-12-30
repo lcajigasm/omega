@@ -279,8 +279,8 @@ func (d *detRun) listed(ctx context.Context, c steps.Step) (int, bool) {
 	if res.ExitCode != 0 || res.TimedOut || ctx.Err() != nil {
 		return 0, false
 	}
-	n := outdatedCount(c.ID, res.Output)
-	if n == 0 && !nothingListed(res.Output) {
+	n, known := parseOutdated(c.ID, res.Output)
+	if !known || (n == 0 && !nothingListed(res.Output)) {
 		return 0, false
 	}
 	return n, true

@@ -307,3 +307,20 @@ func TestConcurrentDispatch(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewDispatchRejectsInvalidRequests(t *testing.T) {
+	for _, tc := range []struct {
+		method, params string
+		demo           bool
+	}{
+		{"CompareModels", `[["openai:test"],false]`, false},
+		{"CompareModels", `[["openai:test","custom:test"],false]`, true},
+		{"CompareModels", `[["openai:test","custom:test"]]`, false},
+		{"ApplyReviewed", `["brew"]`, false},
+	} {
+		a := guiapp.New(tc.demo)
+		if _, err := dispatch(a, tc.method, json.RawMessage(tc.params)); err == nil || a.Busy() {
+			t.Fatal(tc)
+		}
+	}
+}

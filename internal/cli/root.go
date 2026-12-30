@@ -67,19 +67,21 @@ func (f runFlags) context() context.Context {
 func (f runFlags) stopped() bool { return f.context().Err() != nil }
 
 type runFlags struct {
-	ctx        context.Context
-	provider   string
-	model      string
-	effort     string
-	yes        bool
-	noTUI      bool
-	dryRun     bool
-	sudo       bool
-	prompt     string
-	once       bool
-	stage      bool // a stage of the guided run: it ends when the model does
-	unattended bool // omega full --unattended: nobody answers anything
-	ultra      bool // a stage of omega ultra: deeper, on stronger models, every change asked
+	observations *observations
+	reviewers    []string
+	ctx          context.Context
+	provider     string
+	model        string
+	effort       string
+	yes          bool
+	noTUI        bool
+	dryRun       bool
+	sudo         bool
+	prompt       string
+	once         bool
+	stage        bool // a stage of the guided run: it ends when the model does
+	unattended   bool // omega full --unattended: nobody answers anything
+	ultra        bool // a stage of omega ultra: deeper, on stronger models, every change asked
 	// audit is the plan of omega ultra's audit: the stage changes nothing
 	// and puts every change it recommends in it.
 	audit          *agent.Plan
@@ -186,7 +188,7 @@ func Execute(v string) error {
 	} else {
 		Init(v)
 	}
-	var f runFlags
+	f := runFlags{observations: &observations{}}
 	root := newRoot(&f)
 	// A unique start of a command is enough: omega doc, omega mac perm.
 	cobra.EnablePrefixMatching = true
@@ -202,7 +204,7 @@ func Execute(v string) error {
 		err = exitCode(agent.ExitCancelled)
 	}
 	if cmd != nil && cmd.Name() != "local" {
-		recordLocalHistory(cmd.Name(), started, err)
+		recordLocalHistory(cmd.Name(), started, err, f.observations)
 	}
 	if config.Scheduled() && cmd != nil && scheduler.ValidTask(cmd.Name()) {
 		if saveErr := recordScheduledRun(cmd.Name(), started, err); saveErr != nil {
@@ -634,6 +636,9 @@ func taskCmd(f *runFlags, task string) *cobra.Command {
 		},
 	}
 	bindRunFlags(c.Flags(), f)
+	if task == agent.TaskAnalyze {
+		c.Flags().StringSliceVar(&f.reviewers, "reviewer", nil, "Rank local findings with provider:model[@KEY_SLOT] (repeat up to four times)")
+	}
 	return c
 }
 
@@ -698,6 +703,12 @@ func prepareRun(task string, f runFlags) (*run, error) {
 	// whoever starts it.
 	if task == agent.TaskUltra && f.prompt == "" {
 		f.ultra, f.auto, f.yes = true, false, false
+	}
+	if !f.demo && f.prompt == "" {
+		prompt += recentEvidence(cfg.Profile)
+		if task == agent.TaskAnalyze {
+			prompt += "\nBatch independent read-only checks in one turn. Rank actionable findings by impact, cite current evidence and uncertainty, and give a verification step. A failed check is not proof of a fault."
+		}
 	}
 	if f.auto {
 		prompt += agent.AutoSuffix
@@ -822,6 +833,10 @@ func (r *run) agent(interactive, demoInteractive bool, sudoPassword string) *age
 		Ultra:      r.f.ultra && !r.f.unattended,
 		Audit:      r.f.audit,
 	}
+	if r.f.observations != nil && !r.f.demo {
+		opts.OnStep = r.f.observations.add
+		opts.OnFinish = r.f.observations.finish
+	}
 	if opts.Ultra {
 		// Every change is put to the person, whatever the approval policy
 		// says and whatever was given on the command line.
@@ -919,6 +934,12 @@ func withHooks(task string, f runFlags, run func() error) error {
 func runTask(task string, f runFlags) error {
 	if err := f.validateMode(); err != nil {
 		return usageErr(nil, err.Error())
+	}
+	if len(f.reviewers) > 0 {
+		if task != agent.TaskAnalyze || f.prompt != "" || f.noAI || f.demo || config.Scheduled() || f.maxCost != 0 || f.provider != "" || f.model != "" || f.quiet {
+			return usageErr(nil, "--reviewer requires plain analyze without --no-ai, --demo, --quiet, --provider, --model or --max-cost")
+		}
+		return detTask(task, f)
 	}
 	if f.deterministic() {
 		// The built-in steps change the machine outside any session.
@@ -1044,6 +1065,12 @@ func providerNames() string {
 // withholdProviderKeys keeps every provider's API key variable away from the
 // commands omega runs. omega reads them itself, from its own environment.
 func withholdProviderKeys() {
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		if strings.HasPrefix(name, "OMEGA_") && strings.Contains(name, "_API_KEY_") {
+			runner.Withhold(name)
+		}
+	}
 	for _, name := range secrets.AllEnvVars() {
 		runner.Withhold(name)
 	}

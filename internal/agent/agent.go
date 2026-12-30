@@ -48,6 +48,9 @@ type ExecFunc func(ctx context.Context, command string, timeout time.Duration, o
 
 // Options configure a run.
 type Options struct {
+	// OnStep observes executed catalogue steps, including concurrent reads.
+	OnStep   func(string, bool)
+	OnFinish func(int)
 	Provider string
 	Model    string
 	Escalate string // stronger model to switch to when a step fails; "" disables
@@ -364,6 +367,9 @@ func (a *Agent) startSudo() func() {
 // user ends the session.
 func (a *Agent) Run(ctx context.Context, task string) {
 	defer close(a.events)
+	if a.opts.OnFinish != nil {
+		defer func() { a.opts.OnFinish(a.ExitCode()) }()
+	}
 	defer a.closeLog()
 	a.ctx = ctx
 	a.writeLog(Event{Kind: EvAssistant, Text: "> " + task})

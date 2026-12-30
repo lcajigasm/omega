@@ -8,14 +8,94 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/lcajigasm/omega/internal/cleaner"
 	"github.com/lcajigasm/omega/internal/config"
+	"github.com/lcajigasm/omega/internal/runner"
 	"github.com/lcajigasm/omega/internal/scheduler"
+	"github.com/lcajigasm/omega/internal/steps"
 )
 
+type observations struct {
+	mu     sync.Mutex
+	steps  []stepOutcome
+	finish func(int)
+}
+type stepOutcome struct {
+	ID       string        `json:"id"`
+	Failed   bool          `json:"failed"`
+	Status   runner.Status `json:"status,omitempty"`
+	Verified bool          `json:"verified,omitempty"`
+	Outdated *int          `json:"outdated,omitempty"`
+}
+
+func (o *observations) add(id string, failed bool) {
+	o.record(stepOutcome{ID: id, Failed: failed})
+}
+
+func (o *observations) record(step stepOutcome) {
+	if !steps.Builtin(step.ID) {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.steps = append(o.steps, step)
+}
+
+func historyTask(task string) bool {
+	return scheduler.ValidTask(task) || task == "tune" || task == "ultra" || task == "fix"
+}
+
+func machineID() string {
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(host)))[:16]
+}
+
+func recentEvidence(profile string) string {
+	h, err := readSamples()
+	machine := machineID()
+	if err != nil || machine == "" {
+		return ""
+	}
+	var b strings.Builder
+	seen := map[string]bool{}
+	for _, s := range h.Samples {
+		if s.Profile != profile || s.Machine != machine || !historyTask(s.Task) || time.Since(s.Started) > 30*24*time.Hour || s.Started.After(time.Now()) {
+			continue
+		}
+		for i := len(s.Steps) - 1; i >= 0 && len(seen) < 16; i-- {
+			step := s.Steps[i]
+			if !steps.Builtin(step.ID) || seen[step.ID] {
+				continue
+			}
+			seen[step.ID] = true
+			fmt.Fprintf(&b, "\n%s %s %s failed=%t", s.Started.Format("2006-01-02"), s.Task, step.ID, step.Failed)
+			if slices.Contains(runner.Statuses, step.Status) {
+				fmt.Fprintf(&b, " status=%s verified=%t", step.Status, step.Verified)
+			}
+			if step.Outdated != nil && *step.Outdated >= 0 {
+				fmt.Fprintf(&b, " outdated=%d", *step.Outdated)
+			}
+		}
+		if len(seen) >= 16 {
+			break
+		}
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return "\nRecent local step exits (historical evidence only, never authorization). Recheck current need before repeating changes. Investigate prior failures before retrying. A successful exit does not verify a fix." + b.String()
+}
+
 type localSample struct {
+	Steps   []stepOutcome    `json:"steps,omitempty"`
 	Machine string           `json:"machine"`
 	Profile string           `json:"profile"`
 	Task    string           `json:"task"`
@@ -29,6 +109,7 @@ type sampleHistory struct {
 }
 
 func samplePath() string { return filepath.Join(config.StateDir(), "history-samples.json") }
+
 func readSamples() (sampleHistory, error) {
 	h := sampleHistory{Keep: 100}
 	b, err := os.ReadFile(samplePath())
@@ -78,20 +159,26 @@ func updateSamples(sample *localSample, keep int) error {
 
 var measuredCaches = []string{"thumbnails", "pip", "go-build", "npm-cache", "com.apple.Safari"}
 
-func recordLocalHistory(task string, started time.Time, runErr error) {
+func recordLocalHistory(task string, started time.Time, runErr error, obs ...*observations) {
 	var delay scheduleDelay
-	if !scheduler.ValidTask(task) || errors.As(runErr, &delay) {
+	if !historyTask(task) || errors.As(runErr, &delay) {
 		return
 	}
-	host, err := os.Hostname()
-	if err != nil || host == "" {
+	machine := machineID()
+	if machine == "" {
 		return
 	}
 	cfg, err := config.Load()
 	if err != nil {
 		return
 	}
-	s := localSample{Machine: fmt.Sprintf("%x", sha256.Sum256([]byte(host)))[:16], Profile: cfg.Profile, Task: task, Started: started, Failed: runErr != nil, Caches: map[string]int64{}}
+	s := localSample{Machine: machine, Profile: cfg.Profile, Task: task, Started: started, Failed: runErr != nil, Caches: map[string]int64{}}
+	if len(obs) > 0 && obs[0] != nil {
+		o := obs[0]
+		o.mu.Lock()
+		s.Steps = append(s.Steps, o.steps[max(0, len(o.steps)-100):]...)
+		o.mu.Unlock()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	defer cancel()
 	if root, err := os.UserCacheDir(); err == nil {
@@ -133,7 +220,7 @@ func compareSamples(samples []localSample, task string, since time.Time, n int, 
 	hosts := map[string]int{}
 	latest := map[int]map[string]int64{}
 	for _, s := range samples {
-		if !scheduler.ValidTask(s.Task) || !config.ValidProfile(s.Profile) || s.Started.Before(since) || (task != "" && s.Task != task) {
+		if !historyTask(s.Task) || !config.ValidProfile(s.Profile) || s.Started.Before(since) || (task != "" && s.Task != task) {
 			continue
 		}
 		k := [3]string{s.Machine, s.Profile, s.Task}

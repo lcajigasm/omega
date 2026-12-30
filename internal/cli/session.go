@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"time"
 
 	"github.com/lcajigasm/omega/internal/agent"
 )
@@ -33,6 +34,17 @@ func StartSession(ctx context.Context, req SessionRequest) (*Session, error) {
 	r, err := prepareRun(req.Task, runFlags{prompt: req.Prompt, dryRun: req.DryRun, demo: req.Demo})
 	if err != nil {
 		return nil, err
+	}
+	if !req.Demo && req.Prompt == "" {
+		r.f.observations = &observations{}
+		started := time.Now()
+		r.f.observations.finish = func(code int) {
+			var err error
+			if code != 0 {
+				err = exitCode(code)
+			}
+			recordLocalHistory(req.Task, started, err, r.f.observations)
+		}
 	}
 	ag := r.agent(true, true, "")
 	go ag.Run(ctx, r.prompt)

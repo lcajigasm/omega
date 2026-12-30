@@ -297,6 +297,49 @@ program, and tokens and cost are always on screen.
 `omega model list` shows the ranking, `omega model` fixes one.
 [Models and cost](docs/manual/models.md) has the rest.
 
+### Compare recommendations
+
+```sh
+omega analyze --reviewer openai:gpt-5.4-mini --reviewer anthropic:claude-sonnet-5-5
+omega analyze --reviewer openai:gpt-5.4-mini@FAST --reviewer openai:gpt-5.5@DEEP
+omega history --steps --last 5
+```
+
+On the desktop, open **Home → Compare models** and enter two to four
+comma-separated choices, for example `openai:gpt-5.4-mini, anthropic:claude-sonnet-5-5`.
+Use the provider credentials configured in Omega or append `@SLOT` if the
+desktop process inherits the matching environment variable. Never paste keys
+into the model field.
+
+With dry run off, an eligible Homebrew, winget or Scoop finding with at least
+one vote can offer **Apply**. Expand it to inspect the command and explicitly
+confirm the manager-wide update. Its index can refresh during execution and
+include additional packages. Omega checks the current policy and inventory,
+expires the offer after ten minutes, and checks remaining updates afterwards.
+Run a new comparison after applying a change. Other findings are advisory.
+
+Both interfaces run the local checks once. Up to four distinct provider/model pairs
+independently vote on follow-ups for failed checks, unreadable inventories and
+pending updates. The report lists votes against the number requested, including
+unavailable reviewers in the denominator. No vote can execute a command.
+The review has a shared 45-second timeout. Each provider can charge for its
+request. The review does not estimate cost or accept a cost limit.
+
+Without a suffix, each provider uses its usual credentials. For the second
+example, inject `OMEGA_OPENAI_API_KEY_FAST` and `OMEGA_OPENAI_API_KEY_DEEP`
+through a secret manager such as `op run`. Only slot names belong on the
+command line. Each reviewer receives candidate actions and recent structured
+step results. Raw shell output and application names stay out of this request.
+Explicit `--reviewer` also enables model calls with `--json`. It cannot be
+combined with `--no-ai` or scheduled execution.
+
+The CLI and desktop app share local maintenance history. Each summary retains
+up to 100 built-in step outcomes, including verification and outdated counts
+when available. `omega history --steps` prints these summaries as JSON.
+The default retention is 100 runs, adjustable with `omega history --retain N`.
+Preset AI tasks receive the latest result for up to 16 distinct steps from the
+same machine and profile within 30 days. Prior results never grant approval.
+
 ## Local models
 
 Ollama, LM Studio or any OpenAI-compatible endpoint work with no key and no

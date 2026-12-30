@@ -62,6 +62,16 @@
       <div id="ultra-slot" class="tasks"></div>
       <h2 data-t="gui.home.more"></h2>
       <div id="tasks" class="tasks"></div>
+      <section id="model-review" hidden>
+        <h2 data-t="gui.review.title"></h2>
+        <p class="muted" data-t="gui.review.hint"></p>
+        <form id="review-form" class="ask">
+          <input id="review-models" type="text" required autocomplete="off" spellcheck="false" aria-label="Models" placeholder="openai:gpt-5.4-mini, anthropic:claude-sonnet-5-5">
+          <button id="review-go" type="submit" data-t="gui.review.title"></button>
+          <button id="review-stop" type="button" hidden data-t="gui.stop"></button>
+        </form>
+        <div id="review-output" aria-live="polite"></div>
+      </section>
       <h2 data-t="gui.home.ask_title"></h2>
       <form id="ask" class="ask">
         <input id="ask-text" type="text" autocomplete="off" spellcheck="false" data-ph="gui.ask">

@@ -3,12 +3,28 @@ import Foundation
 import OmegaKit
 import SwiftUI
 
+struct ModelReview: Decodable {
+    struct Finding: Decodable {
+        let action: String
+        let votes: [String]
+        let ticket: String?
+        let command: String?
+    }
+    let requested: Int
+    let failed: [String]?
+    let findings: [Finding]
+}
+
 @MainActor
 final class AppState: ObservableObject {
     @Published var nav: NavItem = .home
     @Published var info: Info?
     @Published var messages: [SessionMessage] = []
     @Published var sessionRunning = false
+    @Published var reviewing = false
+    @Published var reviewers = ""
+    @Published var review: ModelReview?
+    @Published var reviewStatus = ""
     @Published var sessionIdle = false
     @Published var sessionStatus = ""
     @Published var sessionStats: SessionStats?
@@ -238,11 +254,31 @@ final class AppState: ObservableObject {
     }
 
     var canStart: Bool {
-        !sessionRunning && providerReady
+        !sessionRunning && !reviewing && providerReady
+    }
+
+    func runReview(ticket: String? = nil) async {
+        guard let bridge, !reviewing, !sessionRunning, info?.demo == false else { return }
+        guard ticket == nil || !dryRun else { return }
+        let specs = reviewers.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        reviewing = true
+        review = nil
+        reviewStatus = ""
+        defer { reviewing = false }
+        do {
+            if let ticket {
+                reviewStatus = try await bridge.call("ApplyReviewed", [ticket])
+            } else {
+                review = try await bridge.call("CompareModels", [specs, dryRun])
+            }
+        } catch {
+            reviewStatus = error.localizedDescription
+        }
     }
 
     func startTask(_ task: String, prompt: String = "") async {
-        guard let bridge else { return }
+        guard let bridge, !reviewing else { return }
+        review = nil
         do {
             messages = []
             answeredIDs = []

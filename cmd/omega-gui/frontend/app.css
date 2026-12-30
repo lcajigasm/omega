@@ -364,3 +364,8 @@ input[type=number] { width: 96px; border: 1px solid var(--line); background: var
 .disk-row .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .disk-row.blocked { opacity: .55; }
 #disk-actions { margin-top: 10px; align-items: center; }
+
+#review-output { margin-top: 12px; overflow-wrap: anywhere; }
+.review-row { padding: 12px 0; border-top: 1px solid var(--line); }
+.review-row summary { margin-top: 8px; cursor: pointer; }
+.review-row pre { max-height: 160px; overflow: auto; white-space: pre-wrap; user-select: text; }

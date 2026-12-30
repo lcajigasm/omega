@@ -37,6 +37,9 @@ func (a *Agent) runShellBefore(ctx context.Context, tool, command, reason string
 	if ok, why := a.authorize(ctx, tool, command, reason, risk, always); !ok {
 		return "", explained(errors.New(why))
 	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if before != nil {
 		if err := before(); err != nil {
 			return "", err
@@ -68,6 +71,12 @@ func (a *Agent) runShellBefore(ctx context.Context, tool, command, reason string
 		if res.ExitCode == 0 {
 			res.ExitCode = 1
 		}
+	}
+	if (res.TimedOut || ctx.Err() != nil) && res.ExitCode == 0 {
+		res.ExitCode = -1
+	}
+	if a.opts.OnStep != nil && strings.HasPrefix(tool, "run_step:") {
+		a.opts.OnStep(strings.TrimPrefix(tool, "run_step:"), res.ExitCode != 0 || res.TimedOut || ctx.Err() != nil)
 	}
 	a.emit(Event{Kind: EvToolEnd, Tool: tool, Command: command, ExitCode: res.ExitCode, Failed: res.ExitCode != 0, Duration: res.Duration, Lines: lines, call: id})
 	// A step that ran out of time or was cancelled (exit -1) did not fail

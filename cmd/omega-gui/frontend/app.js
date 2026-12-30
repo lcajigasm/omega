@@ -126,7 +126,8 @@ let lastSeq = 0;      // the last message of the session that was drawn
 const tools = new Map(); // tool call id -> {root, pre, mark, lines}
 const cards = new Map(); // request id -> {finish, choices}
 
-const canStart = () => !live && (info.ready || info.demo);
+let reviewing = false;
+const canStart = () => !live && !reviewing && (info.ready || info.demo);
 
 // tourVisible is the first-run path: provider, then a look, then a tidy.
 // It stays until the first session starts or the person dismisses it.
@@ -167,6 +168,10 @@ function renderTasks() {
 
 // homeState says why nothing can start, when it cannot, and where to go.
 function homeState() {
+  $("model-review").hidden = !!info.demo;
+  $("review-go").disabled = live || reviewing;
+  $("review-models").disabled = reviewing;
+  $("review-stop").hidden = !reviewing;
   const alert = $("home-alert");
   let text = "", action = "", target = "";
   if (live) [text, action, target] = [t("gui.home.running"), t("gui.home.view"), "session"];
@@ -180,7 +185,8 @@ function homeState() {
   $("home-alert-go").textContent = action;
   $("home-alert-go").hidden = !action;
   $("home-alert-go").dataset.go = target;
-  for (const b of document.querySelectorAll("#home [data-task], #ask input, #ask button, #dry")) b.disabled = !canStart();
+  for (const b of document.querySelectorAll("#home [data-task], #ask input, #ask button")) b.disabled = !canStart();
+  $("dry").disabled = live || reviewing;
 }
 
 async function showHome() {
@@ -226,6 +232,7 @@ function showModel(s) {
 async function start(task, prompt) {
   if (!canStart()) return;
   finishTour();
+  $("review-output").replaceChildren();
   openSession(task, prompt);
   go("session");
   try {
@@ -1652,7 +1659,50 @@ async function setting(key, value) {
 
 // ---------- wiring ----------
 
+async function runReview(ticket) {
+  if (live || reviewing || info.demo || (ticket && $("dry").checked)) return;
+  const output = $("review-output");
+  reviewing = true;
+  homeState();
+  output.textContent = t("gui.working");
+  try {
+    if (ticket) {
+      output.textContent = await call("ApplyReviewed", ticket);
+      return;
+    }
+    const specs = $("review-models").value.split(",").map((v) => v.trim()).filter(Boolean);
+    const result = await call("CompareModels", specs, $("dry").checked);
+    output.replaceChildren();
+    if (result.failed?.length) output.append(el("p", "", t("gui.review.failed") + " · " + result.failed.join(", ")));
+    if (!result.findings.length) output.append(el("p", "", t("gui.review.empty")));
+    for (const item of result.findings) {
+      const row = el("div", "review-row");
+      row.append(el("strong", "", item.votes.length + "/" + result.requested + " · " + item.action),
+                 el("div", "muted", item.votes.join(", ")));
+      if (item.ticket && item.command && !$("dry").checked) {
+        const details = el("details");
+        const confirm = el("button", "", t("gui.approve"));
+        confirm.onclick = () => runReview(item.ticket);
+        details.append(el("summary", "", t("gui.cfg.apply")), el("pre", "", item.command),
+                       el("p", "", t("gui.review.bulk")), confirm);
+        row.append(details);
+      }
+      output.append(row);
+    }
+  } catch (err) {
+    output.textContent = message(err);
+  } finally {
+    reviewing = false;
+    homeState();
+  }
+}
+
 function wire() {
+  $("review-form").addEventListener("submit", (e) => { e.preventDefault(); runReview(); });
+  $("review-stop").onclick = () => call("Stop").catch(toastError);
+  for (const id of ["dry", "review-models"]) {
+    $(id).addEventListener("input", () => $("review-output").replaceChildren());
+  }
   for (const n of document.querySelectorAll("i[data-icon]")) n.replaceWith(icon(n.dataset.icon));
 
   document.addEventListener("click", (e) => {

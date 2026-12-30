@@ -29,7 +29,7 @@ type history struct {
 func historyCmd() *cobra.Command {
 	var n int
 	var task, since string
-	var asJSON, compare, anonymous bool
+	var asJSON, compare, anonymous, details bool
 	var keep int
 	c := &cobra.Command{
 		Use:         "history",
@@ -42,6 +42,26 @@ func historyCmd() *cobra.Command {
 			from, err := parseSince(since, time.Now())
 			if err != nil {
 				return usageErr(cmd, err.Error())
+			}
+			if details {
+				if anonymous || compare || cmd.Flags().Changed("retain") {
+					return usageErr(cmd, "--steps cannot be combined with --anonymous, --compare or --retain")
+				}
+				h, err := readSamples()
+				if err != nil {
+					return secrets.ScrubError(err)
+				}
+				rows := []localSample{}
+				for _, s := range h.Samples {
+					if len(s.Steps) == 0 || s.Started.Before(from) || (task != "" && s.Task != task) {
+						continue
+					}
+					rows = append(rows, s)
+					if n > 0 && len(rows) >= n {
+						break
+					}
+				}
+				return writeJSON(cmd.OutOrStdout(), rows)
 			}
 			if cmd.Flags().Changed("retain") {
 				if keep < 1 || keep > 10000 {
@@ -90,6 +110,7 @@ func historyCmd() *cobra.Command {
 	c.Flags().StringVar(&task, "task", "", i18n.T("flag.logs_task"))
 	c.Flags().StringVar(&since, "since", "", i18n.T("flag.history_since"))
 	c.Flags().BoolVar(&asJSON, "json", false, i18n.T("flag.json"))
+	c.Flags().BoolVar(&details, "steps", false, "show recorded built-in step outcomes as local JSON")
 	c.Flags().BoolVar(&compare, "compare", false, "compare recent maintenance runs per machine, profile and task (last two cache samples)")
 	c.Flags().BoolVar(&anonymous, "anonymous", false, "export anonymous comparisons as JSON without dates, host IDs, paths or free text")
 	c.Flags().IntVar(&keep, "retain", 0, "set summary retention and trim now (1..10000, default 100)")

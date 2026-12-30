@@ -659,7 +659,10 @@ func offerFeedback(w io.Writer, out feedback.Outcome) {
 func runPlanned(acts []agent.PlannedAction, f runFlags, plan *agent.Plan) error {
 	cfg, err := config.Load()
 	if err != nil {
-		cfg = config.Default()
+		return err
+	}
+	if err := cfg.Validate(); err != nil {
+		return err
 	}
 	timeout, perr := time.ParseDuration(cfg.Timeout)
 	if perr != nil || timeout <= 0 {
@@ -669,6 +672,9 @@ func runPlanned(acts []agent.PlannedAction, f runFlags, plan *agent.Plan) error 
 		Command: strings.Join(os.Args, " "), Timeout: timeout, MaxTurns: 1}
 	if f.demo {
 		opts.Provider, opts.Exec, opts.SkipDetect = "anthropic", demo.Exec, true
+	}
+	if !f.demo && f.observations != nil {
+		opts.OnStep = f.observations.add
 	}
 	ag := agent.NewExecutor(opts)
 	ctx, cancel := context.WithCancel(f.context())

@@ -273,6 +273,12 @@ func TestVerifiedUpdateIsNotRepeated(t *testing.T) {
 		t.Errorf("unverifiable %+v", r)
 	}
 
+	// A manager can print an error without setting an exit code.
+	listed = "Error: failed to load tap"
+	if _, known := d.listed(t.Context(), check); known {
+		t.Fatal("error treated as verified empty inventory")
+	}
+
 	// Still listed after the upgrade: partial.
 	listed = "git (2.44.0) < 2.45.0\n"
 	d4, _ := journalDet(t, dir, false, answer)

@@ -809,3 +809,19 @@ func TestRefusedModelSwitchKeepsTheModel(t *testing.T) {
 		t.Error("the user was not told why the model did not change")
 	}
 }
+
+func TestObserveExecutedStepBeforeFinish(t *testing.T) {
+	p := &scriptedProvider{replies: []*llm.Reply{
+		{Calls: []llm.ToolCall{call("1", "run_step", map[string]any{"id": "disk"})}},
+		{Text: "done"},
+	}}
+	opts := exitOpts(false)
+	opts.SkipDetect = true
+	var recorded, finished bool
+	opts.OnStep = func(id string, failed bool) { recorded = id == "disk" && !failed }
+	opts.OnFinish = func(code int) { finished = recorded && code == 0 }
+	run(t, p, opts, Deny)
+	if !finished {
+		t.Fatal("step outcome missing before session closed")
+	}
+}

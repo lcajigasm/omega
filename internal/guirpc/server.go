@@ -315,6 +315,22 @@ func dispatch(a *guiapp.App, method string, params json.RawMessage) (any, error)
 			}
 		}
 		return a.SaveSetup(provider, key, baseURL)
+	case "CompareModels":
+		var specs []string
+		var dry bool
+		if err := arg(0, &specs); err != nil {
+			return nil, err
+		}
+		if err := arg(1, &dry); err != nil {
+			return nil, err
+		}
+		return a.CompareModels(specs, dry)
+	case "ApplyReviewed":
+		var ticket string
+		if err := arg(0, &ticket); err != nil {
+			return nil, err
+		}
+		return a.ApplyReviewed(ticket)
 	case "Start":
 		var task, prompt string
 		var dryRun bool

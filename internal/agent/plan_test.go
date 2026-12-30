@@ -204,3 +204,30 @@ func TestFreshPendingOffersARecentPlan(t *testing.T) {
 		t.Fatal("a fully done plan must not be offered")
 	}
 }
+
+func TestPlanTimeoutIsNeverSuccess(t *testing.T) {
+	sandbox(t)
+	n := 0
+	a := NewExecutor(Options{Config: config.Default(), Exec: func(context.Context, string, time.Duration, func(string)) runner.Result {
+		n++
+		return runner.Result{TimedOut: true}
+	}})
+	step := PlanStep{Tool: "run_command", Input: map[string]any{"command": "echo check", "reason": "test"}}
+	statuses := map[string]string{}
+	a.RunPlanned(t.Context(), []PlannedAction{{ID: "empty"}, {ID: "timeout", Steps: []PlanStep{step, step}}}, func(id, status, _ string) { statuses[id] = status })
+	if n != 1 || statuses["timeout"] != ActionFailed || statuses["empty"] != ActionFailed || a.ExitCode() != ExitError {
+		t.Fatal(n, statuses)
+	}
+}
+
+func TestPlanRechecksAllStepsBeforeFirstChange(t *testing.T) {
+	sandbox(t)
+	ran := false
+	a := NewExecutor(Options{Config: config.Default(), Exec: flagExec(&ran)})
+	first := PlanStep{Tool: "run_command", Show: "echo first", Input: map[string]any{"command": "echo first"}}
+	changed := PlanStep{Tool: "run_command", Show: "echo approved", Input: map[string]any{"command": "echo different"}}
+	a.RunPlanned(t.Context(), []PlannedAction{{ID: "stale", Steps: []PlanStep{first, changed}}}, nil)
+	if ran || a.ExitCode() != ExitError {
+		t.Fatal("stale plan started")
+	}
+}

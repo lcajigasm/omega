@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
@@ -66,8 +67,9 @@ type PlannedStep struct {
 
 // DeterministicReport contains the full results of an offline or deterministic run.
 type DeterministicReport struct {
-	Task      string    `json:"task"`
-	Timestamp time.Time `json:"timestamp"`
+	Review    *ReviewResult `json:"review,omitempty"`
+	Task      string        `json:"task"`
+	Timestamp time.Time     `json:"timestamp"`
 	// TotalDuration is in nanoseconds; TotalDurationMS in milliseconds.
 	TotalDuration   time.Duration   `json:"total_duration"`
 	TotalDurationMS int64           `json:"total_duration_ms"`
@@ -240,6 +242,10 @@ func detTask(task string, f runFlags) error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
+	panel, err := newPanel(cfg, f.reviewers)
+	if err != nil {
+		return err
+	}
 	d := &detRun{
 		f:       f,
 		cfg:     cfg,
@@ -263,6 +269,13 @@ func detTask(task string, f runFlags) error {
 		d.tty = false
 	}
 	err = d.run(f.context(), task)
+	f.observations.capture(d.report)
+	if err == nil && len(panel) > 0 {
+		d.report.Review, err = reviewFindings(f.context(), panel, findings(d.report), recentEvidence(cfg.Profile))
+		d.report.Review.print(d.out)
+		d.report.TotalDuration = time.Since(d.report.Timestamp)
+		d.report.TotalDurationMS = d.report.TotalDuration.Milliseconds()
+	}
 	if f.wantsJSON() {
 		if encErr := writeVersionedJSON(os.Stdout, schemaReport, d.report); encErr != nil {
 			return encErr
@@ -282,12 +295,18 @@ func (d *detRun) run(ctx context.Context, task string) error {
 		d.report.TotalDurationMS = d.report.TotalDuration.Milliseconds()
 		// A deterministic run has no token bill. A local provider still
 		// gets the labeled estimate (zero tokens until a cost is known).
-		fillReportEnergy(d.report, d.cfg, 0, false)
+		if len(d.f.reviewers) == 0 {
+			fillReportEnergy(d.report, d.cfg, 0, false)
+		}
 		d.tally()
 	}()
 	if task != taskCustom {
 		// The routine opens with its own title.
-		d.rep().Title("omega "+task, i18n.T("det.no_ai"))
+		label := i18n.T("det.no_ai")
+		if len(d.f.reviewers) > 0 {
+			label = "local checks + model review"
+		}
+		d.rep().Title("omega "+task, label)
 	}
 	switch task {
 	case agent.TaskUpdate:
@@ -440,7 +459,7 @@ func (d *detRun) allowed(s steps.Step) bool {
 func (d *detRun) record(s steps.Step, res runner.Result, dur time.Duration, output string) {
 	d.report.StepsRun = append(d.report.StepsRun, StepRunRecord{
 		ID: s.ID, Name: s.Name, Category: s.Category, Command: s.Command,
-		Success: res.ExitCode == 0, ExitCode: res.ExitCode, Duration: dur, DurationMS: dur.Milliseconds(), Output: output,
+		Success: res.ExitCode == 0 && !res.TimedOut, ExitCode: res.ExitCode, Duration: dur, DurationMS: dur.Milliseconds(), Output: output,
 		Status: defaultStatus(s, res),
 	})
 }
@@ -520,7 +539,7 @@ func (d *detRun) change(ctx context.Context, s steps.Step, timeout time.Duration
 	if d.f.verbose {
 		fmt.Fprint(d.out, "    ")
 	}
-	if res.ExitCode == 0 {
+	if res.ExitCode == 0 && !interrupted {
 		mark := ui.MarkOK
 		if o.status == runner.StatusPartial || o.status == runner.StatusRebootPending {
 			mark = ui.MarkWarn
@@ -715,23 +734,77 @@ func (d *detRun) countOutdated(s steps.Step, res runner.Result) bool {
 	return true
 }
 
+type checkResult struct {
+	step     steps.Step
+	result   runner.Result
+	ran      bool
+	warnings int
+	record   StepRunRecord
+}
+
+// Keep each manager's checks serial and merge reports in catalogue order.
+func (d *detRun) parallelChecks(ctx context.Context, catalogue []steps.Step) []checkResult {
+	var results []checkResult
+	var lanes [4][]int
+	var custom []int
+	managers := map[string]int{}
+	for _, s := range catalogue {
+		if s.Category != steps.Check || s.Risk != safety.Safe {
+			continue
+		}
+		idx := len(results)
+		results = append(results, checkResult{step: s})
+		if !steps.Builtin(s.ID) {
+			custom = append(custom, idx)
+			continue
+		}
+		manager, _, _ := strings.Cut(s.ID, "-")
+		if s.Requires != "" {
+			manager = s.Requires
+		}
+		lane, ok := managers[manager]
+		if !ok {
+			lane = len(managers) % len(lanes)
+			managers[manager] = lane
+		}
+		lanes[lane] = append(lanes[lane], idx)
+	}
+	runLane := func(lane []int) {
+		for _, i := range lane {
+			if ctx.Err() != nil {
+				return
+			}
+			c := &results[i]
+			worker := detRun{cfg: d.cfg, exec: d.exec, report: &DeterministicReport{}}
+			c.result, c.ran = worker.check(ctx, c.step, 30*time.Second)
+			c.warnings = worker.report.WarningCount
+			if c.ran {
+				c.record = worker.report.StepsRun[0]
+			}
+		}
+	}
+	var wg sync.WaitGroup
+	for _, lane := range lanes {
+		wg.Go(func() { runLane(lane) })
+	}
+	wg.Wait()
+	runLane(custom)
+	return results
+}
+
 func (d *detRun) analyze(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
 	d.heading("det.h_analyze")
 	checks := 0
-	for _, s := range steps.For(goos) {
-		if ctx.Err() != nil {
-			return
-		}
-		if s.Category != steps.Check {
+	for _, c := range d.parallelChecks(ctx, steps.For(goos)) {
+		d.report.WarningCount += c.warnings
+		if !c.ran {
 			continue
 		}
-		res, ran := d.check(ctx, s, 30*time.Second)
-		if !ran {
-			continue
-		}
+		s, res := c.step, c.result
+		d.report.StepsRun = append(d.report.StepsRun, c.record)
 		checks++
 		if strings.Contains(s.ID, "outdated") {
 			d.countOutdated(s, res)
@@ -887,5 +960,17 @@ func (d *detRun) quick(ctx context.Context) {
 	}
 	if d.report.OutdatedCount > 0 {
 		r.Hint(i18n.T("det.hint_update"))
+	}
+}
+
+func (obs *observations) capture(report *DeterministicReport) {
+	if obs != nil {
+		for _, step := range report.StepsRun {
+			outcome := stepOutcome{ID: step.ID, Failed: !step.Success, Status: step.Status, Verified: step.Verified}
+			if n, ok := parseOutdated(step.ID, step.Output); step.Success && ok {
+				outcome.Outdated = &n
+			}
+			obs.record(outcome)
+		}
 	}
 }

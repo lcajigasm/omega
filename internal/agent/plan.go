@@ -718,7 +718,7 @@ func (a *Agent) RunPlanned(ctx context.Context, acts []PlannedAction, done func(
 	a.mu.Lock()
 	a.deep = &deepclean.Report{Findings: findings}
 	a.mu.Unlock()
-	failed := 0
+	failed, completed := 0, 0
 	for i, act := range acts {
 		if ctx.Err() != nil {
 			break
@@ -728,13 +728,36 @@ func (a *Agent) RunPlanned(ctx context.Context, acts []PlannedAction, done func(
 		a.mu.Unlock()
 		a.emit(Event{Kind: EvAssistant, Text: fmt.Sprintf("**%d/%d · %s** — %s", i+1, len(acts), act.Title, act.What)})
 		status, result := ActionDone, ""
+		if len(act.Steps) == 0 {
+			status, result = ActionFailed, "no executable steps"
+		}
+		// Check the whole action before starting it. In a resumed plan the
+		// catalogue, policy or available managers may have changed.
+		for _, step := range act.Steps {
+			show, risk, _, err := a.checkStep(step.Tool, step.Input)
+			if err != nil {
+				status, result = ActionFailed, firstLine(err.Error())
+				break
+			}
+			if step.Show != "" && (show != step.Show || (risk == safety.Dangerous && act.Risk != "dangerous")) {
+				status, result = ActionFailed, "review required: operation or risk changed"
+				break
+			}
+		}
 		for n, s := range act.Steps {
+			if status == ActionFailed {
+				break
+			}
 			if ctx.Err() != nil {
 				status, result = ActionFailed, "stopped"
 				break
 			}
 			b, _ := json.Marshal(s.Input)
 			res := a.execute(ctx, llm.ToolCall{ID: fmt.Sprintf("plan_%s_%d", act.ID, n+1), Name: s.Tool, Input: b})
+			if ctx.Err() != nil {
+				status, result = ActionFailed, "stopped"
+				break
+			}
 			if res.IsError || stepFailed(res.Content) {
 				status, result = ActionFailed, firstLine(res.Content)
 				break
@@ -746,13 +769,15 @@ func (a *Agent) RunPlanned(ctx context.Context, acts []PlannedAction, done func(
 			if isUserRejection(result) {
 				snoozeRejectedAction(act)
 			}
+		} else {
+			completed++
 		}
 		a.writeLog(Event{Kind: EvAssistant, Text: fmt.Sprintf("[plan action %s: %s · %s]", act.ID, status, result)})
 		if done != nil {
 			done(act.ID, status, result)
 		}
 	}
-	text := i18n.N("plan.done_tally", len(acts), len(acts)-failed, len(acts))
+	text := i18n.N("plan.done_tally", len(acts), completed, len(acts))
 	if ctx.Err() != nil {
 		a.setExit(ExitCancelled)
 	} else if failed > 0 {

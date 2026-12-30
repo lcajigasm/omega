@@ -27,10 +27,11 @@ type App struct {
 	bridge *gui.Bridge
 	// starting is set while a session is being prepared: there is no
 	// bridge yet, and a second Start must not begin another.
-	starting bool
-	cancel   context.CancelFunc
-	done     chan struct{}
-	prompt   string
+	pendingUpdates map[string]cli.ReviewedUpdate
+	starting       bool
+	cancel         context.CancelFunc
+	done           chan struct{}
+	prompt         string
 	// The session on show, kept so that a window drawn again (a reload)
 	// can show it and go on: its messages in order, and what it was asked.
 	seq   int
@@ -349,6 +350,7 @@ func (a *App) Start(task, prompt string, dryRun bool) (SessionInfo, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.starting, a.cancel = true, cancel
+	a.pendingUpdates = nil
 	a.seq, a.log, a.prompt = 0, nil, prompt
 	a.title = SessionInfo{Task: task}
 	a.mu.Unlock()
@@ -499,4 +501,58 @@ func (a *App) Shutdown() {
 	case <-done:
 	case <-time.After(3 * time.Second):
 	}
+}
+
+// Reviews share session exclusion, cancellation and shutdown with Start.
+func (a *App) beginReview() (context.Context, func(), error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.demo || a.quitting {
+		return nil, nil, errors.New("review unavailable")
+	}
+	if a.starting || a.bridge != nil {
+		return nil, nil, local(errRunning)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	a.starting, a.cancel, a.done = true, cancel, done
+	return ctx, func() {
+		cancel()
+		a.mu.Lock()
+		a.starting, a.cancel, a.done = false, nil, nil
+		close(done)
+		a.mu.Unlock()
+	}, nil
+}
+
+func (a *App) CompareModels(specs []string, dry bool) (*cli.ReviewResult, error) {
+	ctx, end, err := a.beginReview()
+	if err != nil {
+		return nil, err
+	}
+	defer end()
+	a.mu.Lock()
+	a.pendingUpdates = nil
+	a.mu.Unlock()
+	result, pending, err := cli.CompareDesktop(ctx, specs, dry)
+	a.mu.Lock()
+	a.pendingUpdates = pending
+	a.mu.Unlock()
+	return result, local(err)
+}
+
+func (a *App) ApplyReviewed(ticket string) (string, error) {
+	ctx, end, err := a.beginReview()
+	if err != nil {
+		return "", err
+	}
+	defer end()
+	a.mu.Lock()
+	update, ok := a.pendingUpdates[ticket]
+	delete(a.pendingUpdates, ticket)
+	a.mu.Unlock()
+	if !ok {
+		return "", errors.New(i18n.T("gui.review.stale"))
+	}
+	return update.Apply(ctx)
 }
