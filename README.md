@@ -301,6 +301,7 @@ program, and tokens and cost are always on screen.
 
 ```sh
 omega analyze --reviewer openai:gpt-5.4-mini --reviewer anthropic:claude-sonnet-5-5
+omega analyze --reviewer openrouter:~fast --reviewer openrouter:~smart
 omega analyze --reviewer openai:gpt-5.4-mini@FAST --reviewer openai:gpt-5.5@DEEP
 omega history --steps --last 5
 ```
@@ -325,7 +326,13 @@ unavailable reviewers in the denominator. No vote can execute a command.
 The review has a shared 45-second timeout. Each provider can charge for its
 request. The review does not estimate cost or accept a cost limit.
 
-Without a suffix, each provider uses its usual credentials. For the second
+Reviewers on the same provider share its usual key unless you specify a slot.
+In the desktop comparison field, enter `openrouter:~fast, openrouter:~smart`
+or `opencode:~fast, opencode:~smart`. Both models vote on every review with
+findings. Each tier uses the provider override, then the saved catalogue
+(if enabled), then the built-in default. If both resolve to the same model
+(as with OpenCode Zen’s built-in defaults), set distinct `fast_model` and
+`smart_model` values or use explicit model IDs. For the third
 example, inject `OMEGA_OPENAI_API_KEY_FAST` and `OMEGA_OPENAI_API_KEY_DEEP`
 through a secret manager such as `op run`. Only slot names belong on the
 command line. Each reviewer receives candidate actions and recent structured

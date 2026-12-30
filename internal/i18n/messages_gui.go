@@ -287,10 +287,18 @@ var guiMessages = map[string][]string{
 	"gui.effort.xhigh":       {"Very high", "Muy alto", "Très élevé", "Sehr hoch", "Muito alto"},
 	"gui.effort.max":         {"Maximum", "Máximo", "Maximum", "Maximal", "Máximo"},
 	"gui.set.timeout":        {"Longest a command may run", "Tiempo máximo de un comando", "Durée maximale d'une commande", "Längste Laufzeit eines Befehls", "Tempo máximo de um comando"},
-	"gui.set.catalog":        {"Model catalogue", "Catálogo de modelos", "Catalogue des modèles", "Modellkatalog", "Catálogo de modelos"},
-	"gui.set.catalog_sub":    {"Download the public list of models and prices that automatic selection uses.", "Descargar la lista pública de modelos y precios que usa la selección automática.", "Télécharger la liste publique des modèles et des prix qu'utilise la sélection automatique.", "Die öffentliche Liste der Modelle und Preise laden, die die automatische Auswahl nutzt.", "Descarregar a lista pública de modelos e preços que a seleção automática usa."},
-	"gui.set.file":           {"Configuration file", "Archivo de configuración", "Fichier de configuration", "Konfigurationsdatei", "Ficheiro de configuração"},
-	"gui.set.done":           {"Saved", "Guardado", "Enregistré", "Gespeichert", "Guardado"},
+	"gui.set.ratio":          {"Diagnostic price multiplier", "Multiplicador de precio para diagnóstico", "Multiplicateur de prix du diagnostic", "Preismultiplikator für Diagnosen", "Multiplicador de preço para diagnóstico"},
+	"gui.set.ratio_sub": {
+		"In automatic mode, 2 allows up to twice the fast model’s token price. 0 always starts fast.",
+		"En modo automático, 2 permite hasta el doble del precio por token del modelo rápido. Con 0 siempre se empieza con el rápido.",
+		"En mode automatique, 2 autorise jusqu’au double du prix par jeton du modèle rapide. Avec 0, le modèle rapide démarre toujours.",
+		"Im Automatikmodus erlaubt 2 den doppelten Tokenpreis des schnellen Modells. Bei 0 startet immer das schnelle Modell.",
+		"No modo automático, 2 permite até ao dobro do preço por token do modelo rápido. Com 0 começa sempre com o rápido.",
+	},
+	"gui.set.catalog":     {"Model catalogue", "Catálogo de modelos", "Catalogue des modèles", "Modellkatalog", "Catálogo de modelos"},
+	"gui.set.catalog_sub": {"Download the public list of models and prices that automatic selection uses.", "Descargar la lista pública de modelos y precios que usa la selección automática.", "Télécharger la liste publique des modèles et des prix qu'utilise la sélection automatique.", "Die öffentliche Liste der Modelle und Preise laden, die die automatische Auswahl nutzt.", "Descarregar a lista pública de modelos e preços que a seleção automática usa."},
+	"gui.set.file":        {"Configuration file", "Archivo de configuración", "Fichier de configuration", "Konfigurationsdatei", "Ficheiro de configuração"},
+	"gui.set.done":        {"Saved", "Guardado", "Enregistré", "Gespeichert", "Guardado"},
 
 	// ---- Configure: disk limits and the configuration assistants ----
 	"gui.nav.configure":    {"Configure", "Configurar", "Configurer", "Einrichten", "Configurar"},

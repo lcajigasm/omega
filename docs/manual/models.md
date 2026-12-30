@@ -10,10 +10,22 @@
 ![The model picker](../assets/model.png)
 
 Routine maintenance does not need the biggest model. With the default
-**automatic** choice omega runs on a fast model and switches to a smart one the
+**automatic** choice omega normally starts on a fast model and switches to a smart one the
 first time a step fails, to diagnose it. A failure a stronger model cannot help
 with (Docker not running, nothing to update, a warning, a full disk,
 administrator access not given) does not switch it.
+
+For AI sessions running `analyze`, `fix` or `tune`, omega starts directly on
+the smart model when it scores higher and its blended token price is at most
+twice the fast model’s by default. Change this global threshold with
+`omega config set smart_cost_ratio 1.5` to allow a 50% premium. Use `0` to
+always start fast in automatic diagnostics or `2` to restore the default.
+Use a decimal point for fractional values in the CLI. In the desktop app,
+edit **Diagnostic price multiplier** under **Settings** beside the model catalogue.
+On macOS, click **Save**. Both models must be eligible and have input and output
+prices in the catalogue. Otherwise omega starts fast. This compares unit
+prices, not the total cost of a run or a limit on later escalation. A pinned
+model always wins. Explicit reviewer panels still consult every selected model.
 
 Which two models those are is decided from live data, not from a list compiled
 into omega. Once a day omega reads OpenRouter's public model catalogue, which
@@ -90,6 +102,20 @@ As a reference, a read only `omega tune` session on a real Mac (about 190k input
 tokens, 80% of them served from the cache, plus six web searches and page reads)
 cost **under one cent ($0.009) with Claude Haiku 5.5**, against $2.35 for a
 similar session pinned to Claude Opus 5.5 before conversation caching was added.
+
+## OpenRouter routing and privacy
+
+For every OpenRouter chat, including reviewers and pinned models, omega asks
+for the lowest-priced eligible endpoint for the selected model
+(`provider.sort = "price"`) and requests zero data retention (`provider.zdr = true`).
+If no eligible endpoint is available, the request fails. Omega never retries
+without the filter. A more expensive eligible endpoint may handle a fallback.
+
+For strict zero retention, select **ZDR only** in your
+[OpenRouter privacy settings](https://openrouter.ai/settings/privacy).
+Otherwise OpenRouter may include providers that retain data for abuse prevention.
+The filter covers model inference, not external tools or omega’s local history.
+See [OpenRouter routing](https://openrouter.ai/docs/guides/routing/provider-selection).
 
 ## Local models
 

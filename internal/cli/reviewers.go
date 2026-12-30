@@ -16,6 +16,7 @@ import (
 	"github.com/lcajigasm/omega/internal/config"
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/llm"
+	"github.com/lcajigasm/omega/internal/models"
 	"github.com/lcajigasm/omega/internal/runner"
 	"github.com/lcajigasm/omega/internal/secrets"
 	"github.com/lcajigasm/omega/internal/steps"
@@ -26,13 +27,15 @@ type reviewer struct {
 	chat llm.Chat
 }
 
-var reviewerSpec = regexp.MustCompile(`^([a-z0-9]+):([a-zA-Z0-9_./:+-]+)(?:@([A-Z0-9_]+))?$`)
+var reviewerSpec = regexp.MustCompile(`^([a-z0-9]+):(~fast|~smart|[a-zA-Z0-9_./:+-]+)(?:@([A-Z0-9_]+))?$`)
 
 func newPanel(cfg *config.Config, specs []string) ([]reviewer, error) {
 	if len(specs) > 4 {
 		return nil, errors.New("at most four reviewers")
 	}
 	var panel []reviewer
+	var catalog *models.Store
+	providers := map[string]llm.Provider{}
 	seen := map[string]bool{}
 	for _, spec := range specs {
 		m := reviewerSpec.FindStringSubmatch(spec)
@@ -40,31 +43,61 @@ func newPanel(cfg *config.Config, specs []string) ([]reviewer, error) {
 			return nil, errors.New("expected provider:model[@KEY_SLOT]")
 		}
 		info, ok := llm.Lookup(m[1])
-		identity := m[1] + ":" + m[2]
-		if !ok || seen[identity] {
-			return nil, errors.New("unknown or duplicate reviewer")
+		if !ok {
+			return nil, errors.New("unknown reviewer provider")
+		}
+		model := m[2]
+		if strings.HasPrefix(model, "~") {
+			// Reviews use a single local snapshot, without fetching a catalogue.
+			var picks models.Picks
+			if cfg.Catalog != config.CatalogOff {
+				if catalog == nil {
+					catalog = models.Load(modelStorePath())
+				}
+				picks = catalog.Picks[info.Name]
+			}
+			fast, smart := tiersWithPicks(cfg, info, picks)
+			model = fast
+			if m[2] == "~smart" {
+				model = smart
+			}
+			if model == "" {
+				return nil, fmt.Errorf("no model configured for %s", spec)
+			}
+		}
+		identity := info.Name + ":" + model
+		if seen[identity] {
+			return nil, fmt.Errorf("duplicate reviewer %s: choose distinct models", identity)
 		}
 		seen[identity] = true
-		var p llm.Provider
-		var err error
-		if m[3] == "" {
-			p, err = newProvider(cfg, info, cfg.Effort)
-		} else {
-			env := "OMEGA_" + strings.ToUpper(info.Name) + "_API_KEY_" + m[3]
-			key := strings.TrimSpace(os.Getenv(env))
-			if key == "" {
-				return nil, fmt.Errorf("missing %s", env)
+		credential := info.Name + "@" + m[3]
+		p := providers[credential]
+		if p == nil {
+			var err error
+			if m[3] == "" {
+				p, err = newProvider(cfg, info, cfg.Effort)
+			} else {
+				env := "OMEGA_" + strings.ToUpper(info.Name) + "_API_KEY_" + m[3]
+				key := strings.TrimSpace(os.Getenv(env))
+				if key == "" {
+					return nil, fmt.Errorf("missing %s", env)
+				}
+				runner.Redact(key)
+				p, err = llm.New(info.Name, llm.Options{APIKey: key, BaseURL: cfg.BaseURLFor(info.Name), Effort: cfg.Effort})
 			}
-			runner.Redact(key)
-			p, err = llm.New(info.Name, llm.Options{APIKey: key, BaseURL: cfg.BaseURLFor(info.Name), Effort: cfg.Effort})
+			if errors.Is(err, secrets.ErrNotFound) {
+				return nil, err
+			}
+			if err != nil {
+				return nil, fmt.Errorf("cannot initialize reviewer %s", info.Name)
+			}
+			providers[credential] = p
 		}
-		if errors.Is(err, secrets.ErrNotFound) {
-			return nil, err
+		name := identity
+		if m[3] != "" {
+			name += "@" + m[3]
 		}
-		if err != nil {
-			return nil, fmt.Errorf("cannot initialize reviewer %s", info.Name)
-		}
-		panel = append(panel, reviewer{spec, p.NewChat(m[2], "Select the most useful actions supported by current evidence. Return only a JSON array of zero-based candidate indices, no duplicates. Omit low-value actions. Never invent candidates.", nil)})
+		panel = append(panel, reviewer{name, p.NewChat(model, "Select the most useful actions supported by current evidence. Return only a JSON array of zero-based candidate indices, no duplicates. Omit low-value actions. Never invent candidates.", nil)})
 	}
 	return panel, nil
 }

@@ -370,6 +370,10 @@ pastas de compilação esquecidas e ferramentas em falta. Pergunta com cartões 
 	"menu.set.language": {"Language of the interface and of the agent's replies", "Idioma de la interfaz y de las respuestas del agente", "Langue de l'interface et des réponses de l'agent", "Sprache der Oberfläche und der Antworten des Agenten", "Idioma da interface e das respostas do agente"},
 	"menu.set.approval": {"What omega asks before running: dangerous, all, never", "Qué pregunta omega antes de ejecutar: dangerous, all, never", "Ce qu'omega demande avant d'exécuter : dangerous, all, never", "Wonach omega vor dem Ausführen fragt: dangerous, all, never", "O que o omega pergunta antes de executar: dangerous, all, never"},
 	"menu.set.effort":   {"How hard Claude models think", "Cuánto razonan los modelos Claude", "L'effort de réflexion des modèles Claude", "Wie gründlich Claude-Modelle denken", "Quanto raciocinam os modelos Claude"},
+	"menu.set.smart_cost_ratio": {
+		"Maximum smart/fast price ratio for diagnostics (default 2)", "Relación máxima de precios avanzado/rápido para diagnóstico (por defecto 2)", "Rapport de prix maximal avancé/rapide pour le diagnostic (2 par défaut)",
+		"Maximales Preisverhältnis Smart/Fast für Diagnosen (Standard 2)", "Rácio máximo de preços avançado/rápido para diagnóstico (predefinição 2)",
+	},
 	"menu.set.model_catalog": {
 		"Whether omega downloads the public model catalogue", "Si omega descarga el catálogo público de modelos", "Si omega télécharge le catalogue public de modèles",
 		"Ob omega den öffentlichen Modellkatalog lädt", "Se o omega descarrega o catálogo público de modelos",
@@ -512,6 +516,10 @@ pastas de compilação esquecidas e ferramentas em falta. Pergunta com cartões 
 		"download the model catalogue again and choose again", "descargar de nuevo el catálogo de modelos y volver a elegir",
 		"télécharger à nouveau le catalogue de modèles et choisir à nouveau", "Modellkatalog neu laden und neu wählen",
 		"descarregar de novo o catálogo de modelos e voltar a escolher",
+	},
+	"config.bad_smart_cost_ratio": {
+		"smart_cost_ratio must be a finite number ≥ 0", "smart_cost_ratio debe ser un número finito ≥ 0", "smart_cost_ratio doit être un nombre fini ≥ 0",
+		"smart_cost_ratio muss eine endliche Zahl ≥ 0 sein", "smart_cost_ratio deve ser um número finito ≥ 0",
 	},
 	"config.bad_catalog": {
 		"model_catalog must be live or off", "model_catalog debe ser live u off", "model_catalog doit être live ou off",

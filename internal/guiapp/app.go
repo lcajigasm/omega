@@ -197,10 +197,10 @@ func (a *App) Info() Info {
 func (a *App) Settings() (appapi.Settings, error) { return appapi.GetSettings() }
 
 // SetSetting changes one setting: language, approval, effort,
-// command_timeout or model_catalog.
+// command_timeout, smart_cost_ratio or model_catalog.
 func (a *App) SetSetting(key, value string) error {
 	switch key {
-	case "language", "approval", "effort", "command_timeout", "model_catalog":
+	case "language", "approval", "effort", "command_timeout", "model_catalog", "smart_cost_ratio":
 		return appapi.SetConfig(key, value)
 	}
 	return errors.New("unknown setting: " + key)

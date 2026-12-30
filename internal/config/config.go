@@ -5,6 +5,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -64,6 +65,8 @@ type Config struct {
 	// Catalog is "off" to stop omega from downloading the public model
 	// catalogue that automatic model selection uses; empty or "live" allows it.
 	Catalog string `toml:"model_catalog,omitempty"`
+	// Zero keeps diagnostic sessions on the fast tier until a failure.
+	SmartCostRatio float64 `toml:"smart_cost_ratio"`
 	// Telemetry is "on" to append anonymous local events (a name, the OS,
 	// the architecture, the version and the time). Empty and "off" record
 	// nothing. Prompts and paths are never stored.
@@ -85,11 +88,12 @@ type Config struct {
 // Default returns the configuration used when no file exists yet.
 func Default() *Config {
 	return &Config{
-		Provider:  "anthropic",
-		Approval:  ApproveDangerous,
-		Language:  "auto",
-		Timeout:   defaultTimeout,
-		Providers: map[string]ProviderConfig{},
+		Provider:       "anthropic",
+		SmartCostRatio: 2,
+		Approval:       ApproveDangerous,
+		Language:       "auto",
+		Timeout:        defaultTimeout,
+		Providers:      map[string]ProviderConfig{},
 	}
 }
 
@@ -199,6 +203,9 @@ func (c *Config) Validate() error {
 		default:
 			return fmt.Errorf("%s", i18n.T("config.bad_effort"))
 		}
+	}
+	if c.SmartCostRatio < 0 || math.IsNaN(c.SmartCostRatio) || math.IsInf(c.SmartCostRatio, 0) {
+		return errors.New(i18n.T("config.bad_smart_cost_ratio"))
 	}
 	switch c.Catalog {
 	case "", CatalogLive, CatalogOff:

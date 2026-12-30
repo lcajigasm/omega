@@ -353,6 +353,7 @@ struct SettingsView: View {
         state.providers.first { $0.name == state.selectedProvider }
     }
 
+    @State private var ratioDraft: String?
     private let efforts = ["", "low", "medium", "high", "xhigh", "max"]
     private let timeouts = ["30s", "1m", "2m", "5m", "10m", "15m"]
 
@@ -474,6 +475,33 @@ struct SettingsView: View {
                         get: { s.catalog },
                         set: { on in Task { await state.setSetting(key: "model_catalog", value: on ? "live" : "off") } }
                     ))
+                    let ratio = String(s.smartCostRatio ?? 2)
+                    LabeledContent {
+                        HStack {
+                            TextField("2", text: Binding(
+                                get: { ratioDraft ?? ratio },
+                                set: { ratioDraft = $0 }
+                            ))
+                            .accessibilityLabel(state.t("gui.set.ratio", fallback: "Diagnostic price multiplier"))
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 80)
+                            Button(state.t("gui.save", fallback: "Save")) {
+                                guard let draft = ratioDraft else { return }
+                                ratioDraft = nil
+                                Task {
+                                    await state.setSetting(key: "smart_cost_ratio", value: draft.replacingOccurrences(of: ",", with: "."))
+                                }
+                            }
+                            .disabled(ratioDraft == nil || ratioDraft == ratio)
+                        }
+                    } label: {
+                        VStack(alignment: .leading) {
+                            Text(state.t("gui.set.ratio", fallback: "Diagnostic price multiplier"))
+                            Text(state.t("gui.set.ratio_sub", fallback: "2 allows twice the fast model’s token price. 0 always starts fast."))
+                                .font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                     LabeledContent(state.t("gui.set.file", fallback: "Config file")) {
                         HStack(spacing: 8) {
                             Text(s.path).font(.caption.monospaced()).textSelection(.enabled)

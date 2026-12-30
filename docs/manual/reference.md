@@ -158,6 +158,7 @@ language = "auto"               # en | es | fr | de | pt | auto (system locale)
 command_timeout = "45m"         # time limit per command
 # max_turns = 160               # agent turn ceiling; 0 is no limit; unset uses 80 (200 for a single-session omega full)
 # profile = "laptop"            # laptop | desk | ci | dev; empty means unset
+# smart_cost_ratio = 2.0       # maximum smart/fast token price ratio at diagnostic startup (0 starts fast)
 # model_catalog = "off"         # do not download the public model catalogue (automatic mode then uses built-in names)
 # telemetry = "off"             # "on" appends anonymous local events (name, OS, arch, version, time). Never prompts or paths.
 # feedback = "ask"              # "off" never offers a GitHub issue after a suite; "ask" (default) offers occasionally when relevant

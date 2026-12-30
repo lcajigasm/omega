@@ -249,6 +249,11 @@ func (c *openAIChat) Send(ctx context.Context, text string, results []ToolResult
 		msgs = withCacheControl(msgs)
 	}
 	body := map[string]any{"model": c.model, "messages": msgs}
+	// Even the first turn can contain local context. Keep the same privacy
+	// filter on retries and let OpenRouter rank eligible endpoints by price.
+	if c.p.name == "openrouter" {
+		body["provider"] = map[string]any{"sort": "price", "zdr": true}
+	}
 	if len(c.tools) > 0 {
 		body["tools"] = c.tools
 	}

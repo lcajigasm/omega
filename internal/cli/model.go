@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"github.com/lcajigasm/omega/internal/agent"
 	"github.com/lcajigasm/omega/internal/config"
 	"github.com/lcajigasm/omega/internal/i18n"
 	"github.com/lcajigasm/omega/internal/llm"
@@ -35,9 +36,13 @@ type modelPlan struct {
 // live catalogue when there is one, else the names built into omega, and in
 // both cases the user's overrides on top.
 func tiers(cfg *config.Config, info llm.Info) (fast, smart string) {
+	return tiersWithPicks(cfg, info, livePicks(cfg, info.Name))
+}
+
+func tiersWithPicks(cfg *config.Config, info llm.Info, live models.Picks) (fast, smart string) {
 	pc := cfg.Providers[info.Name]
 	fast, smart = info.FastModel, info.SmartModel
-	if live := livePicks(cfg, info.Name); live.Fast != "" {
+	if live.Fast != "" {
 		fast, smart = live.Fast, live.Smart
 	}
 	if pc.FastModel != "" {
@@ -56,9 +61,8 @@ func tiers(cfg *config.Config, info llm.Info) (fast, smart string) {
 }
 
 // planModel decides which model runs a task. An explicit model (flag or
-// config) is used as is. Otherwise tasks start on the fast tier and switch to
-// the smart tier on the first step that fails for a reason a stronger model
-// can do something about.
+// config) is used as is. Automatic runs can start on the smart
+// tier for diagnostic work or escalate after a meaningful failure.
 func planModel(cfg *config.Config, info llm.Info, flagModel, task string) (modelPlan, error) {
 	plan, err := pickModel(cfg, info, flagModel, task)
 	if err != nil {
@@ -93,13 +97,40 @@ func pickModel(cfg *config.Config, info llm.Info, flagModel, task string) (model
 	if fast == "" {
 		return modelPlan{}, fmt.Errorf("%s", i18n.T("model.need_local", info.Name))
 	}
-	// fix used to start on the smart tier. Its runs were three dry runs and
-	// a read of two files, at ten times the cost: it now starts fast too
-	// and switches when a step really fails.
+	switch task {
+	case agent.TaskAnalyze, agent.TaskFix, agent.TaskTune:
+		if fast != smart && cfg.Catalog != config.CatalogOff && smartWorthStarting(info.Name, fast, smart, cfg.SmartCostRatio) {
+			return modelPlan{Model: smart}, nil
+		}
+	}
 	if smart != fast {
 		return modelPlan{Model: fast, Escalate: smart}, nil
 	}
 	return modelPlan{Model: fast}, nil
+}
+
+// Compare the resolved tiers, including overrides, using the same price mix
+// as catalogue selection. OpenCode prices are estimates for selection only.
+func smartWorthStarting(provider, fast, smart string, ratio float64) bool {
+	modelStoreMu.RLock()
+	store := modelStore
+	modelStoreMu.RUnlock()
+	if store == nil {
+		return false
+	}
+	var cheap, strong models.Candidate
+	for _, c := range store.For(provider, []string{fast, smart}, time.Now()) {
+		if !c.Usable || c.In <= 0 || c.Out <= 0 {
+			continue
+		}
+		switch c.Native {
+		case fast:
+			cheap = c
+		case smart:
+			strong = c
+		}
+	}
+	return cheap.Usable && strong.Usable && strong.Score > cheap.Score && strong.Blended() <= ratio*cheap.Blended()
 }
 
 // probeLocal reports whether a local OpenAI-compatible server answers.

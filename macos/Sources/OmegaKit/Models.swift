@@ -113,6 +113,7 @@ public struct AppSettings: Decodable, Sendable {
     public var effort: String?
     public var timeout: String
     public var catalog: Bool
+    public var smartCostRatio: Double?
     public var model: String
     public var path: String
 }

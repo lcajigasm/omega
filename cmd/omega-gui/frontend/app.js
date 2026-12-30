@@ -1637,6 +1637,7 @@ async function showSettings() {
   if (!times.includes(s.timeout)) times.push(s.timeout);
   options($("set-timeout"), times.map((v) => [v, v.replace("m", " min").replace("h", " h")]), s.timeout);
   $("set-catalog").checked = s.catalog;
+  $("set-ratio").value = s.smartCostRatio;
   $("set-path").textContent = s.path;
   loadModels().catch(toastError);
 }
@@ -1871,7 +1872,7 @@ function wire() {
       loadModels().catch(() => {});
     }, toastError);
   });
-  for (const [id, key] of [["set-language", "language"], ["set-approval", "approval"], ["set-effort", "effort"], ["set-timeout", "command_timeout"]]) {
+  for (const [id, key] of [["set-language", "language"], ["set-approval", "approval"], ["set-effort", "effort"], ["set-timeout", "command_timeout"], ["set-ratio", "smart_cost_ratio"]]) {
     $(id).addEventListener("change", (e) => setting(key, e.target.value));
   }
   $("set-catalog").addEventListener("change", (e) => setting("model_catalog", e.target.checked ? "live" : "off"));

@@ -21,7 +21,7 @@ func TestPlanModel(t *testing.T) {
 	if len(p.Choices) != 2 {
 		t.Fatalf("auto routine choices: %+v", p.Choices)
 	}
-	// fix starts on the fast tier too: its runs are dry runs and reads.
+	// Without catalogue prices, diagnostics start on the fast tier.
 	p, _ = planModel(cfg, info, "", "fix")
 	if p.Model != "claude-haiku-5-5" || p.Escalate != "claude-sonnet-5-5" {
 		t.Fatalf("auto fix: %+v", p)
@@ -137,5 +137,84 @@ func TestCatalogPriceIsUsedForModelsOmegaWasNotBuiltWith(t *testing.T) {
 	}
 	if _, ok := llm.PriceFor("anthropic", "claude-never-heard-of"); ok {
 		t.Fatal("unknown model should have no price")
+	}
+}
+
+func TestDiagnosticModelByTaskAndCost(t *testing.T) {
+	liveStore(t)
+	for _, provider := range []string{"openrouter", "opencode"} {
+		t.Run(provider, func(t *testing.T) {
+			info, _ := llm.Lookup(provider)
+			cfg := config.Default()
+			fast, smart := "claude-small-6", "claude-new-6"
+			if provider == "openrouter" {
+				fast = "anthropic/" + fast
+				smart = "anthropic/" + smart
+			}
+			modelStore.Picks[provider] = models.Picks{Fast: fast, Smart: smart}
+			strong := &modelStore.Models[0]
+			strong.In, strong.Out, strong.Score = 0.25, 0.85, 60 // blended 0.4 versus 0.2
+			check := func(task, flag, want, next string) {
+				t.Helper()
+				plan, err := planModel(cfg, info, flag, task)
+				if err != nil || plan.Model != want || plan.Escalate != next {
+					t.Fatalf("%s: %+v %v, want %s then %s", task, plan, err, want, next)
+				}
+			}
+			for _, task := range []string{"analyze", "fix", "tune"} {
+				check(task, "", smart, "")
+			}
+			for _, task := range []string{"quick", "clean", "update", "custom"} {
+				check(task, "", fast, smart)
+			}
+			cfg.SmartCostRatio = 1.5
+			check("fix", "", fast, smart)
+			cfg.SmartCostRatio = 0
+			check("fix", "", fast, smart)
+			cfg.SmartCostRatio = 2
+			check("fix", "pinned", "pinned", "")
+			cfg.Providers[provider] = config.ProviderConfig{Model: "fixed"}
+			check("fix", "", "fixed", "")
+			cfg.Providers[provider] = config.ProviderConfig{SmartModel: "unknown"}
+			check("fix", "", fast, "unknown")
+			cfg.Providers[provider] = config.ProviderConfig{}
+			strong.Out = 0.86
+			check("fix", "", fast, smart)
+			strong.Out = 0
+			check("fix", "", fast, smart)
+			strong.Out, strong.Score = 0.85, 40
+			check("fix", "", fast, smart)
+			strong.Score = 60
+			cfg.Catalog = config.CatalogOff
+			cfg.Providers[provider] = config.ProviderConfig{FastModel: fast, SmartModel: smart}
+			check("fix", "", fast, smart)
+		})
+	}
+}
+
+func TestSmartCostRatioSetting(t *testing.T) {
+	isolateConfig(t)
+	check := func(want float64) {
+		t.Helper()
+		cfg, err := config.Load()
+		if err != nil || cfg.SmartCostRatio != want {
+			t.Fatalf("want ratio %v, load error %v", want, err)
+		}
+	}
+	check(2)
+	for _, tc := range []struct {
+		value string
+		want  float64
+	}{{"0", 0}, {"1.5", 1.5}, {"3", 3}} {
+		if _, err := execRoot(t, "config", "set", "smart_cost_ratio", tc.value); err != nil {
+			t.Fatal(err)
+		}
+		check(tc.want)
+	}
+	for _, v := range []string{"-1", "NaN", "Inf", "abc"} {
+		if err := SetConfig("smart_cost_ratio", v); err == nil {
+			t.Fatalf("accepted %q", v)
+		}
+		check(3)
 	}
 }

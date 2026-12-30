@@ -443,6 +443,10 @@
           <label class="switch"><input id="set-catalog" type="checkbox"><span></span></label>
         </div>
         <div class="row">
+          <div><label for="set-ratio"><b data-t="gui.set.ratio"></b></label><p class="muted" id="ratio-help" data-t="gui.set.ratio_sub"></p></div>
+          <input id="set-ratio" type="number" min="0" step="any" required aria-describedby="ratio-help">
+        </div>
+        <div class="row">
           <div><b data-t="gui.set.file"></b><p id="set-path" class="muted mono selectable"></p></div>
         </div>
       </div>

@@ -141,3 +141,41 @@ func TestReviewerMissingCredential(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReviewerSharedKeyTiers(t *testing.T) {
+	old := getKey
+	t.Cleanup(func() { getKey = old })
+	for _, provider := range []string{"openrouter", "opencode"} {
+		t.Run(provider, func(t *testing.T) {
+			calls := 0
+			getKey = func(name string) (string, secrets.Source, error) {
+				calls++
+				if name != provider {
+					t.Fatal(name)
+				}
+				return "fixture-review-key", "", nil
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != "Bearer fixture-review-key" {
+					t.Error("wrong credential")
+				}
+				fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"[0]"},"finish_reason":"stop"}]}`)
+			}))
+			defer server.Close()
+			cfg := config.Default()
+			cfg.Catalog = config.CatalogOff
+			cfg.Providers = map[string]config.ProviderConfig{provider: {BaseURL: server.URL, FastModel: "model-a", SmartModel: "model-b"}}
+			panel, err := newPanel(cfg, []string{provider + ":~fast", provider + ":~smart"})
+			if err != nil || calls != 1 || len(panel) != 2 || panel[0].name != provider+":model-a" || panel[1].name != provider+":model-b" {
+				t.Fatal(err, calls, panel)
+			}
+			result, err := reviewFindings(t.Context(), panel, []finding{{Action: "check"}}, "")
+			if err != nil || len(result.Findings[0].Votes) != 2 {
+				t.Fatal(err, result)
+			}
+			if _, err := newPanel(cfg, []string{provider + ":~fast", provider + ":model-a"}); err == nil {
+				t.Fatal("duplicate accepted")
+			}
+		})
+	}
+}

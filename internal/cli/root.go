@@ -637,7 +637,7 @@ func taskCmd(f *runFlags, task string) *cobra.Command {
 	}
 	bindRunFlags(c.Flags(), f)
 	if task == agent.TaskAnalyze {
-		c.Flags().StringSliceVar(&f.reviewers, "reviewer", nil, "Rank local findings with provider:model[@KEY_SLOT] (repeat up to four times)")
+		c.Flags().StringSliceVar(&f.reviewers, "reviewer", nil, "Rank local findings with provider:model[@KEY_SLOT] (model ID, ~fast or ~smart, repeat up to four times)")
 	}
 	return c
 }

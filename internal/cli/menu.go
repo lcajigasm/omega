@@ -57,6 +57,7 @@ var settingValues = []struct {
 	{"model", nil},
 	{"command_timeout", nil},
 	{"max_turns", nil},
+	{"smart_cost_ratio", nil},
 	{"skip_steps", nil},
 	{"profile", []string{config.ProfileLaptop, config.ProfileDesk, config.ProfileCI, config.ProfileDev}},
 }

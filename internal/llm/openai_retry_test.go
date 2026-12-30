@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -198,5 +199,39 @@ func TestOpenAICompactKeepsPairs(t *testing.T) {
 		if strings.Count(last, `"id":`+id) != 1 || strings.Count(last, `"tool_call_id":`+id) != 1 {
 			t.Fatalf("call %s lost its result (or the result its call): %s", id, last)
 		}
+	}
+}
+
+func TestOpenRouterPrivatePriceRouting(t *testing.T) {
+	for _, name := range []string{"openrouter", "openai", "opencode", "custom"} {
+		t.Run(name, func(t *testing.T) {
+			var hits atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				hits.Add(1)
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				route, present := body["provider"]
+				if name == "openrouter" {
+					opts, _ := route.(map[string]any)
+					if opts["sort"] != "price" || opts["zdr"] != true {
+						t.Error("missing price or privacy routing")
+					}
+					http.Error(w, "no eligible endpoints", http.StatusNotFound)
+					return
+				}
+				if present {
+					t.Error("unexpected provider routing")
+				}
+				io.WriteString(w, openAIChatOK)
+			}))
+			defer srv.Close()
+			chat := newOpenAICompat(name, Options{BaseURL: srv.URL}).NewChat("model", "system", nil)
+			_, err := chat.Send(t.Context(), "review", nil)
+			if (err != nil) != (name == "openrouter") || hits.Load() != 1 {
+				t.Fatalf("calls=%d err=%v", hits.Load(), err)
+			}
+		})
 	}
 }

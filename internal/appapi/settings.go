@@ -18,13 +18,14 @@ var configEfforts = []string{"low", "medium", "high", "xhigh", "max"}
 
 // Settings are the values of the settings screen.
 type Settings struct {
-	Language string `json:"language"` // "auto" or a language code
-	Approval string `json:"approval"`
-	Effort   string `json:"effort"` // "" leaves it to the provider
-	Timeout  string `json:"timeout"`
-	Catalog  bool   `json:"catalog"` // the public model catalogue may be downloaded
-	Model    string `json:"model"`   // "auto" or a fixed model
-	Path     string `json:"path"`    // where the configuration file is
+	Language       string  `json:"language"` // "auto" or a language code
+	Approval       string  `json:"approval"`
+	Effort         string  `json:"effort"` // "" leaves it to the provider
+	Timeout        string  `json:"timeout"`
+	SmartCostRatio float64 `json:"smartCostRatio"`
+	Catalog        bool    `json:"catalog"` // the public model catalogue may be downloaded
+	Model          string  `json:"model"`   // "auto" or a fixed model
+	Path           string  `json:"path"`    // where the configuration file is
 }
 
 // GetSettings reads the settings.
@@ -38,7 +39,7 @@ func GetSettings() (Settings, error) {
 		model = "auto"
 	}
 	return Settings{Language: cfg.Language, Approval: cfg.Approval, Effort: strings.ToLower(cfg.Effort), Timeout: cfg.Timeout,
-		Catalog: cfg.Catalog != config.CatalogOff, Model: model, Path: config.Path()}, nil
+		SmartCostRatio: cfg.SmartCostRatio, Catalog: cfg.Catalog != config.CatalogOff, Model: model, Path: config.Path()}, nil
 }
 
 // SetConfig changes one setting, as `omega config set` does. A new language
@@ -97,6 +98,12 @@ func SetConfig(k, v string) error {
 			return fmt.Errorf("%s", i18n.T("config.bad_max_turns", n))
 		}
 		cfg.MaxTurns = &n
+	case "smart_cost_ratio":
+		ratio, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+		if err != nil {
+			return fmt.Errorf("%s", i18n.T("config.bad_smart_cost_ratio"))
+		}
+		cfg.SmartCostRatio = ratio
 	case "model_catalog":
 		v = strings.ToLower(strings.TrimSpace(v))
 		if v != "" && v != config.CatalogLive && v != config.CatalogOff {
